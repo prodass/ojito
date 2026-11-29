@@ -443,7 +443,7 @@ public final class ServerMonitor {
     }
 
     private func recordFailure(_ error: any Error, of server: ServerConfig, at date: Date, for interest: ServerInterest) -> Duration {
-        planners[server.id]?.resetConnection(refreshRecorder: recorderSource != nil)
+        planners[server.id]?.resetConnection()
         let core = cadences.core(for: interest.level)
         if let rejection = ConnectionRejection(error) {
             health[server.id, default: ServerHealth()].recordRejection(rejection)

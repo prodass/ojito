@@ -98,8 +98,10 @@ struct RecorderMonitorTests {
         monitor.start()
         try await waitUntil("primer lote") { await history.recorderCursor(server: server.id) == time - 240 }
         try await waitUntil("estado") { monitor.recorderStatuses[server.id] != nil }
-        monitor.pollNow(server.id)
-        try await waitUntil("segundo poll") { await session.requests.count == 2 }
+        try await waitUntil("segundo poll") {
+            monitor.pollNow(server.id)
+            return await session.requests.count == 2
+        }
         let requests = await session.requests
         #expect(requests[1].command.contains("'OJITO_RECORDER_SINCE=\(time - 120)'"))
         #expect(await history.recorderCursor(server: server.id) == time - 240)
@@ -199,6 +201,32 @@ struct RecorderMonitorTests {
         #expect(state("current", first: now) == .installed(usedKiB: 25, lastSample: nil))
     }
 
+    @Test func unReintentoPorFalloNoVuelveAPedirLaBajada() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let now = date(time)
+        let history = HistoryStore(fileURL: file.url, now: { now })
+        let hash = try RecorderScript.load().hash
+        let session = RecorderSSHFixture([
+            output(hash: hash, times: [time - 120], matched: 1, hasCore: true),
+            .init(stdout: "", stderr: "caída", exitCode: 1),
+            coreOutput,
+        ])
+        let monitor = makeMonitor(session, history: history, retry: .milliseconds(10))
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("primer poll con la bajada") { monitor.recorderStatuses[server.id] != nil }
+        try await waitUntil("poll manual") {
+            if await session.requests.count == 1 { monitor.pollNow(server.id) }
+            return await session.requests.count >= 2
+        }
+        try await waitUntil("reintento") { await session.requests.count == 3 }
+        let requests = await session.requests
+        #expect(requests[1].command.contains("recorder"))
+        #expect(!requests[2].command.contains("recorder"))
+    }
+
     private var coreOutput: CommandResult { .init(stdout: core + "===END===\n", stderr: "", exitCode: 0) }
 
     private var core: String {
@@ -220,10 +248,12 @@ struct RecorderMonitorTests {
         return RecorderSSHFixture.output((hasCore ? core : "") + section.joined(separator: "\n"))
     }
 
-    private func makeMonitor(_ session: RecorderSSHFixture, history: HistoryStore?) -> ServerMonitor {
+    private func makeMonitor(_ session: RecorderSSHFixture, history: HistoryStore?,
+                             retry: Duration = PollCadences.default.retry) -> ServerMonitor {
         let now = date(time)
         let source = SSHMetricsSource(pool: session.pool(), now: { now })
         var cadences = PollCadences.default
+        cadences.retry = retry
         cadences.sections = cadences.sections.filter { [.core, .recorder].contains($0.key) }
         return ServerMonitor(source: source, persistence: history, recorderSource: source, cadences: cadences,
                              now: { now }, scheduleNow: { now })
