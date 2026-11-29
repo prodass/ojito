@@ -55,10 +55,16 @@ grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
 
 section DOCKER
 docker_ok=false
-if has docker && containers=$(limit 2 docker ps -a --format '{{json .}}' 2>/dev/null); then
-    docker_ok=true
-    echo available
-    [ -n "$containers" ] && printf '%s\n' "$containers"
+if has docker; then
+    containers=$(limit 2 docker ps -a --format '{{json .}}' 2>/dev/null)
+    case $? in
+        0)
+            docker_ok=true
+            echo available
+            [ -n "$containers" ] && printf '%s\n' "$containers"
+            ;;
+        124 | 137 | 143) echo timeout ;;
+    esac
 fi
 
 section DOCKERSTATS

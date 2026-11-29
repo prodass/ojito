@@ -41,6 +41,17 @@ struct ParsingDeltaCalculatorTests {
         #expect(snap.containers == nil)
         #expect(snap.processes == nil)
         #expect(snap.services == [ServiceInfo(name: "ssh", state: .active)])
+        #expect(snap.dockerTimedOut == false)
+    }
+
+    @Test func dockerColgadoPasaAlSnapshot() async {
+        var sample = raw(cpu: cpu(busy: 100, idle: 900))
+        sample.dockerTimedOut = true
+
+        let snap = await DeltaCalculator().snapshot(from: sample, serverID: server, at: t0)
+
+        #expect(snap.containers == nil)
+        #expect(snap.dockerTimedOut)
     }
 
     @Test func procesosPasanAlSnapshot() async {
