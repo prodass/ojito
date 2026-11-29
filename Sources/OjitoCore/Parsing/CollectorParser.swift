@@ -19,7 +19,8 @@ public enum CollectorParser {
             containers: containers(sections["DOCKER"] ?? [], stats: sections["DOCKERSTATS"] ?? [],
                                    restarts: sections["DOCKERRESTARTS"] ?? []),
             services: services(sections["SYSTEMD"] ?? []),
-            processes: sections["PROCESSES"].map(processes))
+            processes: sections["PROCESSES"].map(processes),
+            traffic: traffic(sections["NGINX"] ?? []))
     }
 
     static func split(_ output: String) throws -> [String: [Substring]] {
@@ -133,6 +134,53 @@ public enum CollectorParser {
         }
     }
 
+    static func traffic(_ lines: [Substring]) -> TrafficSummary? {
+        guard let marker = lines.first else { return nil }
+        switch marker {
+        case "denied": return .denied
+        case "available": break
+        default: return nil
+        }
+        var summary = TrafficSummary(access: .available)
+        let formatter = nginxMinuteFormatter()
+        for line in lines.dropFirst() {
+            let parts = fields(line)
+            guard let kind = parts.first else { continue }
+            switch kind {
+            case "M":
+                guard parts.count == 6, let date = formatter.date(from: "\(parts[2]) \(parts[3])"),
+                      let requests = Int(parts[4]), let errors = Int(parts[5]) else { continue }
+                summary.minutes.append(.init(date: date, requests: requests, serverErrors: errors))
+            case "S":
+                guard parts.count == 3, let count = Int(parts[1]) else { continue }
+                switch parts[2] {
+                case "2": summary.statuses.success += count
+                case "3": summary.statuses.redirect += count
+                case "4": summary.statuses.clientError += count
+                case "5": summary.statuses.serverError += count
+                default: continue
+                }
+            case "B":
+                summary.bytesServed = parts.count == 2 ? UInt64(parts[1]) ?? 0 : 0
+            case "P", "I":
+                guard parts.count == 3, let count = Int(parts[1]) else { continue }
+                let ranked = TrafficSummary.Ranked(value: String(parts[2]), count: count)
+                if kind == "P" { summary.topPaths.append(ranked) } else { summary.topClients.append(ranked) }
+            default:
+                continue
+            }
+        }
+        summary.minutes.sort { $0.date < $1.date }
+        return summary
+    }
+
+    static func nginxMinuteFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "dd/MMM/yyyy:HH:mm Z"
+        return formatter
+    }
+
     static func serviceState(_ text: Substring) -> ServiceInfo.State {
         switch text {
         case "reloading": .active
@@ -148,9 +196,10 @@ extension CollectorParser {
         var image: String
         var state: String?
         var status: String?
+        var ports: String?
 
         enum CodingKeys: String, CodingKey {
-            case id = "ID", name = "Names", image = "Image", state = "State", status = "Status"
+            case id = "ID", name = "Names", image = "Image", state = "State", status = "Status", ports = "Ports"
         }
     }
 
@@ -168,24 +217,55 @@ extension CollectorParser {
     static func containers(_ lines: [Substring], stats statsLines: [Substring], restarts restartLines: [Substring]) -> [ContainerInfo]? {
         guard lines.contains(where: { $0 == dockerAvailableMarker }) else { return nil }
         let stats = statsLines.compactMap { decode(DockerStats.self, from: $0) }
-        let restarts = restartCounts(restartLines)
+        let inspected = inspections(restartLines)
         return lines.compactMap { decode(DockerContainer.self, from: $0) }.map { container in
             let stat = stats.first { $0.id == container.id } ?? stats.first { $0.name == container.name }
+            let inspection = container.id.isEmpty ? nil : inspected.first { $0.id.hasPrefix(container.id) }
             return ContainerInfo(
                 id: container.id, name: container.name, image: container.image,
                 state: containerState(state: container.state ?? "", status: container.status ?? ""),
                 cpuPercent: stat?.cpuPercent.flatMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "% "))) },
                 memoryBytes: stat?.memoryUsage.flatMap(bytes(fromDockerSize:)),
-                restartCount: container.id.isEmpty ? nil : restarts.first { $0.id.hasPrefix(container.id) }?.count)
+                restartCount: inspection?.restarts,
+                health: health(fromStatus: container.status ?? ""),
+                ports: ports(container.ports ?? ""),
+                startedAt: inspection?.startedAt)
         }
     }
 
-    static func restartCounts(_ lines: [Substring]) -> [(id: Substring, count: Int)] {
+    static func inspections(_ lines: [Substring]) -> [(id: Substring, restarts: Int, startedAt: Date?)] {
         lines.compactMap { line in
             let parts = fields(line)
-            guard parts.count == 2, !parts[0].isEmpty, let count = Int(parts[1]) else { return nil }
-            return (parts[0], count)
+            guard parts.count == 2 || parts.count == 3, !parts[0].isEmpty, let count = Int(parts[1]) else { return nil }
+            return (parts[0], count, parts.count == 3 ? dockerDate(parts[2]) : nil)
         }
+    }
+
+    static func dockerDate(_ text: Substring) -> Date? {
+        let seconds = text.split(separator: ".", maxSplits: 1).first.map { $0.hasSuffix("Z") ? String($0) : $0 + "Z" } ?? ""
+        guard let date = try? Date(seconds, strategy: .iso8601), date.timeIntervalSince1970 > 0 else { return nil }
+        return date
+    }
+
+    static func health(fromStatus status: String) -> ContainerInfo.Health? {
+        if status.contains("(unhealthy)") { return .unhealthy }
+        if status.contains("(healthy)") { return .healthy }
+        if status.contains("(health: starting)") { return .starting }
+        return nil
+    }
+
+    static func ports(_ text: String) -> [String] {
+        var result: [String] = []
+        for entry in text.split(separator: ",") {
+            let trimmed = entry.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let mapping = trimmed.split(separator: "->", maxSplits: 1)
+            let port = mapping.count == 2
+                ? "\(mapping[0].split(separator: ":").last ?? "")→\(mapping[1])"
+                : trimmed
+            if !result.contains(port) { result.append(port) }
+        }
+        return result
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from line: Substring) -> T? {

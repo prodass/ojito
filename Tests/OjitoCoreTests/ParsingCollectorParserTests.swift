@@ -48,9 +48,9 @@ struct ParsingCollectorParserTests {
             ContainerInfo(id: "1669f6f1b341", name: "backup", image: "alpine:3.20", state: .exited),
             ContainerInfo(id: "9e9611bc0816", name: "migrate", image: "alpine:3.20", state: .created),
             ContainerInfo(id: "d833c5579643", name: "cache", image: "redis:7-alpine", state: .running,
-                          cpuPercent: 0.97, memoryBytes: UInt64(9.477 * 1_048_576)),
+                          cpuPercent: 0.97, memoryBytes: UInt64(9.477 * 1_048_576), ports: ["6379/tcp"]),
             ContainerInfo(id: "c4e921837173", name: "web", image: "nginx:alpine", state: .running,
-                          cpuPercent: 0, memoryBytes: UInt64(5.379 * 1_048_576)),
+                          cpuPercent: 0, memoryBytes: UInt64(5.379 * 1_048_576), ports: ["80/tcp"]),
         ])
         #expect(raw.services == [
             ServiceInfo(name: "docker", state: .inactive),

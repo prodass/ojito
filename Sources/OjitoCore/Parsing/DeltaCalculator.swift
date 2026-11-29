@@ -26,7 +26,8 @@ public actor DeltaCalculator {
             osName: raw.osName,
             containers: raw.containers,
             services: raw.services,
-            processes: raw.processes)
+            processes: raw.processes,
+            traffic: raw.traffic)
     }
 
     public func forget(_ id: UUID) {

@@ -44,12 +44,52 @@ fi
 
 section DOCKERRESTARTS
 if has docker; then
-    docker ps -aq 2>/dev/null | xargs docker inspect --format '{{.Id}} {{.RestartCount}}' 2>/dev/null
+    docker ps -aq 2>/dev/null | xargs docker inspect --format '{{.Id}} {{.RestartCount}} {{.State.StartedAt}}' 2>/dev/null
 fi
 
 if [ "$mode" = full ]; then
     section PROCESSES
     ps -eo pid=,pcpu=,pmem=,comm= --sort=-pcpu,-pmem 2>/dev/null | head -n 10
+fi
+
+if [ "$mode" = full ]; then
+    section NGINX
+    nginx_log=/var/log/nginx/access.log
+    if [ -r "$nginx_log" ]; then
+        echo available
+        tail -n 5000 "$nginx_log" 2>/dev/null | awk '
+            $4 !~ /^\[/ { next }
+            {
+                minute = substr($4, 2, 17)
+                if (!(minute in requests)) { order[++minutes] = minute; zone[minute] = substr($5, 1, 5) }
+                requests[minute]++
+                split($0, quoted, "\"")
+                split(quoted[2], request, " ")
+                split(quoted[3], result, " ")
+                status = result[1]
+                class = substr(status, 1, 1)
+                if (class ~ /^[2-5]$/) classes[class]++
+                if (class == "5") errors[minute]++
+                if (result[2] ~ /^[0-9]+$/) bytes += result[2]
+                path = request[2]
+                sub(/\?.*/, "", path)
+                if (path == "") path = "-"
+                paths[substr(path, 1, 200)]++
+                clients[$1]++
+            }
+            END {
+                for (i = 1; i <= minutes; i++) print "M", i, order[i], zone[order[i]], requests[order[i]], errors[order[i]] + 0
+                for (c in classes) print "S", classes[c], c
+                print "B", bytes + 0
+                for (p in paths) print "P", paths[p], p
+                for (a in clients) print "I", clients[a], a
+            }' | sort -k1,1 -k2,2nr | awk '
+            $1 == "M" && ++m > 60 { next }
+            ($1 == "P" || $1 == "I") && ++top[$1] > 5 { next }
+            { print }'
+    elif [ -e "$nginx_log" ] || { [ -d /var/log/nginx ] && [ ! -x /var/log/nginx ]; }; then
+        echo denied
+    fi
 fi
 
 section SYSTEMD
