@@ -18,7 +18,7 @@ struct TransportCommandTests {
 
     @Test func conTopeElComandoCorreBajoTimeoutSiElServidorLoTiene() {
         #expect(RemoteCommand.line(for: "uptime", stdin: nil, remoteLimit: .seconds(9))
-                == "if timeout -k 2 1 true 2>/dev/null; then exec timeout -k 2 9 /bin/sh -c '{\nuptime\n} </dev/null'; fi\n{\nuptime\n} </dev/null")
+                == "if timeout -k 2 1 true 2>/dev/null; then timeout -k 2 9 /bin/sh -c '{\nuptime\n} </dev/null'; s=$?; [ \"$s\" -ne 124 ] || printf '\\nojito:remote-timeout\\n' >&2; exit \"$s\"; fi\n{\nuptime\n} </dev/null")
     }
 
     @Test func elTopeSeRedondeaASegundosEnterosYNuncaBajaDeUno() {
