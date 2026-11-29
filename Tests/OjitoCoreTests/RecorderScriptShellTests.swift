@@ -177,6 +177,44 @@ struct RecorderScriptShellTests {
         #expect(try run.text("full") == "m\n")
     }
 
+    @Test func elDiaDeEventosAlTopeSobreviveComprimidoAlCambiarElDia() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        for index in 1...6 { try run.filler("e-2020010\(index).gz", bytes: 150_000) }
+        let noise = "1795981300\tj\t" + String(repeating: "x", count: 288) + "\n"
+        let lines = 10_240_020 / noise.utf8.count + 1
+        try String(repeating: noise, count: lines).write(to: run.data.appending(path: "e-" + run.previousDay), atomically: true, encoding: .utf8)
+        try "e\n".write(to: run.data.appending(path: "full"), atomically: true, encoding: .utf8)
+        try run.journal([Self.accepted])
+
+        #expect(try await run.execute().status == 0)
+
+        #expect(run.exists("e-" + run.previousDay + ".gz"))
+        #expect(!run.exists("e-" + run.previousDay))
+        #expect(try run.events().count == 1)
+        #expect(!run.exists("full"))
+    }
+
+    @Test func elArchivoMasNuevoDeCadaClaseAnteriorAHoyNoSeBorraPorPresupuesto() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        try run.sparse("e-20200101.gz", megabytes: 1)
+        try run.sparse("e-" + run.previousDay + ".gz", megabytes: 11)
+        try run.sparse("m-20200101.gz", megabytes: 1)
+        try run.sparse("m-" + run.previousDay + ".gz", megabytes: 41)
+        try run.journal([Self.accepted])
+
+        #expect(try await run.execute().status == 0)
+
+        #expect(!run.exists("e-20200101.gz"))
+        #expect(!run.exists("m-20200101.gz"))
+        #expect(run.exists("e-" + run.previousDay + ".gz"))
+        #expect(run.exists("m-" + run.previousDay + ".gz"))
+        #expect(try run.events().count == 1)
+        #expect(try run.metrics().count == 1)
+        #expect(!run.exists("full"))
+    }
+
     @Test func cambiarAuthorizedKeysYRestaurarLaFechaSeDetecta() async throws {
         let run = try RecorderRun()
         defer { run.remove() }
@@ -257,6 +295,7 @@ struct RecorderRun {
 
     let root: URL
     let day: String
+    let previousDay: String
     var home: URL { root.appending(path: "home") }
     var data: URL { home.appending(path: ".local/share/ojito/data") }
     var bin: URL { root.appending(path: "bin") }
@@ -268,7 +307,9 @@ struct RecorderRun {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd"
-        day = formatter.string(from: .now)
+        let now = Date.now
+        day = formatter.string(from: now)
+        previousDay = formatter.string(from: now - 86_400)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let text = try RecorderScript.load().text
@@ -365,6 +406,11 @@ struct RecorderRun {
         let handle = try FileHandle(forWritingTo: url)
         try handle.truncate(atOffset: megabytes << 20)
         try handle.close()
+    }
+
+    func filler(_ name: String, bytes: Int) throws {
+        let url = data.appending(path: name)
+        try Data((0..<bytes).map { UInt8(truncatingIfNeeded: $0 &* 2_654_435_761 >> 13) }).write(to: url)
     }
 
     func homeFile(_ path: String, _ contents: String) throws -> URL {

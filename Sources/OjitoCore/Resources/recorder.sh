@@ -42,6 +42,16 @@ day=$2
 first=
 [ -e "$data/m-$day" ] || first=1
 
+rotated=
+if [ "$mode" = record ]; then
+    for file in "$data"/m-* "$data"/e-*; do
+        case $file in
+            *.gz | *-"$day" | *'*') continue ;;
+        esac
+        gzip -f "$file" 2>/dev/null && rotated=1
+    done
+fi
+
 cgroups=
 signature=
 for dir in /sys/fs/cgroup/system.slice/docker-*.scope /sys/fs/cgroup/docker/*; do
@@ -145,12 +155,14 @@ directives=$({
     function event(tag, payload) {
         events = events substr(now "\t" tag "\t" payload, 1, 300) "\n"
     }
-    function budget(class, cap, incoming,   total, oldest, name) {
+    function budget(class, cap, incoming,   total, oldest, newest, name) {
         if (today[class] + incoming > cap) return 1
+        newest = ""
+        for (name in archive) if (substr(name, 1, 1) == class && name > newest) newest = name
         total = used[class] + incoming
         while (total > cap) {
             oldest = ""
-            for (name in archive) if (substr(name, 1, 1) == class && (oldest == "" || name < oldest)) oldest = name
+            for (name in archive) if (substr(name, 1, 1) == class && name != newest && (oldest == "" || name < oldest)) oldest = name
             if (oldest == "") break
             total -= archive[oldest]
             delete archive[oldest]
@@ -442,12 +454,5 @@ else
     fi
 fi
 
-rotated=
-for file in "$data"/m-* "$data"/e-*; do
-    case $file in
-        *.gz | *-"$day" | *'*') continue ;;
-    esac
-    gzip -f "$file" 2>/dev/null && rotated=1
-done
 { [ -n "$rotated" ] || [ -n "$first" ] || [ "$metrics_full$events_full" != 00 ]; } && find "$data" -maxdepth 1 -name '[me]-*.gz' -mtime +30 -delete 2>/dev/null
 [ -z "$failed" ]
