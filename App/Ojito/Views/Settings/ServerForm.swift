@@ -13,6 +13,8 @@ struct ServerFormSheet: View {
     @State private var saveFailure: String?
     @State private var isOfferingUnverifiedSave = false
     @State private var storedSecrets: Set<CredentialKey.Kind> = []
+    @State private var sshHosts: [SSHConfigHost] = []
+    @State private var importedJumpAlias: String?
 
     init(target: ServerFormTarget) {
         self.target = target
@@ -44,7 +46,10 @@ struct ServerFormSheet: View {
         .fileDialogDefaultDirectory(FileManager.default.homeDirectoryForCurrentUser.appending(path: ".ssh"))
         .fileDialogBrowserOptions(.includeHiddenFiles)
         .onChange(of: draft.probeIdentity) { probe = .idle }
-        .task { loadStoredSecrets() }
+        .task {
+            loadStoredSecrets()
+            if !isEditing { sshHosts = SSHConfigFile.load() }
+        }
         .alert("No se pudo guardar", isPresented: isShowingSaveFailure, presenting: saveFailure) { _ in
             Button("Aceptar", role: .cancel) {}
         } message: { message in
@@ -70,9 +75,40 @@ struct ServerFormSheet: View {
             TextField("Puerto", value: $draft.port, format: .number.grouping(.never))
             TextField("Usuario", text: $draft.username, prompt: Text("root"))
         } header: {
-            Text(isEditing ? "Editar servidor" : "Nuevo servidor")
+            HStack {
+                Text(isEditing ? "Editar servidor" : "Nuevo servidor")
+                Spacer(minLength: 8)
+                if !sshHosts.isEmpty { sshImportMenu }
+            }
+        } footer: {
+            if let importedJumpAlias {
+                Label("«\(importedJumpAlias)» entra por un salto (ProxyJump o ProxyCommand). Ojito todavía no lo soporta: va a intentar conectarse directo.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.warnText)
+            }
         }
         .autocorrectionDisabled()
+    }
+
+    private var sshImportMenu: some View {
+        Menu {
+            ForEach(sshHosts) { host in
+                Button {
+                    draft.importing(host)
+                    importedJumpAlias = host.usesJump ? host.alias : nil
+                } label: {
+                    Text(host.alias)
+                    Text(host.hostName)
+                }
+            }
+        } label: {
+            Label("Importar de ~/.ssh/config", systemImage: "square.and.arrow.down")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .fixedSize()
     }
 
     private var authSection: some View {
@@ -402,6 +438,21 @@ struct ServerDraft: Equatable {
         machineID = server.provider?.machineID ?? ""
         planLabel = server.provider?.planLabel
         services = server.monitoredServices.joined(separator: " ")
+    }
+
+    mutating func importing(_ entry: SSHConfigHost) {
+        name = entry.alias
+        host = entry.hostName
+        port = entry.port ?? 22
+        username = entry.user ?? NSUserName()
+        if let key = entry.identityFile ?? Self.firstExistingDefaultKey {
+            authKind = .keyFile
+            keyPath = key
+        }
+    }
+
+    private static var firstExistingDefaultKey: String? {
+        SSHConfigFile.defaultIdentityFiles.first { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) }
     }
 
     func validation(hasStored: (CredentialKey.Kind) -> Bool) -> String? {
