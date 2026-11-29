@@ -70,7 +70,8 @@ struct HistoryExplorerData: Equatable {
                                     period: period, breaks: breaks))
             }
         }
-        return HistoryExplorerData(series: series, window: window, metric: metric, period: period, gaps: gaps)
+        return HistoryExplorerData(series: series, window: window, metric: metric, period: period,
+                                   gaps: spanned(gaps, over: series.first?.points ?? []))
     }
 
     @MainActor
@@ -91,8 +92,16 @@ struct HistoryExplorerData: Equatable {
             return HistorySeries(id: entry.name, name: entry.name, color: entry.color, points: points.map(ChartPoint.init),
                                  stats: HistoryStats(points.map(\.value)), normal: nil, breaks: breaks)
         }
-        return HistoryExplorerData(series: series, window: window, metric: metric, period: period, gaps: gaps,
-                                   isStoring: stored.isStoring)
+        return HistoryExplorerData(series: series, window: window, metric: metric, period: period,
+                                   gaps: spanned(gaps, over: series.first?.points ?? []), isStoring: stored.isStoring)
+    }
+
+    private static func spanned(_ gaps: [HistoryStore.Gap], over points: [ChartPoint]) -> [HistoryStore.Gap] {
+        gaps.map { gap in
+            HistoryStore.Gap(start: points.last { $0.date <= gap.start }?.date ?? gap.start,
+                             end: points.first { $0.date >= gap.end }?.date ?? gap.end,
+                             reason: gap.reason)
+        }
     }
 
     private static func build(id: String, name: String, color: Color, raw: [HistoryPoint], baseline: [HistoryPoint],

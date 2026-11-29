@@ -183,9 +183,9 @@ enum HistoryEvents {
 
     static func gapColor(_ reason: HistoryStore.Gap.Reason) -> Color {
         switch reason {
-        case .notMonitored: Theme.Colors.textTertiary.opacity(0.14)
-        case .unreachable: Theme.Colors.danger.opacity(0.1)
-        case .recorderStopped: Theme.Colors.warn.opacity(0.12)
+        case .notMonitored: Theme.Colors.textTertiary.opacity(0.24)
+        case .unreachable: Theme.Colors.danger.opacity(0.22)
+        case .recorderStopped: Theme.Colors.warn.opacity(0.22)
         }
     }
 
