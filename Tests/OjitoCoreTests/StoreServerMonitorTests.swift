@@ -20,7 +20,7 @@ struct ServerMonitorTests {
         providers: @escaping ServerMonitor.ProviderLookup = { _ in nil }
     ) -> ServerMonitor {
         let clock = clock
-        return ServerMonitor(source: source, providers: providers, cadences: cadences, now: { clock.now })
+        return ServerMonitor(source: source, providers: providers, cadences: cadences, now: { clock.now }, scheduleNow: { clock.now })
     }
 
     @Test func okFallaTresVecesCaidoYRecuperaConEventosDeIdaYVuelta() async throws {

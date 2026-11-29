@@ -13,7 +13,7 @@ struct MonitoringServerMonitorSectionsTests {
 
     private func makeMonitor(_ source: ScriptedMetricsSource) -> ServerMonitor {
         let clock = clock
-        return ServerMonitor(source: source, now: { clock.now })
+        return ServerMonitor(source: source, now: { clock.now }, scheduleNow: { clock.now })
     }
 
     private func running(_ state: ContainerInfo.State, sections: Set<MetricSection>) -> MetricsSnapshot {
@@ -185,5 +185,21 @@ struct MonitoringServerMonitorSectionsTests {
         #expect(await source.fetches.map(\.sections) == [
             Self.focused, [.core, .docker, .stats, .processes], [.core, .docker, .stats, .restarts],
         ])
+    }
+
+    @Test func siLaHoraDelSistemaRetrocedeElPolleoSigueConElRelojMonotono() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monotonic = TestClock()
+        let clock = clock
+        let monitor = ServerMonitor(source: source, now: { clock.now }, scheduleNow: { monotonic.now })
+        try await firstPoll(monitor, source)
+
+        clock.advance(by: -3_600)
+        monotonic.advance(by: 31)
+        await source.enqueue([.ok], for: web.id)
+        monitor.setInterest(MonitorInterest(focusedServerID: web.id))
+        try await waitUntil("poll con la hora atrasada") { await source.fetchCount(web.id) == 2 }
+
+        #expect(await source.fetches.last?.sections == [.core, .docker, .stats, .services])
     }
 }

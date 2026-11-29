@@ -35,6 +35,7 @@ public final class ServerMonitor {
     @ObservationIgnored private let providers: ProviderLookup
     @ObservationIgnored private let history: MetricsHistory
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let scheduleNow: () -> Date
     @ObservationIgnored private var health: [UUID: ServerHealth] = [:]
     @ObservationIgnored private var planners: [UUID: PollPlanner] = [:]
     @ObservationIgnored private var sparklines: [UUID: CPUSparkline] = [:]
@@ -54,7 +55,8 @@ public final class ServerMonitor {
         history: MetricsHistory = MetricsHistory(),
         thresholds: Thresholds = .default,
         cadences: PollCadences = .default,
-        now: @escaping () -> Date = { .now }
+        now: @escaping () -> Date = { .now },
+        scheduleNow: @escaping () -> Date = ServerMonitor.monotonicNow
     ) {
         self.source = source
         self.providers = providers
@@ -62,6 +64,13 @@ public final class ServerMonitor {
         self.thresholds = thresholds
         self.cadences = cadences
         self.now = now
+        self.scheduleNow = scheduleNow
+    }
+
+    private nonisolated static let monotonicOrigin = ContinuousClock.now
+
+    public nonisolated static func monotonicNow() -> Date {
+        Date(timeIntervalSinceReferenceDate: (ContinuousClock.now - monotonicOrigin) / .seconds(1))
     }
 
     public func status(of id: UUID) -> ServerStatus {
@@ -221,7 +230,7 @@ public final class ServerMonitor {
         guard let server = server(id) else { return nil }
         ticking.insert(id)
         defer { ticking.remove(id) }
-        let date = now()
+        let date = scheduleNow()
         let interest = interest.server(id)
         let planner = planners[id] ?? PollPlanner(cadences: cadences)
         planners[id] = planner
@@ -284,7 +293,7 @@ public final class ServerMonitor {
         guard let next = planners[id]?.nextDue(for: interest, includingProvider: false) else {
             return cadences.core(for: interest.level)
         }
-        return .seconds(max(0, next.timeIntervalSince(now())))
+        return .seconds(max(0, next.timeIntervalSince(scheduleNow())))
     }
 
     private static func containerStatesChanged(from previous: MetricsSnapshot?, to update: MetricsSnapshot) -> Bool {
@@ -308,7 +317,7 @@ public final class ServerMonitor {
     private func pollProvider(_ id: UUID) async -> Duration? {
         guard let server = server(id), let ref = server.provider else { return nil }
         let level = interest.server(id).level
-        let date = now()
+        let date = scheduleNow()
         if planners[id, default: PollPlanner(cadences: cadences)].isProviderDue(at: date, for: level) {
             planners[id]?.markProviderPolled(at: date)
             let state = try? await (try? providers(server))?.machineState(ref)
@@ -316,7 +325,7 @@ public final class ServerMonitor {
             if providerStates[id] != state { providerStates[id] = state }
         }
         guard let next = planners[id]?.nextProviderDue(for: interest.server(id).level) else { return nil }
-        return .seconds(max(0, next.timeIntervalSince(now())))
+        return .seconds(max(0, next.timeIntervalSince(scheduleNow())))
     }
 
     private func publishStatus(of server: ServerConfig) {
