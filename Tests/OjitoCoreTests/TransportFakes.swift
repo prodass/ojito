@@ -1,0 +1,104 @@
+import Foundation
+import Synchronization
+@testable import OjitoCore
+
+struct FallaDeTransporte: Error {}
+
+final class FakeSession: SSHSession {
+    enum Comportamiento: Sendable {
+        case responde(CommandResult)
+        case seCuelga
+        case fallaElCanal
+    }
+
+    private struct Estado {
+        var conectada = true
+        var cerrada = false
+        var comandos: [(String, String?)] = []
+    }
+
+    private let estado = Mutex(Estado())
+    private let comportamiento: Comportamiento
+
+    init(_ comportamiento: Comportamiento = .responde(CommandResult(stdout: "ok", stderr: "", exitCode: 0))) {
+        self.comportamiento = comportamiento
+    }
+
+    var isConnected: Bool { estado.withLock { $0.conectada && !$0.cerrada } }
+    var cerrada: Bool { estado.withLock { $0.cerrada } }
+    var comandos: [(String, String?)] { estado.withLock { $0.comandos } }
+
+    func caer() { estado.withLock { $0.conectada = false } }
+
+    func run(_ command: String, stdin: String?) async throws -> CommandResult {
+        estado.withLock { $0.comandos.append((command, stdin)) }
+        switch comportamiento {
+        case .responde(let resultado):
+            return resultado
+        case .seCuelga:
+            try await Task.sleep(for: .seconds(60))
+            return CommandResult(stdout: "", stderr: "", exitCode: 0)
+        case .fallaElCanal:
+            throw FallaDeTransporte()
+        }
+    }
+
+    func close() async {
+        estado.withLock { $0.cerrada = true }
+    }
+}
+
+final class FakeConnector: Sendable {
+    enum Respuesta: Sendable {
+        case sesion(FakeSession)
+        case error(any Error & Sendable)
+    }
+
+    private struct Estado {
+        var respuestas: [Respuesta]
+        var intentos: [ServerConfig] = []
+        var sesiones: [FakeSession] = []
+    }
+
+    private let estado: Mutex<Estado>
+    private let demora: Duration
+
+    init(_ respuestas: [Respuesta] = [], demora: Duration = .zero) {
+        estado = Mutex(Estado(respuestas: respuestas))
+        self.demora = demora
+    }
+
+    var intentos: Int { estado.withLock { $0.intentos.count } }
+    var sesiones: [FakeSession] { estado.withLock { $0.sesiones } }
+
+    func encolar(_ respuesta: Respuesta) {
+        estado.withLock { $0.respuestas.append(respuesta) }
+    }
+
+    func connect(_ server: ServerConfig) async throws -> any SSHSession {
+        if demora > .zero { try await Task.sleep(for: demora) }
+        let respuesta = estado.withLock { estado -> Respuesta in
+            estado.intentos.append(server)
+            let siguiente = estado.respuestas.isEmpty ? .sesion(FakeSession()) : estado.respuestas.removeFirst()
+            if case .sesion(let sesion) = siguiente { estado.sesiones.append(sesion) }
+            return siguiente
+        }
+        switch respuesta {
+        case .sesion(let sesion): return sesion
+        case .error(let error): throw error
+        }
+    }
+}
+
+final class FakeClock: Sendable {
+    private let instante = Mutex(ContinuousClock.now)
+
+    func now() -> ContinuousClock.Instant { instante.withLock { $0 } }
+    func avanzar(_ duracion: Duration) { instante.withLock { $0 += duracion } }
+}
+
+extension ServerConfig {
+    static func prueba(host: String = "203.0.113.10") -> ServerConfig {
+        ServerConfig(name: "prueba", host: host, auth: .password)
+    }
+}
