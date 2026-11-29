@@ -74,6 +74,16 @@ extension LogSource {
         }
     }
 
+    func operatorCommand(lines: Int) -> String {
+        let quoted = ShellQuote.quote(name)
+        switch self {
+        case .container:
+            return "docker logs --tail \(max(lines, 0)) -- \(quoted)"
+        case .service:
+            return "journalctl --unit \(quoted) --lines \(max(lines, 0)) --output cat --no-pager"
+        }
+    }
+
     func requireSuccess(_ result: CommandResult) throws {
         guard result.exitCode != 0 else { return }
         switch self {

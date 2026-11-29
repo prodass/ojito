@@ -17,13 +17,15 @@ public struct SSHOperatorExecutor: OperatorExecutor {
     }
 
     public func logs(_ source: LogSource, lines: Int) async throws -> String {
+        let output = try await run(source.operatorCommand(lines: lines))
+        if let exitCode = output.exitCode {
+            try source.requireSuccess(CommandResult(stdout: output.text, stderr: "", exitCode: exitCode))
+        }
         switch source {
-        case .container(let name):
-            return try await SSHActions(pool: pool) { _ in nil }.containerLogs(name, lines: lines, on: server)
+        case .container:
+            return output.text
         case .service:
-            let result = try await remote(source.command(after: nil))
-            try source.requireSuccess(result)
-            return source.parse(result.stdout, after: nil).lines.suffix(lines).joined(separator: "\n")
+            return source.parse(output.text, after: nil).lines.joined(separator: "\n")
         }
     }
 
