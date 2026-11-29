@@ -1,7 +1,7 @@
 import Foundation
 
 public enum InterestLevel: Hashable, Sendable {
-    case focused, visible, hidden
+    case immersive, focused, visible, hidden
 }
 
 public struct ServerInterest: Hashable, Sendable {
@@ -18,33 +18,38 @@ public struct MonitorInterest: Hashable, Sendable {
     public var focusedServerID: UUID?
     public var visibleSections: Set<MetricSection>
     public var isAppVisible: Bool
+    public var isImmersive: Bool
 
-    public init(focusedServerID: UUID? = nil, visibleSections: Set<MetricSection> = [], isAppVisible: Bool = true) {
+    public init(focusedServerID: UUID? = nil, visibleSections: Set<MetricSection> = [], isAppVisible: Bool = true, isImmersive: Bool = false) {
         self.focusedServerID = focusedServerID
         self.visibleSections = visibleSections
         self.isAppVisible = isAppVisible
+        self.isImmersive = isImmersive
     }
 
     public static let `default` = MonitorInterest()
 
-    public func focusing(_ id: UUID?, visibleSections: Set<MetricSection> = []) -> MonitorInterest {
-        MonitorInterest(focusedServerID: id, visibleSections: id == nil ? [] : visibleSections, isAppVisible: isAppVisible)
+    public func focusing(_ id: UUID?, visibleSections: Set<MetricSection> = [], immersive: Bool = false) -> MonitorInterest {
+        MonitorInterest(focusedServerID: id, visibleSections: id == nil ? [] : visibleSections, isAppVisible: isAppVisible,
+                        isImmersive: id != nil && immersive)
     }
 
     public func server(_ id: UUID) -> ServerInterest {
         guard isAppVisible else { return ServerInterest(level: .hidden) }
         guard focusedServerID == id else { return ServerInterest(level: .visible) }
-        return ServerInterest(level: .focused, visibleSections: visibleSections)
+        return ServerInterest(level: isImmersive ? .immersive : .focused, visibleSections: visibleSections)
     }
 }
 
 public struct PollCadences: Hashable, Sendable {
     public struct Cadence: Hashable, Sendable {
+        public var immersive: Duration?
         public var focused: Duration?
         public var visible: Duration?
         public var hidden: Duration?
 
-        public init(focused: Duration?, visible: Duration?, hidden: Duration?) {
+        public init(immersive: Duration? = nil, focused: Duration?, visible: Duration?, hidden: Duration?) {
+            self.immersive = immersive
             self.focused = focused
             self.visible = visible
             self.hidden = hidden
@@ -52,6 +57,7 @@ public struct PollCadences: Hashable, Sendable {
 
         public subscript(level: InterestLevel) -> Duration? {
             switch level {
+            case .immersive: immersive
             case .focused: focused
             case .visible: visible
             case .hidden: hidden
@@ -75,16 +81,16 @@ public struct PollCadences: Hashable, Sendable {
 
     public static let `default` = PollCadences(
         sections: [
-            .core: Cadence(focused: .seconds(5), visible: .seconds(30), hidden: .seconds(60)),
+            .core: Cadence(immersive: .seconds(2), focused: .seconds(5), visible: .seconds(30), hidden: .seconds(60)),
             .disk: Cadence(focused: .seconds(60), visible: .seconds(300), hidden: .seconds(600)),
-            .docker: Cadence(focused: .seconds(10), visible: .seconds(60), hidden: .seconds(120)),
+            .docker: Cadence(immersive: .seconds(10), focused: .seconds(10), visible: .seconds(60), hidden: .seconds(120)),
             .stats: Cadence(focused: .seconds(10), visible: nil, hidden: nil),
             .restarts: Cadence(focused: .seconds(120), visible: .seconds(300), hidden: .seconds(600)),
             .services: Cadence(focused: .seconds(30), visible: .seconds(60), hidden: .seconds(120)),
             .processes: Cadence(focused: .seconds(10), visible: nil, hidden: nil),
             .nginx: Cadence(focused: .seconds(60), visible: nil, hidden: nil),
         ],
-        provider: Cadence(focused: .seconds(300), visible: .seconds(900), hidden: .seconds(1_800)),
+        provider: Cadence(immersive: .seconds(300), focused: .seconds(300), visible: .seconds(900), hidden: .seconds(1_800)),
         retry: .seconds(2))
 
     public func cadence(of section: MetricSection, for interest: ServerInterest) -> Duration? {

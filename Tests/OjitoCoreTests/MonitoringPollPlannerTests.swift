@@ -10,6 +10,7 @@ struct MonitoringPollPlannerTests {
     static let focusedWithTabs = ServerInterest(level: .focused, visibleSections: [.processes, .nginx])
     static let visible = ServerInterest(level: .visible, visibleSections: [])
     static let hidden = ServerInterest(level: .hidden, visibleSections: [])
+    static let immersive = ServerInterest(level: .immersive, visibleSections: [.processes, .nginx])
 
     struct Simulation {
         var sections: [MetricSection: [TimeInterval]] = [:]
@@ -85,6 +86,31 @@ struct MonitoringPollPlannerTests {
 
     @Test func appOcultaSigueLaTabla() {
         expectCadences(simulate(Self.hidden), [.core: 60, .disk: 600, .docker: 120, .restarts: 600, .services: 120], provider: 1_800)
+    }
+
+    @Test func inmersivoPideSoloCoreCadaDosSegundosYDockerCadaDiez() {
+        expectCadences(simulate(Self.immersive), [.core: 2, .docker: 10], provider: 300)
+    }
+
+    @Test func entrarAlInmersivoNoPideNadaMasQueElCore() {
+        var planner = PollPlanner()
+        planner.markPolled(planner.due(at: start, for: Self.focusedWithTabs), at: start, for: Self.focusedWithTabs)
+
+        #expect(planner.due(at: start + 2, for: Self.immersive) == [.core])
+        #expect(planner.due(at: start + 10, for: Self.immersive) == [.core, .docker])
+    }
+
+    @Test func salirDelInmersivoTraeEnseguidaLoQueNoSePedia() {
+        var planner = PollPlanner()
+        planner.markPolled(planner.due(at: start, for: Self.immersive), at: start, for: Self.immersive)
+        planner.markPolled(planner.due(at: start + 2, for: Self.immersive), at: start + 2, for: Self.immersive)
+
+        let pending = planner.due(at: start + 3, for: Self.focused)
+        planner.markPolled(pending, at: start + 3, for: Self.focused)
+
+        #expect(pending == [.disk, .stats, .docker, .restarts, .services])
+        #expect(planner.due(at: start + 4, for: Self.focused).isEmpty)
+        #expect(planner.due(at: start + 7, for: Self.focused).contains(.core))
     }
 
     @Test func todasLasSeccionesDeUnTickVanEnUnSoloExec() {
@@ -189,6 +215,24 @@ struct MonitoringPollPlannerTests {
         #expect(interest.server(web) == ServerInterest(level: .focused, visibleSections: [.processes]))
         #expect(interest.server(db) == ServerInterest(level: .visible))
         #expect(MonitorInterest.default.server(web) == ServerInterest(level: .visible))
+    }
+
+    @Test func elModoInmersivoSoloAfectaAlServidorEnfocado() {
+        let web = UUID()
+        let db = UUID()
+        let interest = MonitorInterest.default.focusing(web, visibleSections: [.processes], immersive: true)
+
+        #expect(interest.server(web) == ServerInterest(level: .immersive, visibleSections: [.processes]))
+        #expect(interest.server(db) == ServerInterest(level: .visible))
+        #expect(interest.focusing(web, visibleSections: [.processes]).server(web) == ServerInterest(level: .focused, visibleSections: [.processes]))
+        #expect(interest.focusing(nil).isImmersive == false)
+    }
+
+    @Test func conLaAppOcultaElModoInmersivoQuedaOculto() {
+        let web = UUID()
+        let hidden = MonitorInterest(isAppVisible: false).focusing(web, immersive: true)
+
+        #expect(hidden.server(web) == ServerInterest(level: .hidden))
     }
 
     @Test func conLaAppOcultaTodosQuedanOcultosYEnfocarConservaLaVisibilidad() {
