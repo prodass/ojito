@@ -139,7 +139,9 @@ extension AttentionReason {
         case .memoryHigh: "memory"
         case .diskHigh(let mountPoint, _): "disk:\(mountPoint)"
         case .serviceFailed(let name): "service:\(name)"
-        case .containerUnhealthy(let name, _), .containerRestartLoop(let name, _): "container:\(name)"
+        case .containerUnhealthy(let name, _), .containerRestartLoop(let name, _), .containerHealthCheckFailed(let name):
+            "container:\(name)"
+        case .serverErrorsHigh: "nginx:5xx"
         }
     }
 
@@ -152,6 +154,8 @@ extension AttentionReason {
         case .containerUnhealthy(let name, let state):
             state == .restarting ? "El contenedor \(name) se está reiniciando" : "El contenedor \(name) está caído"
         case .containerRestartLoop(let name, let restarts): "El contenedor \(name) se reinició \(restarts) veces en 5 min"
+        case .containerHealthCheckFailed(let name): "El contenedor \(name) no pasa su chequeo de salud"
+        case .serverErrorsHigh(let percent): "nginx respondió 5xx en el \(Int(percent.rounded()))% de los pedidos (5 min)"
         }
     }
 }

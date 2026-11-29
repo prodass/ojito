@@ -4,6 +4,9 @@ public struct ServerHealth: Hashable, Sendable {
     public static let hysteresisPoints = 5.0
     public static let restartLoopWindow: TimeInterval = 300
     public static let restartLoopThreshold = 3
+    public static let serverErrorWindow: TimeInterval = 300
+    public static let serverErrorPercent = 5.0
+    public static let serverErrorMinimumRequests = 20
 
     private struct RestartSample: Hashable, Sendable {
         var date: Date
@@ -19,6 +22,7 @@ public struct ServerHealth: Hashable, Sendable {
     private var alarmedDisks: Set<String> = []
     private var restartSamples: [String: [RestartSample]] = [:]
     private var restartLoops: [String: Int] = [:]
+    private var traffic: TrafficSummary?
 
     public init() {}
 
@@ -28,6 +32,7 @@ public struct ServerHealth: Hashable, Sendable {
         firstFailureAt = nil
         latchMetrics(snapshot, thresholds: thresholds)
         trackRestarts(snapshot.containers ?? [], at: snapshot.timestamp)
+        traffic = snapshot.traffic ?? traffic
     }
 
     public mutating func recordFailure(at date: Date) {
@@ -52,6 +57,7 @@ public struct ServerHealth: Hashable, Sendable {
         let loops = restartLoopReasons
         let loopKeys = Set(loops.map(\.alertKey))
         let reasons = metricReasons(reported) + reported.filter { !$0.isMetric && !loopKeys.contains($0.alertKey) } + loops
+            + serverErrorReasons(now: now)
         return reasons.isEmpty ? .online : .attention(reasons)
     }
 
@@ -88,6 +94,14 @@ public struct ServerHealth: Hashable, Sendable {
         return reasons
     }
 
+    private func serverErrorReasons(now: Date) -> [AttentionReason] {
+        guard let traffic, traffic.access == .available else { return [] }
+        let window = traffic.window(Self.serverErrorWindow, endingAt: now)
+        guard window.requests >= Self.serverErrorMinimumRequests else { return [] }
+        let percent = Double(window.serverErrors * 100) / Double(window.requests)
+        return percent >= Self.serverErrorPercent ? [.serverErrorsHigh(percent: percent)] : []
+    }
+
     private var restartLoopReasons: [AttentionReason] {
         (snapshot?.containers ?? []).compactMap { container in
             restartLoops[container.id].map { .containerRestartLoop(name: container.name, restarts: $0) }
@@ -121,7 +135,7 @@ private extension AttentionReason {
     var isMetric: Bool {
         switch self {
         case .cpuHigh, .memoryHigh, .diskHigh: true
-        case .serviceFailed, .containerUnhealthy, .containerRestartLoop: false
+        case .serviceFailed, .containerUnhealthy, .containerRestartLoop, .containerHealthCheckFailed, .serverErrorsHigh: false
         }
     }
 }
