@@ -239,7 +239,7 @@ public final class ServerMonitor {
         let cpu = await history.cpuSparkline(server: id, now: snapshot.timestamp)
         guard !Task.isCancelled else { return nil }
         health[id, default: ServerHealth()].recordSuccess(snapshot, thresholds: thresholds)
-        snapshots[id] = snapshot
+        snapshots[id] = mode == .full ? snapshot : snapshot.keepingFullDetail(of: snapshots[id])
         lastUpdate[id] = snapshot.timestamp
         cpuHistory[id] = cpu
         publishStatus(of: server)
@@ -313,5 +313,23 @@ private extension AlertEvent {
         case .raised, .serverDown: true
         case .resolved, .serverRecovered: false
         }
+    }
+}
+
+private extension MetricsSnapshot {
+    func keepingFullDetail(of previous: MetricsSnapshot?) -> MetricsSnapshot {
+        guard let previous else { return self }
+        var merged = self
+        merged.processes = processes ?? previous.processes
+        merged.traffic = traffic ?? previous.traffic
+        let previousStats = Dictionary((previous.containers ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        merged.containers = containers?.map { container in
+            guard let before = previousStats[container.id] else { return container }
+            var kept = container
+            kept.cpuPercent = container.cpuPercent ?? before.cpuPercent
+            kept.memoryBytes = container.memoryBytes ?? before.memoryBytes
+            return kept
+        }
+        return merged
     }
 }
