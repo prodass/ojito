@@ -158,6 +158,11 @@ public final class ServerMonitor {
         pollNow(id)
     }
 
+    public func refreshProvider(_ id: UUID) {
+        providerPollers.removeValue(forKey: id)?.cancel()
+        spawnProviderPoller(id)
+    }
+
     private func server(_ id: UUID) -> ServerConfig? {
         servers.first { $0.id == id }
     }
@@ -291,16 +296,21 @@ public final class ServerMonitor {
     }
 
     private func spawnProviderPoller(_ id: UUID) {
-        guard providerPollers[id] == nil, let server = server(id), let ref = server.provider,
-              let client = try? providers(server) else { return }
+        guard isRunning, providerPollers[id] == nil, server(id)?.provider != nil else { return }
         providerPollers[id] = Task { [weak self] in
             while !Task.isCancelled {
-                let state = try? await client.machineState(ref)
+                guard let target = self?.providerTarget(id) else { return }
+                let state = try? await target.client?.machineState(target.ref)
                 guard !Task.isCancelled, let self else { return }
                 if self.providerStates[id] != state { self.providerStates[id] = state }
                 try? await Task.sleep(for: self.intervals.provider)
             }
         }
+    }
+
+    private func providerTarget(_ id: UUID) -> (client: (any ProviderClient)?, ref: ProviderRef)? {
+        guard let server = server(id), let ref = server.provider else { return nil }
+        return (try? providers(server), ref)
     }
 }
 
