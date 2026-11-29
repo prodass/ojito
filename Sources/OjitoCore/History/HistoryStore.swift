@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import SQLite3
 
 public actor HistoryStore {
@@ -54,10 +55,16 @@ public actor HistoryStore {
     private static let stepSeconds: Int64 = 120
     private static let tenMinuteSeconds: Int64 = 600
     private static let recorderLast = "recorderLast"
+    private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "history")
     private let fileURL: URL?
     private let now: @Sendable () -> Date
     private var database: SQLiteDatabase?
-    private var disabled: DisableReason?
+    private var disabled: DisableReason? {
+        didSet {
+            guard let disabled, oldValue == nil else { return }
+            Self.logger.error("El historial se deshabilitó: \(String(describing: disabled), privacy: .public)")
+        }
+    }
     private var servers: [UUID: ServerBuffer] = [:]
     private var forgotten: Set<UUID> = []
     private var pendingDeletes: Set<UUID> = []
@@ -75,7 +82,10 @@ public actor HistoryStore {
     }
 
     public static func inApplicationSupport() -> HistoryStore {
-        guard let directory = try? AppIdentity.applicationSupportDirectory() else { return HistoryStore() }
+        guard let directory = try? AppIdentity.applicationSupportDirectory() else {
+            logger.error("El historial se deshabilitó: no hay carpeta de Application Support")
+            return HistoryStore()
+        }
         return HistoryStore(fileURL: directory.appending(path: "history.sqlite"))
     }
 
@@ -379,6 +389,7 @@ public actor HistoryStore {
         do {
             return try operation(database)
         } catch let error as SQLiteDatabase.Failure where error.invalidDatabase {
+            Self.logger.error("Falló una operación del historial: \(Self.describe(error), privacy: .public)")
             disabled = .invalidDatabase
             self.database = nil
             servers.removeAll()
@@ -386,7 +397,16 @@ public actor HistoryStore {
             pendingDeletes.removeAll()
             return nil
         } catch {
+            Self.logger.error("Falló una operación del historial: \(Self.describe(error), privacy: .public)")
             return nil
+        }
+    }
+
+    private static func describe(_ error: any Error) -> String {
+        switch error {
+        case let failure as SQLiteDatabase.Failure: "SQLite \(failure.code)"
+        case let posix as POSIXError: "POSIX \(posix.code.rawValue)"
+        default: String(describing: type(of: error))
         }
     }
 
@@ -519,6 +539,7 @@ public actor HistoryStore {
             lastMaintenance = date
             self.database = database
         } catch {
+            Self.logger.error("No se pudo abrir el historial: \(Self.describe(error), privacy: .public)")
             disabled = (error as? SQLiteDatabase.Failure)?.invalidDatabase == true ? .invalidDatabase : .unavailable
         }
     }
