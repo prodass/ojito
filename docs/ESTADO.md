@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 · **main:** Fase B del plan 02 cerrada (local; pusheado hasta la Fase A) · **Tests:** 649 en verde
+**Última actualización:** 2026-11-29 · **main:** Fase B, R2, I3, IA4 e IA5 (local; pusheado hasta la Fase A) · **Tests:** 708 en verde
 
 ## Hecho
 
@@ -57,9 +57,20 @@ Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se impl
 | IA3 | Pestaña Agente en el panel de la terminal: conversación corta, salida de la terminal solo si se activa, cards con «Insertar en la terminal» (sin Enter, saneado) y «Ejecutar con aprobación» |
 | T3 | Terminal en ventana propia con la misma sesión; la ventana declara visibilidad y muestra sus aprobaciones |
 
+### Después de la Fase B
+
+| Tarea | Qué |
+|---|---|
+| — | Ojito aparece en el Dock y en ⌘Tab mientras haya una ventana abierta (`DockPresence`); Ajustes → Servidores avisa cuando `--mock` fuerza la demo |
+| — | Ajustes → Alertas: «Enviar prueba»; las notificaciones se muestran también con la app al frente |
+| R2 | Revisión ciega de M1, T1 e IA2: `docs/review/R2-juez-*.md`. 0 bloqueantes |
+| I3 | Correcciones de R2: pasos de corridas fallidas, tope de salida del operador, aprobaciones por ventana, logs acotados en el servidor, `df` sin doble espera |
+| IA4 | El chat de la terminal ejecuta comandos (operador) con pasos en vivo y «Detener»; tilde «Ejecutar comandos sin preguntar» por servidor; límites 2 min, 128 KB, 40 turnos, 30 min |
+| IA5 | Reglas de seguridad en los prompts y clasificador de comandos sensibles que pregunta aunque esté el tilde. Verificador independiente: dos bloqueantes (expansiones en argumentos, `watch`) corregidos junto con red, `docker exec`, bases de datos y secretos del host |
+
 ## Próximo
 
-Validar en vivo la Fase B con `open build.noindex/Ojito.app --args --mock` (modo inmersivo, panel, ventana de terminal, pestaña y hojas del agente) y ajustar. Después, R2 (revisión ciega de M1, T1 e IA2) y V2 (medición final) del plan 02.
+Validar en vivo sin `--mock` con smx-v2 (`open build.noindex/Ojito.app`): Dock, notificación de prueba, chat del agente con y sin el tilde. Después V2 (medición final) y la versión estable 1.0: identidad separada «Ojito Dev» para builds de prueba, etiqueta `v1.0.0` e instalación en `/Applications` con confirmación del usuario.
 
 Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
@@ -69,6 +80,8 @@ Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (Clou
 - Necesitan GUI: CPU con el Dashboard abierto, hitches con interacción (Instruments) y VoiceOver.
 - Capturas reales para `docs/design/screenshots`.
 - Agente: errores reales del CLI (sin red, sesión vencida) sin probar; el CLI no emite el `init` antes de leer stdin, así que el contexto se escribe antes de validar el aislamiento (los flags lo aíslan igual). `MonitorInterest` enfoca un solo servidor: con el Dashboard en otro servidor, la ventana de terminal baja a cadencia visible. Dos servidores con el mismo nombre pueden mostrar una aprobación en la ventana del otro (se ejecuta igual en el correcto).
+- Agente operador: «Detener» corta el proceso local, pero un comando remoto en curso puede seguir hasta su límite de 2 min. El clasificador es una red contra accidentes, no un candado (límites aceptados: `awk` con `print >`, `*` solo, comandos dentro de `ssh`); el resguardo real es un usuario SSH con permisos limitados. En `--mock` el chat corre como operador con salidas de demo.
+- Test inestable por tiempos: `elJournalSoloRecibeLosPollsQueFallanSiSonRapidos` falló una vez y pasó en las siguientes.
 - Deuda conocida: Citadel no cierra el canal si el pedido de PTY falla (T1 cierra la conexión entera, así que no queda abierto); los eventos y el historial viven solo en memoria y se pierden al cerrar la app.
 - La rama local `prodass/u0-detalle` (prototipo, con PNG en su historia) no se mergea; su contenido ya está en `main` vía U1.
 
