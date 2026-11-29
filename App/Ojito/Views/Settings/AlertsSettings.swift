@@ -3,11 +3,20 @@ import OjitoCore
 
 struct AlertsSettings: View {
     @Environment(MonitorStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let notifications = NotificationService.shared
 
     private static let sustainedOptions = [30, 60, 120, 300, 600]
 
     var body: some View {
         Form {
+            if notifications.isBlocked {
+                Section {
+                    NotificationsBlockedNotice(notifications: notifications)
+                }
+                .transition(.opacity)
+            }
+
             Section {
                 PercentSlider(title: "CPU", color: Theme.Colors.accent, value: threshold(\.cpuPercent))
                 Picker("Durante al menos", selection: sustained) {
@@ -45,6 +54,12 @@ struct AlertsSettings: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .animation(reduceMotion ? nil : Theme.Motion.state, value: notifications.authorization)
+        .animation(reduceMotion ? nil : Theme.Motion.state, value: notifications.requestFailure)
+        .task { await notifications.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await notifications.refresh() }
+        }
     }
 
     private func threshold(_ keyPath: WritableKeyPath<Thresholds, Double>) -> Binding<Double> {
@@ -57,6 +72,50 @@ struct AlertsSettings: View {
 
     private var failures: Binding<Int> {
         Binding(get: { store.thresholds.failuresUntilDown }, set: { store.thresholds.failuresUntilDown = $0 })
+    }
+}
+
+private struct NotificationsBlockedNotice: View {
+    let notifications: NotificationService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text("Las notificaciones de \(AppIdentity.name) están desactivadas en macOS")
+                    .font(Theme.Fonts.bodyMedium)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+            } icon: {
+                Image(systemName: "bell.slash.fill")
+                    .foregroundStyle(Theme.Colors.warnText)
+            }
+            Text("Sin permiso, las alertas no te van a llegar aunque la app las detecte.")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            if let failure = notifications.requestFailure {
+                Text(failure)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.dangerText)
+            }
+            HStack {
+                Spacer()
+                action
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        if notifications.authorization == .notDetermined {
+            Button("Activar notificaciones") {
+                Task { await notifications.requestAuthorization() }
+            }
+            .buttonStyle(.borderedProminent)
+        } else {
+            Button("Abrir Ajustes del Sistema") {
+                notifications.openSystemSettings()
+            }
+        }
     }
 }
 
