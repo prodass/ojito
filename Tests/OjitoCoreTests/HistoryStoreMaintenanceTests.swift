@@ -136,6 +136,45 @@ struct HistoryStoreMaintenanceTests {
         #expect(puntos.map(\.date) == puntos.map(\.date).sorted())
     }
 
+    @Test func borraDelCatalogoSoloLasSeriesQueYaNoTienenDatos() async throws {
+        let archivo = ArchivoDeHistorial()
+        defer { archivo.limpiar() }
+        let segundo: Int64 = 1_800_000_000
+        try await preparar(archivo)
+        try archivo.abrir { base in
+            _ = try base.filas("""
+                INSERT INTO series (id, server, kind, subject) VALUES
+                (2, ?1, 'containerCPU', 'reciente'), (3, ?1, 'containerCPU', 'anual'),
+                (4, ?1, 'containerCPU', 'vencida'), (5, ?1, 'containerCPU', 'vacia')
+                """, textos: [servidor.uuidString])
+            _ = try base.filas("""
+                INSERT INTO step VALUES (2, ?1, 100, 100, 0), (4, ?2, 100, 100, 0)
+                """, enteros: [segundo / 120 - 10, segundo / 120 - 400 * 720])
+            _ = try base.filas("INSERT INTO tenMinute VALUES (3, ?1, 100, 100, 0)", enteros: [segundo / 600 - 200 * 144])
+        }
+        let reabierto = HistoryStore(fileURL: archivo.url, now: { [fecha] in fecha })
+        try #require(await reabierto.status == .ready)
+        let series = try archivo.abrir { try $0.filas("SELECT id FROM series ORDER BY id") }
+        #expect(series == [["2"], ["3"]])
+    }
+
+    @Test func vuelveACrearLaSerieSiElMantenimientoLaBorroConLaAppAbierta() async throws {
+        let archivo = ArchivoDeHistorial()
+        defer { archivo.limpiar() }
+        let reloj = Mutex(fecha)
+        let almacen = HistoryStore(fileURL: archivo.url, now: { reloj.withLock { $0 } })
+        await almacen.record(muestraHistorial(servidor, fecha, cpu: 10), sections: [.core])
+        await almacen.record(muestraHistorial(servidor, fecha + 120, cpu: 10), sections: [.core])
+        let despues = fecha + 400 * 86_400
+        reloj.withLock { $0 = despues }
+        await almacen.record(muestraHistorial(servidor, despues, cpu: 30), sections: [.core])
+        await almacen.record(muestraHistorial(servidor, despues + 120, cpu: 30), sections: [.core])
+        #expect(await almacen.series(kind: .cpu, server: servidor, range: .days7, now: despues + 120)
+                == [HistoryPoint(date: despues, value: 30)])
+        let huerfanas = try archivo.abrir { try $0.filas("SELECT count(*) FROM step WHERE series NOT IN (SELECT id FROM series)") }
+        #expect(huerfanas == [["0"]])
+    }
+
     @discardableResult
     private func preparar(_ archivo: ArchivoDeHistorial) async throws -> HistoryStore {
         let almacen = HistoryStore(fileURL: archivo.url, now: { [fecha] in fecha })

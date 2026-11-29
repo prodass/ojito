@@ -409,18 +409,24 @@ public actor HistoryStore {
         let date = now()
         guard let lastMaintenance, date.timeIntervalSince(lastMaintenance) >= 3600 else { return }
         retryPendingDeletes()
-        let complete: Void? = access { try Self.maintain($0, at: date) }
-        if complete != nil { self.lastMaintenance = date }
+        guard let orphans = access({ try Self.maintain($0, at: date) }) else { return }
+        self.lastMaintenance = date
+        guard !orphans.isEmpty else { return }
+        for (server, buffer) in servers {
+            servers[server]?.closed = buffer.closed.filter { !orphans.contains($0.value.id) }
+        }
     }
 
-    private static func maintain(_ database: SQLiteDatabase, at date: Date) throws {
+    @discardableResult
+    private static func maintain(_ database: SQLiteDatabase, at date: Date) throws -> Set<Int64> {
         guard let lastOpen = seconds(date).map({ $0 / tenMinuteSeconds }),
               let oldestStep = firstBucket(date - Range.days30.duration, width: stepSeconds),
               let oldestFullWindow = firstBucket(date - Range.days30.duration, width: tenMinuteSeconds),
               let oldestRollup = firstBucket(date - Range.year1.duration, width: tenMinuteSeconds),
               let oldestGap = firstBucket(date - Range.year1.duration, width: 1),
-              let oldestCursor = firstBucket(date - Range.days30.duration, width: 1) else { return }
+              let oldestCursor = firstBucket(date - Range.days30.duration, width: 1) else { return [] }
         let stepsPerWindow = tenMinuteSeconds / stepSeconds
+        var orphans: Set<Int64> = []
         try database.transaction {
             try database.write("""
                 \(rollupSelection)
@@ -438,6 +444,12 @@ public actor HistoryStore {
                 try database.write("DELETE FROM step WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestStep)])
                 try database.write("DELETE FROM tenMinute WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestRollup)])
             }
+            orphans = try Set(database.rows("""
+                DELETE FROM series
+                WHERE NOT EXISTS (SELECT 1 FROM step WHERE step.series = series.id)
+                  AND NOT EXISTS (SELECT 1 FROM tenMinute WHERE tenMinute.series = series.id)
+                RETURNING id
+                """) { sqlite3_column_int64($0, 0) })
             try database.write("DELETE FROM gap WHERE end < ?1", [.integer(oldestGap)])
             try database.write("""
                 DELETE FROM processSample WHERE server IN (SELECT DISTINCT server FROM processSample) AND bucket < ?1
@@ -450,6 +462,7 @@ public actor HistoryStore {
             }
         }
         try database.exec("PRAGMA incremental_vacuum")
+        return orphans
     }
 
     private static let rollupSelection = """
