@@ -31,11 +31,11 @@ struct DownBlock: View {
             Spacer(minLength: 0)
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    if server.provider != nil {
+                    if let provider = server.provider {
                         ConfirmedActionButton(
                             title: "Encender",
                             systemImage: "power",
-                            confirmation: nil,
+                            confirmation: "¿Encender \(server.name) desde \(provider.kind.displayName)?",
                             confirmLabel: "Encender",
                             isDestructive: true,
                             appearance: .prominentGlass
