@@ -1,0 +1,58 @@
+import Foundation
+
+public struct RawSample: Hashable, Sendable {
+    public struct CPUTimes: Hashable, Sendable {
+        public var user, nice, system, idle, iowait, irq, softirq, steal: UInt64
+
+        public init(user: UInt64, nice: UInt64, system: UInt64, idle: UInt64,
+                    iowait: UInt64, irq: UInt64, softirq: UInt64, steal: UInt64) {
+            self.user = user; self.nice = nice; self.system = system; self.idle = idle
+            self.iowait = iowait; self.irq = irq; self.softirq = softirq; self.steal = steal
+        }
+
+        public var idleTotal: UInt64 { idle + iowait }
+        public var total: UInt64 { user + nice + system + idle + iowait + irq + softirq + steal }
+    }
+
+    public struct Memory: Hashable, Sendable {
+        public var totalBytes, availableBytes, swapTotalBytes, swapFreeBytes: UInt64
+
+        public init(totalBytes: UInt64, availableBytes: UInt64, swapTotalBytes: UInt64, swapFreeBytes: UInt64) {
+            self.totalBytes = totalBytes; self.availableBytes = availableBytes
+            self.swapTotalBytes = swapTotalBytes; self.swapFreeBytes = swapFreeBytes
+        }
+
+        public var usedBytes: UInt64 { totalBytes > availableBytes ? totalBytes - availableBytes : 0 }
+        public var swapUsedBytes: UInt64 { swapTotalBytes > swapFreeBytes ? swapTotalBytes - swapFreeBytes : 0 }
+    }
+
+    public struct Interface: Hashable, Sendable {
+        public var name: String
+        public var rxBytes, txBytes: UInt64
+
+        public init(name: String, rxBytes: UInt64, txBytes: UInt64) {
+            self.name = name; self.rxBytes = rxBytes; self.txBytes = txBytes
+        }
+    }
+
+    public var cpu: CPUTimes
+    public var load: LoadAverage
+    public var memory: Memory
+    public var disks: [DiskUsage]
+    public var interfaces: [Interface]
+    public var uptime: TimeInterval
+    public var osName: String?
+    public var containers: [ContainerInfo]?
+    public var services: [ServiceInfo]
+
+    public init(cpu: CPUTimes, load: LoadAverage, memory: Memory, disks: [DiskUsage], interfaces: [Interface],
+                uptime: TimeInterval, osName: String?, containers: [ContainerInfo]?, services: [ServiceInfo]) {
+        self.cpu = cpu; self.load = load; self.memory = memory; self.disks = disks; self.interfaces = interfaces
+        self.uptime = uptime; self.osName = osName; self.containers = containers; self.services = services
+    }
+}
+
+public enum ParseError: Error, Sendable, Equatable {
+    case truncated
+    case missing(String)
+}
