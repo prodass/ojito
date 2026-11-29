@@ -7,8 +7,16 @@ public actor DeltaCalculator {
         var cpuMicroseconds: [String: UInt64]
     }
 
+    private struct ProcessSample {
+        var cpuTotal: UInt64
+        var ticks: [Int: (startTime: UInt64, ticks: UInt64)]
+    }
+
+    static let processLimit = 10
+
     private var previous: [UUID: RawSample] = [:]
     private var previousContainers: [UUID: ContainerSample] = [:]
+    private var previousProcesses: [UUID: ProcessSample] = [:]
 
     public init() {}
 
@@ -29,7 +37,7 @@ public actor DeltaCalculator {
             osName: raw.osName,
             containers: containerCPU(for: raw, serverID: serverID, at: date),
             services: raw.services,
-            processes: raw.processes,
+            processes: processCPU(for: raw, serverID: serverID),
             traffic: raw.traffic,
             dockerTimedOut: raw.dockerTimedOut,
             sections: raw.sections,
@@ -39,6 +47,38 @@ public actor DeltaCalculator {
     public func forget(_ id: UUID) {
         previous[id] = nil
         previousContainers[id] = nil
+        previousProcesses[id] = nil
+    }
+
+    private func processCPU(for raw: RawSample, serverID: UUID) -> [ProcessUsage]? {
+        guard raw.sections.contains(.processes) else { return raw.processes }
+        guard let current = raw.processTicks else {
+            previousProcesses[serverID] = nil
+            return raw.processes
+        }
+        let last = previousProcesses[serverID]
+        previousProcesses[serverID] = ProcessSample(
+            cpuTotal: current.cpuTotal,
+            ticks: Dictionary(current.entries.map { ($0.pid, ($0.startTime, $0.ticks)) }, uniquingKeysWith: { first, _ in first }))
+        guard let last, current.cpuTotal > last.cpuTotal else { return raw.processes }
+        let elapsed = Double(current.cpuTotal - last.cpuTotal)
+        let measured = current.entries.map { entry in
+            ProcessUsage(pid: entry.pid, name: entry.name,
+                         cpuPercent: Double(Self.ticksSince(last, for: entry)) / elapsed * 100,
+                         memoryPercent: entry.memoryPercent)
+        }
+        return Array(measured.sorted(by: Self.busierFirst).prefix(Self.processLimit))
+    }
+
+    private static func ticksSince(_ last: ProcessSample, for entry: RawSample.ProcessTicks.Entry) -> UInt64 {
+        guard let before = last.ticks[entry.pid], before.startTime == entry.startTime else { return entry.ticks }
+        return entry.ticks >= before.ticks ? entry.ticks - before.ticks : 0
+    }
+
+    private static func busierFirst(_ lhs: ProcessUsage, _ rhs: ProcessUsage) -> Bool {
+        if lhs.cpuPercent != rhs.cpuPercent { return lhs.cpuPercent > rhs.cpuPercent }
+        if lhs.memoryPercent != rhs.memoryPercent { return lhs.memoryPercent > rhs.memoryPercent }
+        return lhs.pid < rhs.pid
     }
 
     private func containerCPU(for raw: RawSample, serverID: UUID, at date: Date) -> [ContainerInfo]? {

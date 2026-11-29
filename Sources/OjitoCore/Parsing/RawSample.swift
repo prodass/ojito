@@ -40,6 +40,28 @@ public struct RawSample: Hashable, Sendable {
         }
     }
 
+    public struct ProcessTicks: Hashable, Sendable {
+        public struct Entry: Hashable, Sendable {
+            public var pid: Int
+            public var name: String
+            public var startTime: UInt64
+            public var ticks: UInt64
+            public var memoryPercent: Double
+
+            public init(pid: Int, name: String, startTime: UInt64, ticks: UInt64, memoryPercent: Double) {
+                self.pid = pid; self.name = name; self.startTime = startTime; self.ticks = ticks
+                self.memoryPercent = memoryPercent
+            }
+        }
+
+        public var cpuTotal: UInt64
+        public var entries: [Entry]
+
+        public init(cpuTotal: UInt64, entries: [Entry]) {
+            self.cpuTotal = cpuTotal; self.entries = entries
+        }
+    }
+
     public var cpu: CPUTimes
     public var load: LoadAverage
     public var memory: Memory
@@ -56,12 +78,14 @@ public struct RawSample: Hashable, Sendable {
     public var cpuCores: Int?
     public var containerCPUMicroseconds: [String: UInt64]
     public var containerSampleUptime: TimeInterval?
+    public var processTicks: ProcessTicks?
 
     public init(cpu: CPUTimes, load: LoadAverage, memory: Memory, disks: [DiskUsage], interfaces: [Interface],
                 uptime: TimeInterval, osName: String?, containers: [ContainerInfo]?, services: [ServiceInfo],
                 processes: [ProcessUsage]? = nil, traffic: TrafficSummary? = nil, dockerTimedOut: Bool = false,
                 sections: Set<MetricSection> = Set(MetricSection.allCases), cpuCores: Int? = nil,
-                containerCPUMicroseconds: [String: UInt64] = [:], containerSampleUptime: TimeInterval? = nil) {
+                containerCPUMicroseconds: [String: UInt64] = [:], containerSampleUptime: TimeInterval? = nil,
+                processTicks: ProcessTicks? = nil) {
         self.cpu = cpu; self.load = load; self.memory = memory; self.disks = disks; self.interfaces = interfaces
         self.uptime = uptime; self.osName = osName; self.containers = containers; self.services = services
         self.processes = processes
@@ -71,6 +95,7 @@ public struct RawSample: Hashable, Sendable {
         self.cpuCores = cpuCores
         self.containerCPUMicroseconds = containerCPUMicroseconds
         self.containerSampleUptime = containerSampleUptime
+        self.processTicks = processTicks
     }
 }
 

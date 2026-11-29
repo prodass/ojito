@@ -34,7 +34,8 @@ public enum CollectorParser {
             sections: present,
             cpuCores: sections["CPUS"]?.first.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) },
             containerCPUMicroseconds: cgroups.counters.mapValues(\.cpuMicroseconds),
-            containerSampleUptime: cgroups.uptime)
+            containerSampleUptime: cgroups.uptime,
+            processTicks: sections["PROCESSES"].flatMap(processTicks))
     }
 
     static func split(_ output: String) throws -> [String: [Substring]] {
@@ -139,13 +140,34 @@ public enum CollectorParser {
     }
 
     static func processes(_ lines: [Substring]) -> [ProcessUsage] {
-        lines.compactMap { line in
+        lines.filter { !$0.hasPrefix("T ") && !$0.hasPrefix("P ") }.compactMap { line in
             let parts = line.split(maxSplits: 3, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
             guard parts.count == 4, let pid = Int(parts[0]), let cpu = Double(parts[1]), let memory = Double(parts[2]) else {
                 return nil
             }
             return ProcessUsage(pid: pid, name: parts[3].trimmingCharacters(in: .whitespaces), cpuPercent: cpu, memoryPercent: memory)
         }
+    }
+
+    static func processTicks(_ lines: [Substring]) -> RawSample.ProcessTicks? {
+        guard let header = lines.first(where: { $0.hasPrefix("T ") }) else { return nil }
+        let totals = fields(header)
+        guard totals.count == 4, let cpuTotal = UInt64(totals[1]), let memoryKB = UInt64(totals[2]),
+              let pageSize = UInt64(totals[3]) else {
+            return nil
+        }
+        let memoryBytes = Double(memoryKB) * 1024
+        let entries = lines.filter { $0.hasPrefix("P ") }.compactMap { line -> RawSample.ProcessTicks.Entry? in
+            let parts = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: false)
+            guard parts.count == 6, let pid = Int(parts[1]), let start = UInt64(parts[2]), let ticks = UInt64(parts[3]),
+                  let rssPages = UInt64(parts[4]) else {
+                return nil
+            }
+            let memory = memoryBytes > 0 ? Double(rssPages) * Double(pageSize) / memoryBytes * 100 : 0
+            return RawSample.ProcessTicks.Entry(pid: pid, name: String(parts[5]), startTime: start, ticks: ticks,
+                                                memoryPercent: memory)
+        }
+        return RawSample.ProcessTicks(cpuTotal: cpuTotal, entries: entries)
     }
 
     static func traffic(_ lines: [Substring]) -> TrafficSummary? {
