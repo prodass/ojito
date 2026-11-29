@@ -16,6 +16,7 @@ final class MonitorStore {
 
     @ObservationIgnored private let repository: ServerRepository?
     @ObservationIgnored private let credentials: any CredentialStore
+    @ObservationIgnored let journal: ConnectionJournal?
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let forcedDemo: Bool
     @ObservationIgnored private let notifiesInDemo: Bool
@@ -33,6 +34,7 @@ final class MonitorStore {
         repository: ServerRepository?,
         credentials: any CredentialStore,
         defaults: UserDefaults?,
+        journal: ConnectionJournal?,
         configured: [ServerConfig],
         forcedDemo: Bool,
         notifiesInDemo: Bool,
@@ -41,6 +43,7 @@ final class MonitorStore {
         self.repository = repository
         self.credentials = credentials
         self.defaults = defaults
+        self.journal = journal
         self.configured = configured
         self.forcedDemo = forcedDemo
         self.notifiesInDemo = notifiesInDemo
@@ -69,7 +72,7 @@ final class MonitorStore {
     }
 
     private static func preview() -> MonitorStore {
-        MonitorStore(repository: nil, credentials: InMemoryCredentialStore(), defaults: nil, configured: [],
+        MonitorStore(repository: nil, credentials: InMemoryCredentialStore(), defaults: nil, journal: nil, configured: [],
                      forcedDemo: true, notifiesInDemo: false, persistenceError: nil)
     }
 
@@ -84,7 +87,8 @@ final class MonitorStore {
         } catch let loadError {
             error = "No se pudo leer \(ServerRepository.fileName): \(loadError.localizedDescription). No se va a sobrescribir."
         }
-        let store = MonitorStore(repository: repository, credentials: KeychainCredentialStore(), defaults: .standard, configured: configured,
+        let store = MonitorStore(repository: repository, credentials: KeychainCredentialStore(), defaults: .standard,
+                                 journal: try? ConnectionJournal.inApplicationSupport(), configured: configured,
                                  forcedDemo: forcedDemo, notifiesInDemo: forcedDemo, persistenceError: error)
         store.observePowerChanges()
         return store
@@ -222,7 +226,7 @@ final class MonitorStore {
 
     func testConnection(_ server: ServerConfig, secrets: [CredentialKey.Kind: String]) async throws -> String {
         let drafts = DraftCredentialStore(base: credentials, serverID: server.id, drafts: secrets)
-        let pool = SSHConnectionPool(credentials: drafts, knownHosts: try KnownHostsStore.inApplicationSupport())
+        let pool = SSHConnectionPool(credentials: drafts, knownHosts: try KnownHostsStore.inApplicationSupport(), journal: journal)
         let probe = SSHActions(pool: pool, credentials: drafts)
         do {
             let osName = try await probe.testConnection(server)
@@ -271,7 +275,7 @@ final class MonitorStore {
 
     private func switchToLive() {
         do {
-            let pool = SSHConnectionPool(credentials: credentials, knownHosts: try KnownHostsStore.inApplicationSupport())
+            let pool = SSHConnectionPool(credentials: credentials, knownHosts: try KnownHostsStore.inApplicationSupport(), journal: journal)
             let source = SSHMetricsSource(pool: pool)
             replaceMonitor(
                 ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials)),

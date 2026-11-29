@@ -97,11 +97,27 @@ private struct DetailActions: View {
     let actions: any ServerActions
     @Binding var isTerminalOpen: Bool
 
+    @Environment(MonitorStore.self) private var store
+    @State private var isShowingConnectionLog = false
+
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 TerminalToggleButton(isOpen: $isTerminalOpen)
                     .buttonStyle(.glassProminent)
+
+                if let journal = store.journal, !store.isDemo {
+                    Button {
+                        isShowingConnectionLog = true
+                    } label: {
+                        Label("Registro", systemImage: "list.bullet.rectangle")
+                    }
+                    .buttonStyle(.glass)
+                    .help("Intentos de conexión, desconexiones y fallas con su causa")
+                    .sheet(isPresented: $isShowingConnectionLog) {
+                        ConnectionLogSheet(server: server, journal: journal)
+                    }
+                }
 
                 Button {
                 } label: {

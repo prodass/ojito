@@ -22,25 +22,28 @@ public actor SSHConnectionPool {
     private let now: @Sendable () -> ContinuousClock.Instant
     private let livenessTimeout: Duration
     private let knownHosts: KnownHostsStore?
+    private let journal: ConnectionJournal?
     private var slots: [UUID: Slot] = [:]
     private var backoffs: [UUID: Backoff] = [:]
     private var probing: Set<ObjectIdentifier> = []
 
-    public init(credentials: any CredentialStore, knownHosts: KnownHostsStore) {
+    public init(credentials: any CredentialStore, knownHosts: KnownHostsStore, journal: ConnectionJournal? = nil) {
         let connector = CitadelConnector(credentials: credentials, knownHosts: knownHosts, timeout: Self.connectTimeout)
-        self.init(connect: { try await connector.connect($0) }, now: { .now }, knownHosts: knownHosts)
+        self.init(connect: { try await connector.connect($0) }, now: { .now }, knownHosts: knownHosts, journal: journal)
     }
 
     init(
         connect: @escaping SSHConnector,
         now: @escaping @Sendable () -> ContinuousClock.Instant,
         livenessTimeout: Duration = .seconds(5),
-        knownHosts: KnownHostsStore? = nil
+        knownHosts: KnownHostsStore? = nil,
+        journal: ConnectionJournal? = nil
     ) {
         self.connector = connect
         self.now = now
         self.livenessTimeout = livenessTimeout
         self.knownHosts = knownHosts
+        self.journal = journal
     }
 
     public func run(
@@ -75,8 +78,9 @@ public actor SSHConnectionPool {
     public func disconnect(_ id: UUID) async {
         backoffs[id] = nil
         switch slots.removeValue(forKey: id) {
-        case .connected(_, let session):
+        case .connected(let config, let session):
             await session.close()
+            await journal?.record(.closed("Desconexión pedida"), for: config)
         case .connecting(_, _, let task):
             task.cancel()
         case nil:
@@ -88,9 +92,10 @@ public actor SSHConnectionPool {
         switch slots[server.id] {
         case .connected(let config, let session) where Self.sameEndpoint(config, server) && session.isConnected:
             return session
-        case .connected(_, let session):
+        case .connected(let config, let session):
             slots[server.id] = nil
             Task { await session.close() }
+            await journal?.record(.closed(session.isConnected ? "Cambió la configuración" : "Se cortó la conexión"), for: config)
         case .connecting(_, let config, let task) where Self.sameEndpoint(config, server):
             return try await Self.mapped { try await task.value }
         case .connecting(_, _, let task):
@@ -110,6 +115,7 @@ public actor SSHConnectionPool {
         let connector = self.connector
         let task = Task { try await connector(server) }
         slots[server.id] = .connecting(attempt: attempt, config: server, task: task)
+        await journal?.record(.connecting, for: server)
         do {
             let session = try await task.value
             guard isCurrent(attempt, server.id) else {
@@ -118,6 +124,7 @@ public actor SSHConnectionPool {
             }
             slots[server.id] = .connected(config: server, session: session)
             backoffs[server.id] = nil
+            await journal?.record(.connected, for: server)
             Self.logger.info("Conectado a \(server.name, privacy: .private)")
             return session
         } catch {
@@ -125,6 +132,7 @@ public actor SSHConnectionPool {
                 slots[server.id] = nil
                 registerFailure(of: server.id, error: error)
             }
+            await journal?.record(.failed(ConnectionEvent.failureDescription(for: error)), for: server)
             Self.logger.error("No se pudo conectar a \(server.name, privacy: .private): \(error, privacy: .private)")
             return try await Self.mapped { throw error }
         }
@@ -176,8 +184,9 @@ public actor SSHConnectionPool {
     }
 
     private func discard(_ session: any SSHSession, of id: UUID) async {
-        if case .connected(_, let current) = slots[id], current === session {
+        if case .connected(let config, let current) = slots[id], current === session {
             slots[id] = nil
+            await journal?.record(.closed("La conexión dejó de responder"), for: config)
         }
         await session.close()
     }

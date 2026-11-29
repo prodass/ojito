@@ -324,6 +324,27 @@ struct TransportPoolTests {
         await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
     }
 
+    @Test func registraCadaIntentoDeConexionYSuResultado() async throws {
+        let journal = ConnectionJournal(fileURL: nil)
+        let inalcanzable = ActionError.unreachable("No se llegó al puerto 22.")
+        let conector = FakeConnector([.error(inalcanzable)])
+        let reloj = self.reloj
+        let pool = SSHConnectionPool(connect: { try await conector.connect($0) }, now: { reloj.now() }, journal: journal)
+
+        await #expect(throws: inalcanzable) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: inalcanzable) { try await pool.run("a", stdin: nil, on: servidor) }
+        reloj.avanzar(.seconds(1))
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+        _ = try await pool.run("b", stdin: nil, on: servidor)
+        await pool.disconnect(servidor.id)
+
+        #expect(await journal.events(for: servidor.id).map(\.kind) == [
+            .connecting, .failed("No se llegó al puerto 22."),
+            .connecting, .connected,
+            .closed("Desconexión pedida"),
+        ])
+    }
+
     @Test func disconnectCierraLaSesionYLimpiaElBackoff() async throws {
         let pool = pool()
         _ = try await pool.run("a", stdin: nil, on: servidor)
