@@ -10,6 +10,7 @@ struct ConfirmedActionButton<Content: View>: View {
     }
 
     let confirmation: String?
+    var confirmationMessage: String?
     let confirmLabel: String
     var isDestructive = false
     var appearance: Appearance = .row
@@ -23,6 +24,7 @@ struct ConfirmedActionButton<Content: View>: View {
 
     init(
         confirmation: String?,
+        confirmationMessage: String? = nil,
         confirmLabel: String,
         isDestructive: Bool = false,
         appearance: Appearance = .row,
@@ -30,6 +32,7 @@ struct ConfirmedActionButton<Content: View>: View {
         perform: @escaping @MainActor () async throws -> Void
     ) {
         self.confirmation = confirmation
+        self.confirmationMessage = confirmationMessage
         self.confirmLabel = confirmLabel
         self.isDestructive = isDestructive
         self.appearance = appearance
@@ -43,6 +46,8 @@ struct ConfirmedActionButton<Content: View>: View {
             .confirmationDialog(confirmation ?? "", isPresented: $isConfirming, titleVisibility: .visible) {
                 Button(confirmLabel, role: isDestructive ? .destructive : nil, action: run)
                 Button("Cancelar", role: .cancel) {}
+            } message: {
+                if let confirmationMessage { Text(confirmationMessage) }
             }
             .alert("No se pudo completar la acción", isPresented: isShowingFailure, presenting: failure) { _ in
                 Button("Aceptar", role: .cancel) {}
@@ -98,12 +103,13 @@ extension ConfirmedActionButton where Content == ActionLabel {
         title: String,
         systemImage: String,
         confirmation: String?,
+        confirmationMessage: String? = nil,
         confirmLabel: String,
         isDestructive: Bool = false,
         appearance: Appearance = .row,
         perform: @escaping @MainActor () async throws -> Void
     ) {
-        self.init(confirmation: confirmation, confirmLabel: confirmLabel, isDestructive: isDestructive, appearance: appearance) { isRunning, completions in
+        self.init(confirmation: confirmation, confirmationMessage: confirmationMessage, confirmLabel: confirmLabel, isDestructive: isDestructive, appearance: appearance) { isRunning, completions in
             ActionLabel(title: title, systemImage: systemImage, isRunning: isRunning, completions: completions)
         } perform: {
             try await perform()

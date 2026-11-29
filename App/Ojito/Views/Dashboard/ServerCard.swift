@@ -19,6 +19,9 @@ struct ServerCard: View, Equatable {
             if case let .down(since) = status {
                 DownBlock(server: server, since: since)
                     .stateTransition()
+            } else if let rejection = status.connectionRejection {
+                RejectionBlock(server: server, rejection: rejection)
+                    .stateTransition()
             } else {
                 metrics
                     .stateTransition()
