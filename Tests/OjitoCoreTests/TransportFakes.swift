@@ -102,3 +102,39 @@ extension ServerConfig {
         ServerConfig(name: "prueba", host: host, auth: .password)
     }
 }
+
+final class Compuerta: Sendable {
+    private struct Estado {
+        var abierta = false
+        var esperando: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let estado = Mutex(Estado())
+
+    func esperar() async {
+        await withCheckedContinuation { continuacion in
+            let abierta = estado.withLock { estado -> Bool in
+                if !estado.abierta { estado.esperando.append(continuacion) }
+                return estado.abierta
+            }
+            if abierta { continuacion.resume() }
+        }
+    }
+
+    func abrir() {
+        let esperando = estado.withLock { estado -> [CheckedContinuation<Void, Never>] in
+            estado.abierta = true
+            defer { estado.esperando = [] }
+            return estado.esperando
+        }
+        esperando.forEach { $0.resume() }
+    }
+}
+
+func eventualmente(_ condicion: () -> Bool) async -> Bool {
+    for _ in 0..<200 {
+        if condicion() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return condicion()
+}

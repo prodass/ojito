@@ -3,12 +3,13 @@ import Synchronization
 func withDeadline<T: Sendable>(
     _ timeout: Duration,
     onTimeout: @escaping @Sendable () async -> Void = {},
+    onLateSuccess: @escaping @Sendable (T) async -> Void = { _ in },
     _ operation: @escaping @Sendable () async throws -> T
 ) async throws -> T {
     let race = DeadlineRace<T>()
     return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
-            race.start(continuation, timeout: timeout, onTimeout: onTimeout, operation: operation)
+            race.start(continuation, timeout: timeout, onTimeout: onTimeout, onLateSuccess: onLateSuccess, operation: operation)
         }
     } onCancel: {
         race.finish(.failure(CancellationError()))
@@ -28,11 +29,15 @@ private final class DeadlineRace<T: Sendable>: Sendable {
         _ continuation: CheckedContinuation<T, any Error>,
         timeout: Duration,
         onTimeout: @escaping @Sendable () async -> Void,
+        onLateSuccess: @escaping @Sendable (T) async -> Void,
         operation: @escaping @Sendable () async throws -> T
     ) {
         let work = Task {
             do {
-                self.finish(.success(try await operation()))
+                let value = try await operation()
+                if !self.finish(.success(value)) {
+                    await onLateSuccess(value)
+                }
             } catch {
                 self.finish(.failure(error))
             }

@@ -5,3 +5,10 @@ protocol SSHSession: AnyObject, Sendable {
 }
 
 typealias SSHConnector = @Sendable (ServerConfig) async throws -> any SSHSession
+
+func openSession(
+    timeout: Duration,
+    _ open: @escaping @Sendable () async throws -> any SSHSession
+) async throws -> any SSHSession {
+    try await withDeadline(timeout, onLateSuccess: { await $0.close() }, open)
+}

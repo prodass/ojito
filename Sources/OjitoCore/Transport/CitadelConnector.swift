@@ -21,7 +21,7 @@ struct CitadelConnector: Sendable {
         settings.connectTimeout = .seconds(timeout.components.seconds)
         let finalSettings = settings
         do {
-            return try await withDeadline(timeout) {
+            return try await openSession(timeout: timeout) {
                 CitadelSession(client: try await SSHClient.connect(to: finalSettings))
             }
         } catch {
