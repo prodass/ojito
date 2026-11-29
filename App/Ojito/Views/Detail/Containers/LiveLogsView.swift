@@ -12,6 +12,9 @@ struct LiveLogsView: View {
     @State private var phase = LogFollowPhase.connecting
     @State private var attempt = 0
 
+    private static let settleDelay: Duration = .seconds(12)
+    private static let maxRetryDelay = 30
+
     enum LevelFilter: String, CaseIterable, Identifiable {
         case all = "Todo", info = "INFO", warn = "WARN", error = "ERROR"
 
@@ -50,6 +53,12 @@ struct LiveLogsView: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 260)
             Spacer(minLength: 8)
+            if case .failed = phase, !buffer.entries.isEmpty {
+                Button("Reintentar", systemImage: "arrow.clockwise") { attempt += 1 }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .help("Reconectar ahora")
+            }
             LiveBadge(phase: phase)
         }
     }
@@ -74,16 +83,40 @@ struct LiveLogsView: View {
     }
 
     private func follow() async {
-        phase = .connecting
-        buffer.removeAll()
-        do {
-            for try await lines in logs.follow(source, on: server) {
-                buffer.append(lines)
-                if phase != .live { phase = .live }
+        var failures = 0
+        var replacesBuffer = true
+        while !Task.isCancelled {
+            phase = .connecting
+            let settle = Task {
+                try await Task.sleep(for: Self.settleDelay)
+                if phase == .connecting { phase = .live }
             }
-        } catch {
-            phase = .failed(ActionFailure.message(for: error))
+            do {
+                for try await lines in logs.follow(source, on: server) {
+                    if replacesBuffer {
+                        buffer.removeAll()
+                        replacesBuffer = false
+                    }
+                    buffer.append(lines)
+                    failures = 0
+                    if phase != .live { phase = .live }
+                }
+            } catch {
+                if !Task.isCancelled { phase = .failed(ActionFailure.message(for: error)) }
+            }
+            settle.cancel()
+            failures += 1
+            replacesBuffer = true
+            do {
+                try await Task.sleep(for: .seconds(Self.retryDelay(after: failures)))
+            } catch {
+                return
+            }
         }
+    }
+
+    static func retryDelay(after failures: Int) -> Int {
+        min(1 << min(failures, 5), maxRetryDelay)
     }
 }
 
@@ -132,7 +165,7 @@ private extension LiveBadge {
         switch phase {
         case .connecting: "Conectando"
         case .live: "En vivo"
-        case .failed: "Cortado"
+        case .failed: "Cortado · reintentando"
         }
     }
 }
