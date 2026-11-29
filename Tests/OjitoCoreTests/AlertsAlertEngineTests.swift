@@ -114,6 +114,8 @@ struct AlertEngineTests {
         #expect(AlertEvent.raised(s, .containerUnhealthy(name: "worker", state: .restarting)).body == "El contenedor worker se está reiniciando")
         #expect(AlertEvent.resolved(s, .diskHigh(mountPoint: "/", percent: 91)).body == "Se normalizó: disco al 91% en /")
         #expect(AlertEvent.resolved(s, .cpuHigh(95)).body == "Se normalizó: CPU al 95%")
+        #expect(AlertEvent.raised(s, .containerRestartLoop(name: "web", restarts: 4)).body
+                == "El contenedor web se reinició 4 veces en 5 min")
         #expect(AlertEvent.serverDown(s).title == "staging-01")
     }
 }

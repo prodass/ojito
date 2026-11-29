@@ -23,6 +23,7 @@ public enum AttentionReason: Hashable, Sendable {
     case diskHigh(mountPoint: String, percent: Double)
     case serviceFailed(String)
     case containerUnhealthy(name: String, state: ContainerInfo.State)
+    case containerRestartLoop(name: String, restarts: Int)
 }
 
 public struct Thresholds: Hashable, Codable, Sendable {

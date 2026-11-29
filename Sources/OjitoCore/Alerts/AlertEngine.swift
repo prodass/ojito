@@ -139,7 +139,7 @@ extension AttentionReason {
         case .memoryHigh: "memory"
         case .diskHigh(let mountPoint, _): "disk:\(mountPoint)"
         case .serviceFailed(let name): "service:\(name)"
-        case .containerUnhealthy(let name, _): "container:\(name)"
+        case .containerUnhealthy(let name, _), .containerRestartLoop(let name, _): "container:\(name)"
         }
     }
 
@@ -151,6 +151,7 @@ extension AttentionReason {
         case .serviceFailed(let name): "Falló el servicio \(name)"
         case .containerUnhealthy(let name, let state):
             state == .restarting ? "El contenedor \(name) se está reiniciando" : "El contenedor \(name) está caído"
+        case .containerRestartLoop(let name, let restarts): "El contenedor \(name) se reinició \(restarts) veces en 5 min"
         }
     }
 }
