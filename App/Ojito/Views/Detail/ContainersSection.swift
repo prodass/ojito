@@ -4,6 +4,7 @@ import OjitoCore
 struct ContainersSection: View {
     let server: ServerConfig
     let containers: [ContainerInfo]?
+    var dockerTimedOut = false
     let actions: any ServerActions
     let logs: any LogStreaming
     var onVisibleChange: (Set<String>) -> Void = { _ in }
@@ -44,6 +45,8 @@ struct ContainersSection: View {
     @ViewBuilder
     private var content: some View {
         switch containers {
+        case nil where dockerTimedOut:
+            emptyMessage("Docker no respondió a tiempo. Se vuelve a consultar en el próximo poll.", systemImage: "hourglass")
         case nil:
             emptyMessage("Docker no está instalado o no hay permisos para consultarlo.", systemImage: "shippingbox")
         case let list? where list.isEmpty:
