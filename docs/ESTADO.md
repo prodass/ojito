@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 (noche) · **Versión estable:** `1.1.1` (build 3), instalada en `/Applications/Ojito.app`; etiqueta `v1.1.1` pendiente de la validación visual · **Tests:** 831 en verde (`main`)
+**Última actualización:** 2026-11-29 (noche) · **Versión estable:** `1.1.1` (build 3), instalada en `/Applications/Ojito.app`, etiqueta `v1.1.1` · **Tests:** 831 en verde (`main`)
 
 ## Hecho
 
@@ -88,7 +88,7 @@ Grabador instalado en smx_prod (hash `79413a0d…`); actualizado a `84f17c6b…`
 | — | Historial: los 15 min se completan con lo guardado cuando la app recién arranca (antes mostraban solo lo medido desde que se abrió) |
 | — | Grabador: un primer poll fallido ya no lo deja en «Consultando…» para siempre (la falla reagendaba con la hora del sistema en un planificador que cuenta desde el lanzamiento) |
 | — | Monitor: gracia de 30 s al arrancar; ya no avisa «No responde» de todos los servidores al iniciar la Mac |
-| — | Historial: los cortes guardados se marcan como franjas también en 1 h, 6 h y 24 h, y la línea se corta en vez de unir los extremos |
+| — | Historial: los cortes guardados se marcan como franjas también en 1 h, 6 h y 24 h, estiradas hasta los puntos vecinos (la primera línea del grabador es solo base) y más visibles; la línea se corta en vez de unir los extremos |
 | — | Notificaciones sin ícono: era la caché de íconos del sistema, sin cambio de código. Si vuelve a pasar: `sudo rm -rf /Library/Caches/com.apple.iconservices.store && sudo killall iconservicesd iconservicesagent NotificationCenter Dock Finder` |
 
 ## Próximo
