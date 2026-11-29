@@ -4,7 +4,7 @@ extension SSHConnectionPool {
         size: TerminalSize,
         timeout: Duration = SSHConnectionPool.connectTimeout
     ) async throws -> TerminalSession {
-        let session = try await session(for: server)
+        let session = try await session(for: server, ignoringBackoff: true)
         do {
             let channel = try await withDeadline(timeout, onLateSuccess: { await $0.close() }) {
                 try await session.openPTY(size)
