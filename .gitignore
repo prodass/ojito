@@ -7,3 +7,4 @@ DerivedData/
 .DS_Store
 build.noindex/
 App/Signing.local.xcconfig
+.atl/
