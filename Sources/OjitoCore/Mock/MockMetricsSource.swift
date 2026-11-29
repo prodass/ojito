@@ -7,14 +7,16 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
 
     public init() {}
 
+    private static let demoAuth = AuthMethod.privateKeyFile(path: "~/.ssh/id_ed25519")
+
     public static let servers: [ServerConfig] = [
-        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "web-prod-01", host: "203.0.113.14",
+        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "web-prod-01", host: "203.0.113.14", auth: demoAuth,
                      provider: ProviderRef(kind: .hetzner, machineID: "1", planLabel: "CX32")),
-        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, name: "api-prod-01", host: "203.0.113.27",
+        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, name: "api-prod-01", host: "203.0.113.27", auth: demoAuth,
                      provider: ProviderRef(kind: .hetzner, machineID: "2", planLabel: "CX22")),
-        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "db-01", host: "198.51.100.8",
+        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "db-01", host: "198.51.100.8", auth: demoAuth,
                      provider: ProviderRef(kind: .digitalOcean, machineID: "3", planLabel: "4 GB")),
-        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!, name: "staging-01", host: "198.51.100.52",
+        ServerConfig(id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!, name: "staging-01", host: "198.51.100.52", auth: demoAuth,
                      provider: ProviderRef(kind: .vultr, machineID: "4", planLabel: "2 GB")),
     ]
 

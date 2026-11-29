@@ -19,7 +19,7 @@ public struct ServerConfig: Identifiable, Hashable, Codable, Sendable {
         host: String,
         port: Int = 22,
         username: String = "root",
-        auth: AuthMethod = .sshAgent,
+        auth: AuthMethod,
         provider: ProviderRef? = nil,
         monitoredServices: [String] = ["docker", "ssh", "fail2ban", "ufw"]
     ) {
