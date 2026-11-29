@@ -33,7 +33,8 @@ struct DetailView: View {
                 }
                 .navigationTitle(facts.server.name)
                 .toolbar {
-                    DetailToolbar(server: facts.server, actions: store.actions, isTerminalOpen: $isTerminalOpen)
+                    DetailToolbar(server: facts.server, actions: store.actions, isRefreshing: store.isRefreshing(facts.server.id),
+                                  refresh: { store.refresh(facts.server.id) }, isTerminalOpen: $isTerminalOpen)
                 }
             } else if model?.serverID == serverID {
                 EmptyState(title: "Servidor no encontrado", systemImage: "questionmark.circle", message: "Puede que lo hayan quitado de la lista.")
@@ -48,16 +49,21 @@ struct DetailView: View {
             let next = DetailModel(store: store, serverID: serverID)
             next.start()
             model = next
-            store.interest = store.interest.focusing(serverID, visibleSections: [.processes, .nginx])
+            declareInterest()
         }
         .onChange(of: serverID) {
             isTerminalOpen = false
             tab = .summary
         }
+        .onChange(of: tab) { declareInterest() }
         .onDisappear {
             model?.stop()
             if store.interest.focusedServerID == serverID { store.interest = store.interest.focusing(nil) }
         }
+    }
+
+    private func declareInterest() {
+        store.interest = store.interest.focusing(serverID, visibleSections: tab.visibleSections)
     }
 
     private func open(_ next: DetailTab) {
@@ -104,7 +110,9 @@ private struct ServicesAndDisksTab: View {
         let snapshot = facts.snapshot
         DetailPage {
             DetailColumns {
-                ServicesSection(server: server, services: snapshot?.services ?? [], actions: store.actions, logs: store.logs)
+                StaleDimming(freshness: store.freshness(of: .services, for: server.id), captionAlignment: .top) {
+                    ServicesSection(server: server, services: snapshot?.services ?? [], actions: store.actions, logs: store.logs)
+                }
                 DisksSection(disks: snapshot?.disks ?? [], history: disks, threshold: facts.thresholds.diskPercent)
             }
         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import OjitoCore
 
 enum DetailTab: Int, CaseIterable, Identifiable {
     case summary, containers, servicesAndDisks, processes, traffic, log
@@ -24,6 +25,14 @@ enum DetailTab: Int, CaseIterable, Identifiable {
         case .processes: "cpu"
         case .traffic: "arrow.left.arrow.right"
         case .log: "list.bullet.rectangle"
+        }
+    }
+
+    var visibleSections: Set<MetricSection> {
+        switch self {
+        case .summary, .traffic: [.nginx]
+        case .processes: [.processes]
+        case .containers, .servicesAndDisks, .log: []
         }
     }
 

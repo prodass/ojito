@@ -111,10 +111,14 @@ private struct ProblemChip: View {
 struct DetailToolbar: ToolbarContent {
     let server: ServerConfig
     let actions: any ServerActions
+    let isRefreshing: Bool
+    let refresh: () -> Void
     @Binding var isTerminalOpen: Bool
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            RefreshButton(isRefreshing: isRefreshing, help: "Actualizar \(server.name) ahora", action: refresh)
+
             TerminalToggleButton(isOpen: $isTerminalOpen)
                 .labelStyle(.titleAndIcon)
 

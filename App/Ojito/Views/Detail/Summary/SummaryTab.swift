@@ -18,7 +18,9 @@ struct SummaryTab: View {
         let lastUpdate = store.live(facts.server.id).lastUpdate
         DetailPage {
             StatusCard(facts: facts, open: open)
-            VitalsCard(facts: facts, series: series, range: $range)
+            StaleDimming(freshness: store.freshness(of: .core, for: facts.server.id), captionAlignment: .top) {
+                VitalsCard(facts: facts, series: series, range: $range)
+            }
             DetailColumns {
                 DetailCard(title: "Eventos recientes") {
                     SeeAllButton(tab: .log, open: open)

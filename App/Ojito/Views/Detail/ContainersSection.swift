@@ -31,11 +31,13 @@ struct ContainersTab: View {
                 ContainerKPIs(containers: containers, memoryTotal: memoryTotal, cores: facts.cores,
                               recentRestarts: recent.values.reduce(0, +))
             }
-            ContainersSection(server: facts.server, containers: containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false,
-                              memoryTotal: memoryTotal, cores: facts.cores, trends: trends, recentRestarts: recent,
-                              actions: actions, logs: logs)
+            StaleDimming(freshness: store.freshness(of: .docker, for: facts.server.id), captionAlignment: .top) {
+                ContainersSection(server: facts.server, containers: containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false,
+                                  memoryTotal: memoryTotal, cores: facts.cores, trends: trends, recentRestarts: recent,
+                                  actions: actions, logs: logs)
+            }
         }
-        .task(id: store.live(facts.server.id).lastUpdate) {
+        .task(id: snapshot?.sectionDates[.stats]) {
             let next = await ContainerTrend.load(store, serverID: facts.server.id)
             if next != trends { trends = next }
         }
