@@ -236,7 +236,7 @@ public final class ServerMonitor {
         }
 
         await history.record(snapshot)
-        let cpu = await cpuSeries(of: id, at: snapshot.timestamp)
+        let cpu = await history.cpuSparkline(server: id, now: snapshot.timestamp)
         guard !Task.isCancelled else { return nil }
         health[id, default: ServerHealth()].recordSuccess(snapshot, thresholds: thresholds)
         snapshots[id] = snapshot
@@ -269,13 +269,6 @@ public final class ServerMonitor {
             nap.cancel()
         }
         if naps[id] == nap { naps[id] = nil }
-    }
-
-    private func cpuSeries(of id: UUID, at date: Date) async -> [HistoryPoint] {
-        let fine = await history.series(.cpu, server: id, range: .minutes15, now: date)
-        let coarse = await history.series(.cpu, server: id, range: .hours24, now: date)
-        guard let firstFine = fine.first?.date else { return coarse }
-        return coarse.filter { $0.date.addingTimeInterval(60) <= firstFine } + fine
     }
 
     private func publishStatus(of server: ServerConfig) {

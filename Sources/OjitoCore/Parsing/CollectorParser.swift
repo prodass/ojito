@@ -142,7 +142,7 @@ public enum CollectorParser {
         default: return nil
         }
         var summary = TrafficSummary(access: .available)
-        let formatter = nginxMinuteFormatter()
+        let formatter = nginxMinuteFormatter
         for line in lines.dropFirst() {
             let parts = fields(line)
             guard let kind = parts.first else { continue }
@@ -174,12 +174,12 @@ public enum CollectorParser {
         return summary
     }
 
-    static func nginxMinuteFormatter() -> DateFormatter {
+    static let nginxMinuteFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "dd/MMM/yyyy:HH:mm Z"
         return formatter
-    }
+    }()
 
     static func serviceState(_ text: Substring) -> ServiceInfo.State {
         switch text {
@@ -268,9 +268,11 @@ extension CollectorParser {
         return result
     }
 
+    static let decoder = JSONDecoder()
+
     static func decode<T: Decodable>(_ type: T.Type, from line: Substring) -> T? {
         guard line.hasPrefix("{") else { return nil }
-        return try? JSONDecoder().decode(type, from: Data(line.utf8))
+        return try? decoder.decode(type, from: Data(line.utf8))
     }
 
     static func containerState(state: String, status: String) -> ContainerInfo.State {
