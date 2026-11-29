@@ -24,3 +24,11 @@ Limitación: dentro de un contenedor la raíz es `overlay` (se excluye) y aparec
 | `spring-boot.log` | Líneas con el formato por defecto de Spring Boot 3, un Logback propio con colores ANSI y MDC (formato real del usuario, anonimizado), un stack trace con `Caused by` y una línea sin nivel. |
 
 El caso `denied` se verificó en el mismo contenedor con un `access.log` `640` leído como `nobody`. `DOCKERRESTARTS` ahora es `<Id completo> <RestartCount> <State.StartedAt>`; el parser acepta también el formato viejo de dos campos.
+
+### Secciones (M1)
+
+| Fixture | Cómo |
+|---|---|
+| `ubuntu-secciones-core-docker.txt` | Salida de `OJITO_SECTIONS=core,docker,stats,restarts`: las secciones de `/proc` de `ubuntu2404-full.txt`, `docker ps` con el template campo por campo (sin `Size`), `docker stats` y `docker inspect` de reinicios. Armada a partir de las salidas reales anteriores. |
+
+Los tests de cada sección sola recortan los fixtures completos dejando solo los marcadores de esa sección.

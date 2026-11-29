@@ -6,8 +6,9 @@ public actor DeltaCalculator {
     public init() {}
 
     public func snapshot(from raw: RawSample, serverID: UUID, at date: Date) -> MetricsSnapshot {
-        let last = previous[serverID].flatMap { Self.countersAdvanced(from: $0, to: raw) ? $0 : nil }
-        previous[serverID] = raw
+        let hasCore = raw.sections.contains(.core)
+        let last = hasCore ? previous[serverID].flatMap { Self.countersAdvanced(from: $0, to: raw) ? $0 : nil } : nil
+        if hasCore { previous[serverID] = raw }
         return MetricsSnapshot(
             serverID: serverID,
             timestamp: date,
@@ -23,7 +24,8 @@ public actor DeltaCalculator {
             services: raw.services,
             processes: raw.processes,
             traffic: raw.traffic,
-            dockerTimedOut: raw.dockerTimedOut)
+            dockerTimedOut: raw.dockerTimedOut,
+            sections: raw.sections)
     }
 
     public func forget(_ id: UUID) {

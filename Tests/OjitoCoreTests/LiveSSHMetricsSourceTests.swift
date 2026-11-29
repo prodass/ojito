@@ -38,7 +38,8 @@ struct LiveSSHMetricsSourceTests {
             osName: "Debian GNU/Linux 12 (bookworm)",
             containers: nil,
             services: [ServiceInfo(name: "docker", state: .inactive), ServiceInfo(name: "ssh", state: .inactive),
-                       ServiceInfo(name: "cron", state: .active)]))
+                       ServiceInfo(name: "cron", state: .active)],
+            sections: [.core, .disk, .os, .docker, .stats, .services]))
     }
 
     @Test(arguments: [(PollMode.light, "light"), (PollMode.full, "full")])

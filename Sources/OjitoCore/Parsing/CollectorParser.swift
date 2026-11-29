@@ -7,12 +7,19 @@ public enum CollectorParser {
     static let dockerAvailableMarker = "available"
     static let dockerTimeoutMarker = "timeout"
 
+    static let sectionMarkers: [String: MetricSection] = [
+        "STAT": .core, "DF": .disk, "OS": .os, "DOCKER": .docker, "DOCKERSTATS": .stats,
+        "DOCKERRESTARTS": .restarts, "SYSTEMD": .services, "PROCESSES": .processes, "NGINX": .nginx,
+    ]
+
     public static func parse(_ output: String) throws -> RawSample {
         let sections = try split(output)
+        let present = Set(sections.keys.compactMap { sectionMarkers[$0] })
+        let hasCore = present.contains(.core)
         return RawSample(
-            cpu: try cpu(sections["STAT"] ?? []),
+            cpu: hasCore ? try cpu(sections["STAT"] ?? []) : .zero,
             load: load(sections["LOADAVG"] ?? []),
-            memory: try memory(sections["MEMINFO"] ?? []),
+            memory: hasCore ? try memory(sections["MEMINFO"] ?? []) : .zero,
             disks: disks(sections["DF"] ?? []),
             interfaces: interfaces(sections["NETDEV"] ?? []),
             uptime: uptime(sections["UPTIME"] ?? []),
@@ -22,7 +29,8 @@ public enum CollectorParser {
             services: services(sections["SYSTEMD"] ?? []),
             processes: sections["PROCESSES"].map(processes),
             traffic: traffic(sections["NGINX"] ?? []),
-            dockerTimedOut: sections["DOCKER"]?.contains { $0 == dockerTimeoutMarker } ?? false)
+            dockerTimedOut: sections["DOCKER"]?.contains { $0 == dockerTimeoutMarker } ?? false,
+            sections: present)
     }
 
     static func split(_ output: String) throws -> [String: [Substring]] {

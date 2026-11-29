@@ -1,0 +1,84 @@
+===STAT===
+cpu  1958 0 735 53871 377 0 136 0 0 0
+===LOADAVG===
+0.66 0.30 0.10 2/342 146
+===MEMINFO===
+MemTotal:        5294280 kB
+MemFree:         3285572 kB
+MemAvailable:    4579200 kB
+Buffers:           61588 kB
+Cached:          1333856 kB
+SwapCached:            0 kB
+Active:           720864 kB
+Inactive:        1098200 kB
+Active(anon):     424664 kB
+Inactive(anon):        0 kB
+Active(file):     296200 kB
+Inactive(file):  1098200 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:       1048572 kB
+SwapFree:        1048572 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              2744 kB
+Writeback:             0 kB
+AnonPages:        368008 kB
+Mapped:           298296 kB
+Shmem:               832 kB
+KReclaimable:      70192 kB
+Slab:             118592 kB
+SReclaimable:      70192 kB
+SUnreclaim:        48400 kB
+KernelStack:        5504 kB
+PageTables:         5332 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     3695712 kB
+Committed_AS:    1919216 kB
+VmallocTotal:   135288315904 kB
+VmallocUsed:        6052 kB
+VmallocChunk:          0 kB
+Percpu:             2300 kB
+AnonHugePages:    217088 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+===NETDEV===
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ tunl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+gretap0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+erspan0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  sit0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6tnl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     872      10    0    0    0     0          0         0      126       3    0    0    0     0       0          0
+===UPTIME===
+115.11 538.72
+===DOCKER===
+available
+{"ID":"1669f6f1b341","Names":"backup","Image":"alpine:3.20","State":"exited","Status":"Exited (1) 21 seconds ago","Ports":""}
+{"ID":"d833c5579643","Names":"cache","Image":"redis:7-alpine","State":"running","Status":"Up 23 seconds","Ports":"6379/tcp"}
+{"ID":"c4e921837173","Names":"web","Image":"nginx:alpine","State":"running","Status":"Up 30 seconds (healthy)","Ports":"0.0.0.0:8080->80/tcp"}
+===DOCKERSTATS===
+{"BlockIO":"0B / 0B","CPUPerc":"0.97%","Container":"d833c55796430eaab35b81c255c01da1dd73d9eae7f6d439dd66f1fa1f515db6","ID":"d833c5579643","MemPerc":"0.18%","MemUsage":"9.477MiB / 5.049GiB","Name":"cache","NetIO":"698B / 126B","PIDs":"6"}
+{"BlockIO":"0B / 12.3kB","CPUPerc":"0.00%","Container":"c4e921837173730029be96f28aab5c7092b505f9317f303bc2d5daa311579131","ID":"c4e921837173","MemPerc":"0.10%","MemUsage":"5.379MiB / 5.049GiB","Name":"web","NetIO":"1.42kB / 126B","PIDs":"6"}
+===DOCKERRESTARTS===
+1669f6f1b3412f4bd2ca8f43b2d1e0ab6dbd0b0b5e8f0fdc6c1b4e3c9e3a5d11 2 2026-11-29T02:15:14.123456789Z
+d833c55796430eaab35b81c255c01da1dd73d9eae7f6d439dd66f1fa1f515db6 0 2026-11-29T02:15:12.000000000Z
+c4e921837173730029be96f28aab5c7092b505f9317f303bc2d5daa311579131 0 2026-11-29T02:15:05.000000000Z
+===END===

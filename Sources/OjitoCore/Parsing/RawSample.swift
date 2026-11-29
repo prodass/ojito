@@ -13,6 +13,8 @@ public struct RawSample: Hashable, Sendable {
         public var idleTotal: UInt64 { idle + iowait }
         public var total: UInt64 { user + nice + system + idle + iowait + irq + softirq + steal }
         public var busyTotal: UInt64 { user + nice + system + irq + softirq + steal }
+
+        public static let zero = CPUTimes(user: 0, nice: 0, system: 0, idle: 0, iowait: 0, irq: 0, softirq: 0, steal: 0)
     }
 
     public struct Memory: Hashable, Sendable {
@@ -25,6 +27,8 @@ public struct RawSample: Hashable, Sendable {
 
         public var usedBytes: UInt64 { totalBytes > availableBytes ? totalBytes - availableBytes : 0 }
         public var swapUsedBytes: UInt64 { swapTotalBytes > swapFreeBytes ? swapTotalBytes - swapFreeBytes : 0 }
+
+        public static let zero = Memory(totalBytes: 0, availableBytes: 0, swapTotalBytes: 0, swapFreeBytes: 0)
     }
 
     public struct Interface: Hashable, Sendable {
@@ -48,15 +52,18 @@ public struct RawSample: Hashable, Sendable {
     public var processes: [ProcessUsage]?
     public var traffic: TrafficSummary?
     public var dockerTimedOut: Bool
+    public var sections: Set<MetricSection>
 
     public init(cpu: CPUTimes, load: LoadAverage, memory: Memory, disks: [DiskUsage], interfaces: [Interface],
                 uptime: TimeInterval, osName: String?, containers: [ContainerInfo]?, services: [ServiceInfo],
-                processes: [ProcessUsage]? = nil, traffic: TrafficSummary? = nil, dockerTimedOut: Bool = false) {
+                processes: [ProcessUsage]? = nil, traffic: TrafficSummary? = nil, dockerTimedOut: Bool = false,
+                sections: Set<MetricSection> = Set(MetricSection.allCases)) {
         self.cpu = cpu; self.load = load; self.memory = memory; self.disks = disks; self.interfaces = interfaces
         self.uptime = uptime; self.osName = osName; self.containers = containers; self.services = services
         self.processes = processes
         self.traffic = traffic
         self.dockerTimedOut = dockerTimedOut
+        self.sections = sections
     }
 }
 
