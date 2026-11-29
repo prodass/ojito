@@ -154,8 +154,9 @@ public struct PollPlanner: Hashable, Sendable {
         lastProviderPoll = nil
     }
 
-    public mutating func resetConnection() {
+    public mutating func resetConnection(refreshRecorder: Bool = false) {
         for section in PollCadences.oncePerConnection { lastPolled[section] = nil }
+        if refreshRecorder { lastPolled[.recorder] = nil }
     }
 
     public mutating func pullRestartsForward(for interest: ServerInterest) {

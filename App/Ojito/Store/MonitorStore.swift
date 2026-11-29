@@ -350,7 +350,8 @@ final class MonitorStore {
             let pool = SSHConnectionPool(credentials: credentials, knownHosts: knownHosts, journal: journal)
             let source = SSHMetricsSource(pool: pool, journal: journal)
             replaceMonitor(
-                ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials), persistence: historyStore),
+                ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials),
+                              persistence: historyStore, recorderSource: source),
                 actions: SSHActions(pool: pool, credentials: credentials),
                 logs: SSHLogStream(pool: pool),
                 servers: configured,

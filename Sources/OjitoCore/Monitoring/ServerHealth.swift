@@ -146,7 +146,7 @@ private extension AttentionReason {
         switch self {
         case .cpuHigh, .memoryHigh, .diskHigh: true
         case .serviceFailed, .containerUnhealthy, .containerRestartLoop, .containerHealthCheckFailed, .serverErrorsHigh,
-             .connectionRejected: false
+             .recorderModified, .connectionRejected: false
         }
     }
 }
