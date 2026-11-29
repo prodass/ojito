@@ -128,10 +128,12 @@ public actor HistoryStore {
                 var ids: [SeriesKey: Int64] = [:]
                 var firstChanged: Int64?
                 var lastChanged: Int64?
+                var coveredFrom: Int64?
                 for line in lines.sorted(by: { $0.timestamp < $1.timestamp }) {
                     guard previous.map({ line.timestamp > $0.timestamp }) ?? true else { continue }
                     let bucket = line.timestamp / Self.stepSeconds
                     if let old = previous {
+                        coveredFrom = coveredFrom ?? old.timestamp
                         try Self.recordRecorderGap(from: old, to: line, server: server, in: database)
                         for (key, value) in RecorderSeries.samples(from: old, to: line, server: server) {
                             guard let encoded = key.kind.encode(value) else { continue }
@@ -151,6 +153,9 @@ public actor HistoryStore {
                     INSERT INTO cursor (server, name, value) VALUES (?1, ?2, ?3)
                     ON CONFLICT (server, name) DO UPDATE SET value = excluded.value
                     """, [.text(server.uuidString), .text(Self.recorderLast), .text(latest.text)])
+                if let coveredFrom {
+                    try Self.clearMacGaps(server, from: coveredFrom, through: latest.timestamp, in: database)
+                }
                 if let firstChanged, let lastChanged {
                     try Self.refreshCompactedWindows(server, from: firstChanged, through: lastChanged, at: now(), in: database)
                 }
@@ -331,6 +336,24 @@ public actor HistoryStore {
                          reason: .recorderStopped, in: database)
         } else if let boot = old.bootTime, let nextBoot = new.bootTime, boot != nextBoot {
             try writeGap(server: server, start: old.timestamp, end: new.timestamp, reason: .recorderStopped, in: database)
+        }
+    }
+
+    private static func clearMacGaps(_ server: UUID, from start: Int64, through end: Int64,
+                                     in database: SQLiteDatabase) throws {
+        let key = SQLiteDatabase.Value.text(server.uuidString)
+        let covered = try database.rows("""
+            SELECT start, end, reason FROM gap WHERE server = ?1 AND reason IN (?2, ?3) AND start < ?5 AND end > ?4
+            """, [key, .integer(Gap.Reason.notMonitored.rawValue), .integer(Gap.Reason.unreachable.rawValue),
+                  .integer(start), .integer(end)]) { row in
+                (start: sqlite3_column_int64(row, 0), end: sqlite3_column_int64(row, 1),
+                 reason: Gap.Reason(rawValue: sqlite3_column_int64(row, 2)))
+            }
+        for gap in covered {
+            try database.write("DELETE FROM gap WHERE server = ?1 AND start = ?2", [key, .integer(gap.start)])
+            guard let reason = gap.reason else { continue }
+            if gap.start < start { try writeGap(server: server, start: gap.start, end: start, reason: reason, in: database) }
+            if gap.end > end { try writeGap(server: server, start: end, end: gap.end, reason: reason, in: database) }
         }
     }
 
