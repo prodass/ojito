@@ -20,13 +20,12 @@ struct SummaryTab: View {
         let lastUpdate = store.live(facts.server.id).lastUpdate
         let coreFreshness = store.freshness(of: .core, for: facts.server.id)
         DetailPage {
-            StatusCard(facts: facts, open: open)
             StaleDimming(freshness: coreFreshness, captionAlignment: .top) {
                 VitalSignsCard(facts: facts, history: vitals)
             }
-            ConsumersCard(snapshot: facts.snapshot, open: open)
-            StaleDimming(freshness: coreFreshness, captionAlignment: .top) {
-                VitalsCard(facts: facts, series: series, range: $range)
+            DetailColumns {
+                StatusCard(facts: facts, open: open)
+                ConsumersCard(snapshot: facts.snapshot, open: open)
             }
             AgentCard(server: facts.server)
             DetailColumns {
