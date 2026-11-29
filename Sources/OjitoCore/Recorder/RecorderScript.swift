@@ -7,6 +7,7 @@ public struct RecorderScript: Sendable {
 
     public static let knownHashes: Set<String> = [
         "9c47b7fa9e95430f6572d964e9e1f62d4308ab9db2d35c93ddf9422f2d3c857e",
+        "79413a0d34710ebc4f8ab9b03cadf9c2401dbef7e05c544865a478262f49fe0c",
     ]
 
     private static let resource = Result {

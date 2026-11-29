@@ -15,12 +15,17 @@ struct RecorderParserTests {
 
     @Test func laVersionYaInstaladaSeOfreceActualizarYNoSeVeModificada() throws {
         let current = try RecorderScript.load().hash
-        let installed = "9c47b7fa9e95430f6572d964e9e1f62d4308ab9db2d35c93ddf9422f2d3c857e"
-        let header = RecorderHeader.installed(hash: installed, cronEntries: 1, full: false, usedKiB: 36)
+        let installed = [
+            "9c47b7fa9e95430f6572d964e9e1f62d4308ab9db2d35c93ddf9422f2d3c857e",
+            "79413a0d34710ebc4f8ab9b03cadf9c2401dbef7e05c544865a478262f49fe0c",
+        ]
 
         #expect(!RecorderScript.knownHashes.contains(current))
-        #expect(RecorderStatus.evaluate(header, currentHash: current, knownHashes: RecorderScript.knownHashes,
-                                        lastSample: nil, observedSince: nil, at: .now) == .outdated)
+        for hash in installed {
+            let header = RecorderHeader.installed(hash: hash, cronEntries: 1, full: false, usedKiB: 36)
+            #expect(RecorderStatus.evaluate(header, currentHash: current, knownHashes: RecorderScript.knownHashes,
+                                            lastSample: nil, observedSince: nil, at: .now) == .outdated)
+        }
     }
 
     @Test func leeLaMuestraConTodasSusUnidades() throws {
