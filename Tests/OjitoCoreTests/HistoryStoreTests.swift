@@ -47,7 +47,10 @@ struct HistoryStoreTests {
         let puntos = await almacen.series(kind: .containerCPU, server: servidor, subject: "cache 'a'; --", range: .days7, now: fecha + 120)
         #expect(puntos == [HistoryPoint(date: fecha, value: 10)])
         let recientes = await almacen.recent(server: servidor, since: fecha)
-        #expect(recientes.count == 13)
+        #expect(Set(recientes.keys) == [
+            .init(kind: .cpu), .init(kind: .memory), .init(kind: .networkRx), .init(kind: .networkTx), .init(kind: .load),
+            .init(kind: .dockerCPU), .init(kind: .dockerMemory), .init(kind: .disk, subject: "/srv"),
+        ])
         #expect(recientes[.init(kind: .cpu)] == [HistoryPoint(date: fecha, value: 15.3)])
         #expect(recientes[.init(kind: .disk, subject: "/srv")] == [HistoryPoint(date: fecha, value: 25)])
         #expect(await almacen.recent(server: servidor, since: fecha + 1).isEmpty)

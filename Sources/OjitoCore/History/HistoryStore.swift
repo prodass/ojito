@@ -207,11 +207,12 @@ public actor HistoryStore {
 
     public func recent(server: UUID, since: Date) -> [SeriesKey: [HistoryPoint]] {
         guard !forgotten.contains(server), let first = Self.firstBucket(since, width: Self.stepSeconds) else { return [:] }
+        let kinds = Kind.preloaded.indices.map { "?\($0 + 3)" }.joined(separator: ", ")
         return access { database in
             let rows = try database.rows("""
                 SELECT kind, subject, bucket, avg FROM series JOIN step ON step.series = series.id
-                WHERE server = ?1 AND bucket >= ?2 ORDER BY series.id, bucket
-                """, [.text(server.uuidString), .integer(first)]) { row -> (SeriesKey, HistoryPoint)? in
+                WHERE server = ?1 AND bucket >= ?2 AND kind IN (\(kinds)) ORDER BY series.id, bucket
+                """, [.text(server.uuidString), .integer(first)] + Kind.preloaded.map { .text($0.rawValue) }) { row -> (SeriesKey, HistoryPoint)? in
                     guard let kind = Kind(rawValue: Self.text(row, at: 0)) else { return nil }
                     return (SeriesKey(kind: kind, subject: Self.text(row, at: 1)),
                             HistoryPoint(date: Self.date(sqlite3_column_int64(row, 2) * Self.stepSeconds),

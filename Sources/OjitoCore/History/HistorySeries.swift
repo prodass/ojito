@@ -18,6 +18,8 @@ extension HistoryStore {
             }
         }
 
+        static let preloaded = HistoryMetric.allCases.map(Kind.init) + [.disk]
+
         private var scale: Double {
             switch self {
             case .cpu, .memory, .load, .dockerCPU, .steal, .iowait, .disk, .containerCPU, .psiCPU, .psiMemory, .psiIO: 100
