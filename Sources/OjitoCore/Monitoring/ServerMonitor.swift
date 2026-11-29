@@ -355,7 +355,7 @@ public final class ServerMonitor {
             let failureDate = now()
             await persistence?.noteUnreachable(server: id, at: failureDate)
             guard !Task.isCancelled else { return nil }
-            return recordFailure(error, of: server, sections: sections, at: failureDate, for: interest)
+            return recordFailure(error, of: server, sections: sections, at: failureDate, scheduledAt: scheduleNow(), for: interest)
         }
         guard !Task.isCancelled else { return nil }
         let previous = snapshots[id]
@@ -457,8 +457,8 @@ public final class ServerMonitor {
     }
 
     private func recordFailure(_ error: any Error, of server: ServerConfig, sections: Set<MetricSection>, at date: Date,
-                               for interest: ServerInterest) -> Duration {
-        planners[server.id, default: PollPlanner(cadences: cadences)].markFailed(sections, at: date, for: interest)
+                               scheduledAt scheduleDate: Date, for interest: ServerInterest) -> Duration {
+        planners[server.id, default: PollPlanner(cadences: cadences)].markFailed(sections, at: scheduleDate, for: interest)
         recorderCron[server.id] = nil
         let core = cadences.core(for: interest.level)
         if let rejection = ConnectionRejection(error) {
