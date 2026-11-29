@@ -13,7 +13,7 @@ struct MenuBarView: View {
                 AlertBanner(alerts: store.activeAlerts)
                     .stateTransition()
             }
-            ServerRowList(servers: store.servers, onSelect: openDetail)
+            ServerRowList(servers: store.servers, onSelect: openDetail, onTerminal: openTerminal)
             Rectangle()
                 .fill(Theme.Colors.hairline)
                 .frame(height: 1)
@@ -36,6 +36,12 @@ struct MenuBarView: View {
     private func openDetail(_ id: UUID) {
         MenuBarNavigation.shared.showDetail(of: id)
         openDashboard()
+    }
+
+    private func openTerminal(_ id: UUID) {
+        store.terminals.setWindowed(id, true)
+        openWindow(id: WindowID.terminal, value: id)
+        NSApp.activate()
     }
 }
 
@@ -171,6 +177,7 @@ private struct BannerLine {
 private struct ServerRowList: View {
     let servers: [ServerConfig]
     let onSelect: (UUID) -> Void
+    let onTerminal: (UUID) -> Void
 
     var body: some View {
         if servers.isEmpty {
@@ -192,7 +199,7 @@ private struct ServerRowList: View {
     private var rows: some View {
         VStack(spacing: 0) {
             ForEach(Array(servers.enumerated()), id: \.element.id) { index, server in
-                ServerRow(server: server) { onSelect(server.id) }
+                ServerRow(server: server, action: { onSelect(server.id) }, openTerminal: { onTerminal(server.id) })
                     .staggeredAppearance(index: index)
             }
         }
@@ -203,6 +210,7 @@ private struct ServerRowList: View {
 private struct ServerRow: View {
     let server: ServerConfig
     let action: () -> Void
+    let openTerminal: () -> Void
 
     @Environment(MonitorStore.self) private var store
     @State private var isHovered = false
@@ -212,8 +220,9 @@ private struct ServerRow: View {
         let status = state.status
         let snapshot = state.snapshot
         let showsMetrics = status.isReachable && status.connectionRejection == nil
-        Button(action: action) {
-            HStack(spacing: 11) {
+        HStack(spacing: 4) {
+            Button(action: action) {
+                HStack(spacing: 11) {
                 StatusDot(status: status, size: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(server.name)
@@ -228,17 +237,25 @@ private struct ServerRow: View {
                 StaleDimming(freshness: showsMetrics ? store.freshness(of: .core, for: server.id) : nil, captionAlignment: .center) {
                     MetricColumns(snapshot: showsMetrics ? snapshot : nil)
                 }
+                }
+                .contentShape(.rect)
             }
-            .padding(.horizontal, 10)
-            .frame(height: MenuBarMetrics.rowHeight)
-            .background(isHovered ? Theme.Colors.surfaceHover : .clear, in: .rect(cornerRadius: Theme.Metrics.buttonRadius, style: .continuous))
-            .contentShape(.rect)
+            .buttonStyle(.plain)
+            .help("Ver el detalle de \(server.name)")
+            Button(action: openTerminal) {
+                Label("Terminal", systemImage: "terminal")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(RowActionButtonStyle())
+            .help("Abrir la terminal de \(server.name)")
         }
-        .buttonStyle(.plain)
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: MenuBarMetrics.rowHeight)
+        .background(isHovered ? Theme.Colors.surfaceHover : .clear, in: .rect(cornerRadius: Theme.Metrics.buttonRadius, style: .continuous))
         .onHover { hovering in
             withAnimation(Theme.Motion.tap) { isHovered = hovering }
         }
-        .help("Ver el detalle de \(server.name)")
     }
 
     private func subtitle(status: ServerStatus, snapshot: MetricsSnapshot?) -> String {
