@@ -20,7 +20,7 @@ struct SSHTerminalView: NSViewRepresentable {
     func updateNSView(_ view: TerminalView, context: Context) {}
 
     @MainActor
-    final class Coordinator: TerminalViewDelegate {
+    final class Coordinator: @preconcurrency TerminalViewDelegate {
         let connection: TerminalConnection
 
         init(connection: TerminalConnection) {
@@ -35,10 +35,13 @@ struct SSHTerminalView: NSViewRepresentable {
             connection.resize(cols: newCols, rows: newRows)
         }
 
-        func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
-            guard let url = URL(string: request.link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
+        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+            guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
             NSWorkspace.shared.open(url)
         }
+
+        func bell(source: TerminalView) {}
+        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
 
         func setTerminalTitle(source: TerminalView, title: String) {}
         func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
