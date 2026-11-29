@@ -1,0 +1,18 @@
+2026-11-05T21:46:44.102Z  INFO 1 --- [orders] [           main] c.e.orders.OrdersApplication             : Starting OrdersApplication v2.4.1 using Java 21.0.5 with PID 1
+2026-11-05T21:46:46.430Z  INFO 1 --- [orders] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-11-05T21:46:47.012Z  WARN 1 --- [orders] [           main] o.s.b.a.o.j.JpaBaseConfiguration         : spring.jpa.open-in-view is enabled by default
+2026-11-05T21:47:03.877Z ERROR 1 --- [orders] [nio-8080-exec-3] o.a.c.c.C.[.[.[/].[dispatcherServlet]    : Servlet.service() for servlet [dispatcherServlet] threw exception: Request processing failed: java.lang.IllegalStateException: Pedido sin cliente
+java.lang.IllegalStateException: Pedido sin cliente
+	at com.example.orders.OrderService.place(OrderService.java:57)
+	at com.example.orders.OrderController.create(OrderController.java:31)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	... 12 more
+Caused by: java.lang.NullPointerException: Cannot invoke "String.length()" because "name" is null
+	at com.example.orders.Customer.validate(Customer.java:18)
+	at com.example.orders.OrderService.place(OrderService.java:55)
+	... 48 common frames omitted
+2026-11-29 03:39:59,520 [34mINFO [0;39m [00000000-0000-0000-0000-000000000001] [] [http-nio-8082-exec-6] [33mcom.example.ops.config.RequestLoggingFilter[0;39m : [HTTP] GET /internal/ops/pending | user=- | status=200
+Picked up JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+2026-11-29 03:40:12,004 [31mERROR[0;39m [00000000-0000-0000-0000-000000000002] [] [scheduling-1] [33mcom.example.ops.jobs.SyncJob[0;39m : Sync falló contra 198.51.100.20
+	at com.example.ops.jobs.SyncJob.run(SyncJob.java:44)
+2026-11-29 03:40:12,010 [39mDEBUG[0;39m [00000000-0000-0000-0000-000000000002] [] [scheduling-1] [33mcom.example.ops.jobs.SyncJob[0;39m : reintento en 30 s

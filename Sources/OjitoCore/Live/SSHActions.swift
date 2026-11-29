@@ -91,7 +91,7 @@ public struct SSHActions: ServerActions {
         throw ActionError.commandFailed(exitCode: result.exitCode, stderr: result.stderr)
     }
 
-    private static func requireDockerSuccess(_ result: CommandResult) throws {
+    static func requireDockerSuccess(_ result: CommandResult) throws {
         guard result.exitCode != 0 else { return }
         let output = (result.stderr + result.stdout).lowercased()
         if output.contains("permission denied"), output.contains("docker") {
