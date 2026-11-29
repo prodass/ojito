@@ -1,5 +1,7 @@
 # Plan de implementación
 
+> **Estado:** todas las tareas del plan están cerradas (hasta V1). Ver `docs/ESTADO.md` para lo hecho, lo pendiente y cómo seguir.
+
 Pensado para Orca: **una tarea = un worktree = un agente**. Cada tarea tiene su prompt autocontenido en `docs/tasks/<ID>.md`.
 
 ```

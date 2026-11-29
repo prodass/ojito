@@ -1,7 +1,7 @@
 # Ojito — guía para agentes
 
 App nativa de macOS (menu bar + ventana) para ver y gestionar VPS en tiempo real.
-Leé `docs/SPEC.md` (qué), `docs/ARCHITECTURE.md` (cómo) y `docs/DESIGN.md` (cómo se ve) antes de tocar código.
+Leé `docs/ESTADO.md` (dónde estamos), `docs/SPEC.md` (qué), `docs/ARCHITECTURE.md` (cómo) y `docs/DESIGN.md` (cómo se ve) antes de tocar código.
 Si te asignaron una tarea, tu fuente de verdad es `docs/tasks/<ID>.md`.
 
 ## Stack (no negociable)
