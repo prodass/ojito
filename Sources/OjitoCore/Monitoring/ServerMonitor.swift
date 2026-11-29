@@ -45,6 +45,7 @@ public final class ServerMonitor {
     @ObservationIgnored private var alerts = AlertEngine()
     @ObservationIgnored private var eventLogs: [UUID: EventLog] = [:]
     @ObservationIgnored private var seeded: Set<UUID> = []
+    @ObservationIgnored private var seedHorizons: [UUID: Date] = [:]
     @ObservationIgnored private var isPaused = false
     @ObservationIgnored private var graceUntil = Date.distantPast
     @ObservationIgnored private var pollers: [UUID: Task<Void, Never>] = [:]
@@ -242,6 +243,7 @@ public final class ServerMonitor {
         eventLogs[id] = nil
         events[id] = nil
         seeded.remove(id)
+        seedHorizons[id] = nil
         if interest.focusedServerID == id { interest.focusedServerID = nil }
     }
 
@@ -265,14 +267,19 @@ public final class ServerMonitor {
     }
 
     private func seedIfNeeded(_ id: UUID) async {
-        guard let server = server(id), seeded.insert(id).inserted, let seed = seed(server, now()) else { return }
-        for snapshot in seed.snapshots.sorted(by: { $0.timestamp < $1.timestamp }) {
+        guard let server = server(id), !seeded.contains(id), let seed = seed(server, now()) else { return }
+        let horizon = seedHorizons[id] ?? .distantPast
+        for snapshot in seed.snapshots.sorted(by: { $0.timestamp < $1.timestamp }) where snapshot.timestamp > horizon {
+            guard !Task.isCancelled, self.server(id) != nil else { return }
             await history.record(snapshot)
+            guard !Task.isCancelled, self.server(id) != nil else { return }
+            seedHorizons[id] = snapshot.timestamp
             if snapshot.sectionDates[.core] != nil, let cpu = snapshot.cpuPercent {
                 sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: snapshot.timestamp, value: cpu))
             }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, self.server(id) != nil else { return }
+        seeded.insert(id)
         for event in seed.events.sorted(by: { $0.start < $1.start }) {
             eventLogs[id, default: EventLog()].append(event)
         }
@@ -298,8 +305,8 @@ public final class ServerMonitor {
         if sections.contains(.core), let cpu = update.cpuPercent {
             sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: update.timestamp, value: cpu))
         }
-        if sections.contains(.restarts) {
-            eventLogs[id, default: EventLog()].recordRestarts(merged.containers ?? [], at: update.timestamp)
+        if sections.contains(.restarts), let containers = merged.containers {
+            eventLogs[id, default: EventLog()].recordRestarts(containers, at: update.timestamp)
             publishEvents(of: id)
         }
         planners[id, default: PollPlanner(cadences: cadences)].markPolled(sections, at: date, for: interest)

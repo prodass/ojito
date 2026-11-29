@@ -129,6 +129,72 @@ struct MonitoringEventsAndHistoryTests {
         #expect(monitor.cpuHistory(of: web.id).first?.value == 42)
     }
 
+    @Test func unTimeoutDeDockerNoBorraElHistorialNiLaBaseDeReinicios() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source)
+        monitor.setServers([web])
+        monitor.start()
+        let app = { (count: Int) in
+            ContainerInfo(id: "a1", name: "app", image: "img", state: .running, cpuPercent: 10, memoryBytes: 1, restartCount: count)
+        }
+        await source.enqueue([.snapshot(snapshot(at: clock.now, containers: [app(1)]))], for: web.id)
+        try await waitUntil("primer poll") { await source.isParked(web.id) }
+
+        clock.advance(by: 60)
+        var timedOut = snapshot(at: clock.now, containers: [])
+        timedOut.containers = nil
+        timedOut.dockerTimedOut = true
+        await source.enqueue([.snapshot(timedOut)], for: web.id)
+        try await waitUntil("poll con Docker colgado") { await source.isParked(web.id, afterFetches: 3) }
+        #expect(await monitor.containerHistory(of: web.id)["a1"]?.cpu.count == 1)
+
+        clock.advance(by: 60)
+        await source.enqueue([.snapshot(snapshot(at: clock.now, containers: [app(3)]))], for: web.id)
+        try await waitUntil("tercer poll") { await source.isParked(web.id, afterFetches: 4) }
+
+        #expect(monitor.events[web.id]?.map(\.kind) == [.restart(container: "app", count: 2)])
+        #expect(await monitor.containerHistory(of: web.id)["a1"]?.cpu.count == 2)
+    }
+
+    @Test func pausarDuranteLaSiembraNoPierdeLosEventosNiDuplicaElHistorial() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let past = clock.now - 600
+        let seed: ServerMonitor.Seeder = { server, now in
+            MonitorSeed(
+                snapshots: [MetricsSnapshot.sample(server.id, at: now - 600, cpu: 42)],
+                events: [ServerEvent(kind: .outage, start: now - 900, end: now - 800)])
+        }
+        let monitor = makeMonitor(source, seed: seed)
+        monitor.setServers([web])
+        monitor.start()
+        monitor.pause()
+        monitor.resume()
+
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("primer poll") { await source.isParked(web.id) && monitor.status(of: web.id) != .unknown }
+
+        #expect(monitor.events[web.id]?.map(\.kind) == [.outage])
+        #expect(await monitor.series(.cpu, server: web.id, range: .minutes15).filter { $0.date == past }.count == 1)
+    }
+
+    @Test func quitarElServidorDuranteLaSiembraNoDejaSparklineHuerfana() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let box = MonitorBox()
+        let seed: ServerMonitor.Seeder = { server, now in
+            Task { @MainActor in box.monitor?.setServers([]) }
+            return MonitorSeed(snapshots: (1...20).map { MetricsSnapshot.sample(server.id, at: now - Double($0 * 60), cpu: 42) })
+        }
+        let monitor = makeMonitor(source, seed: seed)
+        box.monitor = monitor
+        monitor.setServers([web])
+        monitor.start()
+
+        try await waitUntil("servidor olvidado") { await source.forgotten == [web.id] }
+
+        #expect(monitor.cpuHistory(of: web.id).isEmpty)
+        #expect(await monitor.series(.cpu, server: web.id, range: .minutes15).isEmpty)
+    }
+
     @Test func borrarUnServidorOlvidaSusEventos() async throws {
         let source = ScriptedMetricsSource(clock: clock)
         let monitor = makeMonitor(source)
@@ -141,4 +207,9 @@ struct MonitoringEventsAndHistoryTests {
 
         #expect(monitor.events[web.id] == nil)
     }
+}
+
+@MainActor
+private final class MonitorBox {
+    weak var monitor: ServerMonitor?
 }

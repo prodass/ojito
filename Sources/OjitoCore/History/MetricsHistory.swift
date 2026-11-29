@@ -90,7 +90,7 @@ public actor MetricsHistory {
             guard let value = metric.value(in: snapshot) else { continue }
             tracks[id, default: [:]][metric, default: Track()].append(HistoryPoint(date: date, value: value))
         }
-        if sections.contains(.stats) { recordContainers(snapshot.containers ?? [], server: id, at: date) }
+        if sections.contains(.stats), let containers = snapshot.containers { recordContainers(containers, server: id, at: date) }
         if sections.contains(.disk) { recordDisks(snapshot.disks, server: id, at: date) }
     }
 
