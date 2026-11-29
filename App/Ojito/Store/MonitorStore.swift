@@ -192,6 +192,7 @@ final class MonitorStore {
         }
         configured = updated
         applyConfigured()
+        if !isNew, secrets[.providerToken] != nil { monitor.refreshProvider(server.id) }
     }
 
     var canSave: Bool {
