@@ -7,7 +7,7 @@ public final class TerminalSession: Sendable {
     public let output: AsyncStream<[UInt8]>
     private let commands: AsyncStream<Command>.Continuation
 
-    init(channel: any PTYChannel) {
+    init(channel: any PTYChannel, connection: (any SSHSession)? = nil) {
         output = channel.output
         let (stream, commands) = AsyncStream.makeStream(of: Command.self)
         self.commands = commands
@@ -24,6 +24,7 @@ public final class TerminalSession: Sendable {
             }
             commands.finish()
             await channel.close()
+            await connection?.close()
         }
     }
 

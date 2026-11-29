@@ -27,7 +27,12 @@ extension CitadelSession {
             }
             pty.finishOutput()
         })
-        return try await pty.ready()
+        do {
+            return try await pty.ready()
+        } catch {
+            await pty.close()
+            throw error
+        }
     }
 }
 

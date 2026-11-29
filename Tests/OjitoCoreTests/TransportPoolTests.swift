@@ -207,28 +207,6 @@ struct TransportPoolTests {
         #expect(conector.intentos == 1)
     }
 
-    @Test func timeoutDeUnComandoCortaSoloSuCanalYMantieneLaTerminal() async throws {
-        let pty = FakePTY()
-        let sesion = FakeSession(.seCuelgaCon("docker stats"), pty: pty)
-        conector.encolar(.sesion(sesion))
-        let pool = pool()
-        let terminal = try await pool.openTerminal(on: servidor, size: TerminalSize(cols: 80, rows: 24))
-        let inicio = ContinuousClock.now
-
-        await #expect(throws: ActionError.timeout) {
-            try await pool.run("docker stats", stdin: nil, on: servidor, timeout: .milliseconds(50))
-        }
-        #expect(ContinuousClock.now - inicio < .seconds(2))
-        #expect(await eventualmente { sesion.comandos.map(\.0).contains("true") })
-        try await Task.sleep(for: .milliseconds(100))
-
-        #expect(!sesion.cerrada)
-        #expect(!pty.cerrado)
-        _ = try await pool.run("uptime", stdin: nil, on: servidor)
-        #expect(conector.intentos == 1)
-        terminal.close()
-    }
-
     @Test func timeoutConLaConexionColgadaDescartaLaSesionYReconecta() async throws {
         conector.encolar(.sesion(FakeSession(.seCuelga)))
         let pool = pool()
@@ -240,22 +218,6 @@ struct TransportPoolTests {
         #expect(await eventualmente { conector.sesiones[0].cerrada })
         _ = try await pool.run("uptime", stdin: nil, on: servidor)
         #expect(conector.intentos == 2)
-    }
-
-    @Test func laTerminalReconectaAunqueElPoolEsteEnBackoff() async throws {
-        let caido = FakeConnector([.error(ActionError.notConnected)])
-        let pool = pool(caido)
-
-        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
-        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
-        #expect(caido.intentos == 1)
-
-        let terminal = try await pool.openTerminal(on: servidor, size: TerminalSize(cols: 80, rows: 24))
-
-        #expect(caido.intentos == 2)
-        _ = try await pool.run("a", stdin: nil, on: servidor)
-        #expect(caido.intentos == 2)
-        terminal.close()
     }
 
     @Test func backoffExponencialFallaRapidoEntreIntentos() async throws {

@@ -7,6 +7,7 @@ import Testing
 struct TransportTerminalIntegrationTests {
     let servidor: ServerConfig
     let pool: SSHConnectionPool
+    let marcador: TerminalDialer
     let knownHosts: URL
 
     init() {
@@ -19,12 +20,14 @@ struct TransportTerminalIntegrationTests {
             auth: .privateKeyFile(path: entorno["OJITO_IT_KEY"] ?? "")
         )
         knownHosts = FileManager.default.temporaryDirectory.appending(path: "ojito-it-\(UUID().uuidString).json")
-        pool = SSHConnectionPool(credentials: InMemoryCredentialStore(), knownHosts: KnownHostsStore(fileURL: knownHosts))
+        let llaves = KnownHostsStore(fileURL: knownHosts)
+        pool = SSHConnectionPool(credentials: InMemoryCredentialStore(), knownHosts: llaves)
+        marcador = TerminalDialer(credentials: InMemoryCredentialStore(), knownHosts: llaves)
     }
 
     @Test func ejecutaEnElPTYYRespetaElRedimensionado() async throws {
         defer { try? FileManager.default.removeItem(at: knownHosts) }
-        let terminal = try await pool.openTerminal(on: servidor, size: TerminalSize(cols: 90, rows: 20))
+        let terminal = try await marcador.open(on: servidor, size: TerminalSize(cols: 90, rows: 20))
         let lector = Lector(terminal.output)
 
         terminal.send(Array("echo ojito-$((40+2))\r".utf8))
@@ -35,32 +38,35 @@ struct TransportTerminalIntegrationTests {
 
         terminal.close()
         #expect(await lector.terminaLaSalida())
-        await pool.disconnect(servidor.id)
     }
 
-    @Test func salirDelShellTerminaLaSalidaYLaConexionSigueViva() async throws {
+    @Test func salirDelShellTerminaLaSalidaYElPoolSigueVivo() async throws {
         defer { try? FileManager.default.removeItem(at: knownHosts) }
-        let terminal = try await pool.openTerminal(on: servidor, size: .standard)
+        _ = try await pool.run("true", on: servidor)
+        let terminal = try await marcador.open(on: servidor, size: .standard)
         let lector = Lector(terminal.output)
 
         terminal.send(Array("exit 3\r".utf8))
 
         #expect(await lector.terminaLaSalida())
+        terminal.close()
         let despues = try await pool.run("echo vuelve", on: servidor)
         #expect(despues.stdout == "vuelve\n")
-        terminal.close()
         await pool.disconnect(servidor.id)
     }
 
-    @Test func desconectarElServidorTerminaLaSesion() async throws {
+    @Test func desconectarElPoolNoCortaLaTerminal() async throws {
         defer { try? FileManager.default.removeItem(at: knownHosts) }
-        let terminal = try await pool.openTerminal(on: servidor, size: .standard)
+        _ = try await pool.run("true", on: servidor)
+        let terminal = try await marcador.open(on: servidor, size: .standard)
         let lector = Lector(terminal.output)
 
         await pool.disconnect(servidor.id)
+        terminal.send(Array("echo sigue-$((1+1))\r".utf8))
 
-        #expect(await lector.terminaLaSalida())
+        #expect(await lector.espera("sigue-2"))
         terminal.close()
+        #expect(await lector.terminaLaSalida())
     }
 }
 

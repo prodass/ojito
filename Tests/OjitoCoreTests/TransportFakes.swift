@@ -17,26 +17,31 @@ final class FakeSession: SSHSession {
         var conectada = true
         var cerrada = false
         var comandos: [(String, String?)] = []
+        var pedidosDePTY = 0
     }
 
     private let estado = Mutex(Estado())
     private let comportamiento: Comportamiento
     private let pty: FakePTY
     private let compuertaPTY: Compuerta?
+    private let fallaDelPTY: (any Error & Sendable)?
 
     init(
         _ comportamiento: Comportamiento = .responde(CommandResult(stdout: "ok", stderr: "", exitCode: 0)),
         pty: FakePTY = FakePTY(),
-        compuertaPTY: Compuerta? = nil
+        compuertaPTY: Compuerta? = nil,
+        fallaDelPTY: (any Error & Sendable)? = nil
     ) {
         self.comportamiento = comportamiento
         self.pty = pty
         self.compuertaPTY = compuertaPTY
+        self.fallaDelPTY = fallaDelPTY
     }
 
     var isConnected: Bool { estado.withLock { $0.conectada && !$0.cerrada } }
     var cerrada: Bool { estado.withLock { $0.cerrada } }
     var comandos: [(String, String?)] { estado.withLock { $0.comandos } }
+    var pedidosDePTY: Int { estado.withLock { $0.pedidosDePTY } }
 
     func caer() { estado.withLock { $0.conectada = false } }
 
@@ -61,7 +66,9 @@ final class FakeSession: SSHSession {
     }
 
     func openPTY(_ size: TerminalSize) async throws -> any PTYChannel {
+        estado.withLock { $0.pedidosDePTY += 1 }
         await compuertaPTY?.esperar()
+        if let fallaDelPTY { throw fallaDelPTY }
         pty.abrir(size)
         return pty
     }
