@@ -51,6 +51,18 @@ public struct TrafficSummary: Hashable, Codable, Sendable {
     }
 
     public static let denied = TrafficSummary(access: .denied)
+    public static let staleAfter: TimeInterval = 60 * 60
+
+    public var lastActivity: Date? { minutes.last?.date }
+
+    public func isStale(at now: Date) -> Bool {
+        guard let lastActivity else { return true }
+        return now.timeIntervalSince(lastActivity) > Self.staleAfter
+    }
+
+    public func requestsPerMinute(at now: Date) -> Int {
+        minutes.last { $0.date > now - 120 && $0.date <= now }?.requests ?? 0
+    }
 
     public func window(_ seconds: TimeInterval, endingAt now: Date) -> (requests: Int, serverErrors: Int) {
         let start = now - seconds
