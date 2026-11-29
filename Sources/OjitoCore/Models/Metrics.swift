@@ -18,6 +18,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
     public var services: [ServiceInfo]
     public var processes: [ProcessUsage]?
     public var traffic: TrafficSummary?
+    public var dockerTimedOut: Bool
 
     public init(
         serverID: UUID,
@@ -33,7 +34,8 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         containers: [ContainerInfo]?,
         services: [ServiceInfo],
         processes: [ProcessUsage]? = nil,
-        traffic: TrafficSummary? = nil
+        traffic: TrafficSummary? = nil,
+        dockerTimedOut: Bool = false
     ) {
         self.serverID = serverID
         self.timestamp = timestamp
@@ -49,6 +51,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         self.services = services
         self.processes = processes
         self.traffic = traffic
+        self.dockerTimedOut = dockerTimedOut
     }
 
     /// Disco del punto de montaje raíz, o el más lleno si no hay "/".

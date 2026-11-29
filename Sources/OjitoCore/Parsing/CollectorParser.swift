@@ -5,6 +5,7 @@ public enum CollectorParser {
     static let excludedFilesystems: Set<String> = ["tmpfs", "devtmpfs", "overlay", "shm"]
     static let excludedMountPoints: Set<String> = ["/boot/efi"]
     static let dockerAvailableMarker = "available"
+    static let dockerTimeoutMarker = "timeout"
 
     public static func parse(_ output: String) throws -> RawSample {
         let sections = try split(output)
@@ -20,7 +21,8 @@ public enum CollectorParser {
                                    restarts: sections["DOCKERRESTARTS"] ?? []),
             services: services(sections["SYSTEMD"] ?? []),
             processes: sections["PROCESSES"].map(processes),
-            traffic: traffic(sections["NGINX"] ?? []))
+            traffic: traffic(sections["NGINX"] ?? []),
+            dockerTimedOut: sections["DOCKER"]?.contains { $0 == dockerTimeoutMarker } ?? false)
     }
 
     static func split(_ output: String) throws -> [String: [Substring]] {

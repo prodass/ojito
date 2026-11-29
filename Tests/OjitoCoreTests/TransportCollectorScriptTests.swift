@@ -49,7 +49,7 @@ struct TransportCollectorScriptTests {
         #expect(corrida.salida.hasSuffix("===END===\n"))
         #expect(corrida.llamadasADocker.map { $0.split(separator: " ").first.map(String.init) } == ["ps"])
         let secciones = try CollectorParser.split(corrida.salida)
-        #expect(secciones["DOCKER"]?.isEmpty ?? true)
+        #expect(secciones["DOCKER"] == ["timeout"])
         #expect(secciones["DOCKERRESTARTS"]?.isEmpty ?? true)
     }
 
@@ -58,6 +58,7 @@ struct TransportCollectorScriptTests {
 
         #expect(corrida.duracion < SSHMetricsSource.timeout(for: .full))
         #expect(corrida.salida.hasSuffix("===END===\n"))
+        #expect(try CollectorParser.split(corrida.salida)["DOCKER"] == ["timeout"])
         #expect(corrida.llamadasADocker.map { $0.split(separator: " ").first.map(String.init) } == ["ps"])
     }
 

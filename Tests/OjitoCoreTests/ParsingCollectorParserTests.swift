@@ -95,6 +95,18 @@ struct ParsingCollectorParserTests {
         #expect(raw.containers == [])
     }
 
+    @Test func dockerQueNoRespondeQuedaMarcadoComoTimeout() throws {
+        let raw = try CollectorParser.parse(minimal(replacing: "DOCKER", with: "timeout"))
+
+        #expect(raw.containers == nil)
+        #expect(raw.dockerTimedOut)
+    }
+
+    @Test func dockerSinMarcadorDeTimeoutNoQuedaColgado() throws {
+        #expect(try CollectorParser.parse(minimal()).dockerTimedOut == false)
+        #expect(try CollectorParser.parse(minimal(replacing: "DOCKER", with: "available")).dockerTimedOut == false)
+    }
+
     @Test func seccionesOpcionalesVaciasNoFallan() throws {
         let raw = try CollectorParser.parse(minimal())
 
