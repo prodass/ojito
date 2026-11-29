@@ -10,20 +10,25 @@ struct OjitoApp: App {
             MenuBarView()
                 .environment(store)
         } label: {
-            MenuBarLabel(worst: store.worstStatus)
+            MenuBarIcon(worst: store.worstStatus)
         }
         .menuBarExtraStyle(.window)
 
         Window("Servidores", id: WindowID.dashboard) {
             DashboardView()
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if store.isDemo {
+                        DemoBanner()
+                    }
+                }
+                .animation(Theme.Motion.state, value: store.isDemo)
                 .environment(store)
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1180, height: 820)
 
         Settings {
-            // I1: SettingsView (intervalos, umbrales, servidores, iniciar con la sesión)
-            Text("Preferencias — pendiente (tarea I1)")
+            Text("Preferencias — pendiente (tarea I1c)")
                 .padding(40)
         }
     }
@@ -33,10 +38,22 @@ enum WindowID {
     static let dashboard = "dashboard"
 }
 
-/// Ícono de la barra. W5 lo reemplaza por el símbolo con el punto de estado.
-struct MenuBarLabel: View {
-    let worst: ServerStatus
+struct DemoBanner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        Image(systemName: "server.rack")
+        SettingsLink {
+            Label("Modo demo · Agregá tu primer servidor", systemImage: "sparkles")
+                .font(Theme.Fonts.bodyMedium)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .glassEffect(.regular.tint(Theme.Colors.accent.opacity(0.35)).interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
+        .accessibilityHint("Abre las preferencias para agregar un servidor")
     }
 }
