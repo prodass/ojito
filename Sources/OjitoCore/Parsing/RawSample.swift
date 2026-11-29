@@ -53,17 +53,24 @@ public struct RawSample: Hashable, Sendable {
     public var traffic: TrafficSummary?
     public var dockerTimedOut: Bool
     public var sections: Set<MetricSection>
+    public var cpuCores: Int?
+    public var containerCPUMicroseconds: [String: UInt64]
+    public var containerSampleUptime: TimeInterval?
 
     public init(cpu: CPUTimes, load: LoadAverage, memory: Memory, disks: [DiskUsage], interfaces: [Interface],
                 uptime: TimeInterval, osName: String?, containers: [ContainerInfo]?, services: [ServiceInfo],
                 processes: [ProcessUsage]? = nil, traffic: TrafficSummary? = nil, dockerTimedOut: Bool = false,
-                sections: Set<MetricSection> = Set(MetricSection.allCases)) {
+                sections: Set<MetricSection> = Set(MetricSection.allCases), cpuCores: Int? = nil,
+                containerCPUMicroseconds: [String: UInt64] = [:], containerSampleUptime: TimeInterval? = nil) {
         self.cpu = cpu; self.load = load; self.memory = memory; self.disks = disks; self.interfaces = interfaces
         self.uptime = uptime; self.osName = osName; self.containers = containers; self.services = services
         self.processes = processes
         self.traffic = traffic
         self.dockerTimedOut = dockerTimedOut
         self.sections = sections
+        self.cpuCores = cpuCores
+        self.containerCPUMicroseconds = containerCPUMicroseconds
+        self.containerSampleUptime = containerSampleUptime
     }
 }
 

@@ -1,0 +1,11 @@
+anon 7340032
+file 2097152
+kernel 491520
+sock 0
+shmem 0
+file_mapped 0
+active_anon 0
+inactive_anon 7340032
+active_file 1048576
+inactive_file 1048576
+unevictable 0

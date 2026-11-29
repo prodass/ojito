@@ -32,3 +32,14 @@ El caso `denied` se verificó en el mismo contenedor con un `access.log` `640` l
 | `ubuntu-secciones-core-docker.txt` | Salida de `OJITO_SECTIONS=core,docker,stats,restarts`: las secciones de `/proc` de `ubuntu2404-full.txt`, `docker ps` con el template campo por campo (sin `Size`), `docker stats` y `docker inspect` de reinicios. Armada a partir de las salidas reales anteriores. |
 
 Los tests de cada sección sola recortan los fixtures completos dejando solo los marcadores de esa sección.
+
+### cgroups (M2)
+
+| Fixture | Cómo |
+|---|---|
+| `cgroups/systemd/` | Árbol de cgroup v2 con el driver `systemd` (`system.slice/docker-<id>.scope/`), recortado a `cpu.stat`, `memory.current`, `memory.stat` y `memory.max` de los dos contenedores que corren en `ubuntu-secciones-core-docker.txt`. Valores armados con el formato del kernel; `memory.max` vale `max` (sin límite) o bytes. |
+| `cgroups/cgroupfs/` | Los mismos archivos con el driver `cgroupfs` (`docker/<id>/`). |
+| `cgroups/v1/` | Un árbol de cgroup v1 (`memory/` y `cpuacct/` por controlador): el collector no lo lee y cae a `docker stats`. |
+| `ubuntu-cgroups-docker.txt` | Salida de `OJITO_SECTIONS=docker,stats` con `OJITO_CGROUP_ROOT` apuntando a `cgroups/systemd/` y el `docker ps` de `ubuntu-secciones-core-docker.txt`. La línea `U` (uptime del servidor) se agregó a mano porque macOS no tiene `/proc/uptime`. |
+
+`OJITO_CGROUP_ROOT` solo existe para los tests; en el servidor vale `/sys/fs/cgroup`.

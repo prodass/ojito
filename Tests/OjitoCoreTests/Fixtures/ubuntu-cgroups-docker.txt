@@ -1,0 +1,11 @@
+===DOCKER===
+available
+{"ID":"1669f6f1b341","Names":"backup","Image":"alpine:3.20","State":"exited","Status":"Exited (1) 21 seconds ago","Ports":""}
+{"ID":"d833c5579643","Names":"cache","Image":"redis:7-alpine","State":"running","Status":"Up 23 seconds","Ports":"6379/tcp"}
+{"ID":"c4e921837173","Names":"web","Image":"nginx:alpine","State":"running","Status":"Up 30 seconds (healthy)","Ports":"0.0.0.0:8080->80/tcp"}
+===CGROUPS===
+C d833c5579643 41234567 20971520 4194304 536870912
+C c4e921837173 8123456 9437184 1048576 max
+U 4321.50
+===DOCKERSTATS===
+===END===

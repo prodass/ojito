@@ -1,7 +1,14 @@
 import Foundation
 
 public actor DeltaCalculator {
+    private struct ContainerSample {
+        var date: Date
+        var uptime: TimeInterval?
+        var cpuMicroseconds: [String: UInt64]
+    }
+
     private var previous: [UUID: RawSample] = [:]
+    private var previousContainers: [UUID: ContainerSample] = [:]
 
     public init() {}
 
@@ -20,16 +27,41 @@ public actor DeltaCalculator {
             network: last.flatMap { Self.networkRate(from: $0, to: raw) },
             uptime: raw.uptime,
             osName: raw.osName,
-            containers: raw.containers,
+            containers: containerCPU(for: raw, serverID: serverID, at: date),
             services: raw.services,
             processes: raw.processes,
             traffic: raw.traffic,
             dockerTimedOut: raw.dockerTimedOut,
-            sections: raw.sections)
+            sections: raw.sections,
+            cpuCores: raw.cpuCores)
     }
 
     public func forget(_ id: UUID) {
         previous[id] = nil
+        previousContainers[id] = nil
+    }
+
+    private func containerCPU(for raw: RawSample, serverID: UUID, at date: Date) -> [ContainerInfo]? {
+        guard raw.sections.contains(.docker) else { return raw.containers }
+        let current = ContainerSample(date: date, uptime: raw.containerSampleUptime, cpuMicroseconds: raw.containerCPUMicroseconds)
+        let last = previousContainers[serverID]
+        previousContainers[serverID] = current.cpuMicroseconds.isEmpty ? nil : current
+        guard !current.cpuMicroseconds.isEmpty else { return raw.containers }
+        let seconds = last.map { Self.elapsed(from: $0, to: current) } ?? 0
+        return raw.containers?.map { container in
+            guard let usage = current.cpuMicroseconds[container.id] else { return container }
+            var measured = container
+            measured.cpuPercent = last?.cpuMicroseconds[container.id].flatMap { before in
+                guard usage >= before, seconds > 0 else { return nil }
+                return Double(usage - before) / (seconds * 1_000_000) * 100
+            }
+            return measured
+        }
+    }
+
+    private static func elapsed(from old: ContainerSample, to new: ContainerSample) -> TimeInterval {
+        if let before = old.uptime, let now = new.uptime { return now - before }
+        return new.date.timeIntervalSince(old.date)
     }
 
     private static func countersAdvanced(from old: RawSample, to new: RawSample) -> Bool {

@@ -1,5 +1,6 @@
 #!/bin/sh
 sections=",${OJITO_SECTIONS:-core,disk,os,docker,restarts,services},"
+cgroup_root=${OJITO_CGROUP_ROOT:-/sys/fs/cgroup}
 docker_format='{"ID":{{json .ID}},"Names":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Status":{{json .Status}},"Ports":{{json .Ports}}}'
 
 wants() {
@@ -39,6 +40,51 @@ limit() {
     return $outcome
 }
 
+read_cgroups() {
+    running=$(printf '%s\n' "$containers" | grep -e '"State":"running"' -e '"Status":"Up' |
+        sed -n 's/.*"ID":"\([0-9a-f]\{12,64\}\)".*/\1/p')
+    [ -n "$running" ] || return 0
+    for id in $running; do
+        for dir in "$cgroup_root/system.slice/docker-$id"*.scope "$cgroup_root/docker/$id"*; do
+            if [ -r "$dir/cpu.stat" ]; then
+                printf '%s %s\n' "$id" "$dir"
+                break
+            fi
+        done
+    done | awk '
+        function first(path,   line) {
+            if ((getline line < path) <= 0) line = ""
+            close(path)
+            return line
+        }
+        function value(path, key,   line, parts, found) {
+            found = ""
+            while ((getline line < path) > 0) {
+                split(line, parts, " ")
+                if (parts[1] == key) { found = parts[2]; break }
+            }
+            close(path)
+            return found
+        }
+        {
+            id = $1
+            dir = substr($0, length(id) + 2)
+            usage = value(dir "/cpu.stat", "usage_usec")
+            current = first(dir "/memory.current")
+            if (usage !~ /^[0-9]+$/ || current !~ /^[0-9]+$/) next
+            inactive = value(dir "/memory.stat", "inactive_file")
+            limit = first(dir "/memory.max")
+            print "C", id, usage, current, (inactive ~ /^[0-9]+$/ ? inactive : 0), (limit ~ /^[0-9]+$/ ? limit : "max")
+            count++
+        }
+        END {
+            if (count && (getline line < "/proc/uptime") > 0) {
+                split(line, parts, " ")
+                print "U", parts[1]
+            }
+        }'
+}
+
 if wants core; then
     section STAT
     grep '^cpu ' /proc/stat 2>/dev/null
@@ -64,6 +110,9 @@ fi
 if wants os; then
     section OS
     grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
+
+    section CPUS
+    nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null
 fi
 
 docker_ok=false
@@ -92,11 +141,20 @@ if wants docker; then
     fi
 fi
 
+cgroups=
+if [ "$docker_ok" = true ] && [ -n "$containers" ]; then
+    cgroups=$(read_cgroups)
+    if [ -n "$cgroups" ]; then
+        section CGROUPS
+        printf '%s\n' "$cgroups"
+    fi
+fi
+
 if wants stats; then
     section DOCKERSTATS
     case $containers in
         *'"State":"running"'* | *'"Status":"Up'*)
-            [ "$docker_ok" = true ] && limit 6 docker stats --no-stream --format '{{json .}}' 2>/dev/null
+            [ "$docker_ok" = true ] && [ -z "$cgroups" ] && limit 6 docker stats --no-stream --format '{{json .}}' 2>/dev/null
             ;;
     esac
 fi

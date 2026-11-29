@@ -22,8 +22,12 @@ struct TransportCollectorScriptTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: archivo.path(percentEncoded: false))
     }
 
+    static func cgroups(_ arbol: String) throws -> String {
+        try #require(Bundle.module.resourceURL).appending(path: "Fixtures/cgroups/\(arbol)").path(percentEncoded: false)
+    }
+
     private func correr(_ secciones: String?, docker: String = "exit 0", systemctl: String? = nil,
-                        servicios: [String] = ["ssh"]) throws -> Corrida {
+                        servicios: [String] = ["ssh"], cgroups: String? = nil) throws -> Corrida {
         let carpeta = FileManager.default.temporaryDirectory.appending(path: "ojito-collector-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: carpeta) }
         let bin = carpeta.appending(path: "bin")
@@ -37,6 +41,7 @@ struct TransportCollectorScriptTests {
                        "OJITO_DOCKER_LOG": registroDocker.path(percentEncoded: false),
                        "OJITO_SYSTEMCTL_LOG": registroSystemctl.path(percentEncoded: false)]
         entorno["OJITO_SECTIONS"] = secciones
+        entorno["OJITO_CGROUP_ROOT"] = cgroups ?? carpeta.appending(path: "sin-cgroups").path(percentEncoded: false)
         let proceso = Process()
         proceso.executableURL = URL(filePath: "/bin/sh")
         proceso.arguments = ["-s", "--"] + servicios
@@ -69,12 +74,12 @@ struct TransportCollectorScriptTests {
 
         #expect(corrida.salida.hasSuffix("===END===\n"))
         #expect(Set(try CollectorParser.split(corrida.salida).keys)
-                == ["STAT", "LOADAVG", "MEMINFO", "NETDEV", "UPTIME", "DF", "OS", "DOCKER", "DOCKERRESTARTS", "SYSTEMD"])
+                == ["STAT", "LOADAVG", "MEMINFO", "NETDEV", "UPTIME", "DF", "OS", "CPUS", "DOCKER", "DOCKERRESTARTS", "SYSTEMD"])
     }
 
     @Test(arguments: [
         ("core", ["STAT", "LOADAVG", "MEMINFO", "NETDEV", "UPTIME"]),
-        ("disk", ["DF"]), ("os", ["OS"]), ("docker", ["DOCKER"]), ("stats", ["DOCKERSTATS"]),
+        ("disk", ["DF"]), ("os", ["OS", "CPUS"]), ("docker", ["DOCKER"]), ("stats", ["DOCKERSTATS"]),
         ("restarts", ["DOCKERRESTARTS"]), ("services", ["SYSTEMD"]), ("processes", ["PROCESSES"]), ("nginx", ["NGINX"]),
     ])
     func cadaSeccionSolaEmiteSoloSusMarcadores(_ seccion: String, _ marcadores: [String]) throws {
@@ -197,6 +202,77 @@ struct TransportCollectorScriptTests {
         #expect(conStats.llamadasADocker == [Self.psConTemplate, "stats --no-stream --format {{json .}}"])
         #expect(try CollectorParser.parse(conStats.salida).containers?.first?.cpuPercent == 1.5)
         #expect(sinStats.llamadasADocker == [Self.psConTemplate])
+    }
+
+    static let webLargo = "c4e921837173730029be96f28aab5c7092b505f9317f303bc2d5daa311579131"
+    static let cacheLargo = "d833c55796430eaab35b81c255c01da1dd73d9eae7f6d439dd66f1fa1f515db6"
+    static let dockerConCgroups = """
+    case "$1" in
+        ps) printf '%s\\n' \
+            '{"ID":"c4e921837173","Names":"web","Image":"nginx:alpine","State":"running","Status":"Up 30 seconds"}' \
+            '{"ID":"d833c5579643","Names":"cache","Image":"redis:7-alpine","State":"running","Status":"Up 23 seconds"}' \
+            '{"ID":"1669f6f1b341","Names":"backup","Image":"alpine:3.20","State":"exited","Status":"Exited (1)"}' ;;
+        stats) echo '{"ID":"c4e921837173","Name":"web","CPUPerc":"3.00%","MemUsage":"10MiB / 1GiB"}' ;;
+    esac
+    """
+
+    @Test(arguments: [
+        ("systemd", [(webLargo, 8_123_456 as UInt64, 8_388_608 as UInt64, nil as UInt64?),
+                     (cacheLargo, 41_234_567, 16_777_216, 536_870_912)]),
+        ("cgroupfs", [(webLargo, 2_500_000, 4_194_304, 268_435_456),
+                      (cacheLargo, 900_000, 12_582_912, nil)]),
+    ])
+    func conCgroupsLegiblesLeeTodosLosQueCorrenSinDockerStats(_ arbol: String,
+                                                              _ esperado: [(String, UInt64, UInt64, UInt64?)]) throws {
+        let corrida = try correr("docker,stats", docker: Self.dockerConCgroups, cgroups: Self.cgroups(arbol))
+
+        #expect(corrida.llamadasADocker == [Self.psConTemplate])
+        let raw = try CollectorParser.parse(corrida.salida)
+        #expect(raw.sections == [.docker, .stats])
+        for (id, uso, memoria, limite) in esperado {
+            let corto = String(id.prefix(12))
+            let contenedor = try #require(raw.containers?.first { $0.id == corto })
+            #expect(raw.containerCPUMicroseconds[corto] == uso)
+            #expect(contenedor.memoryBytes == memoria)
+            #expect(contenedor.memoryLimitBytes == limite)
+            #expect(contenedor.cpuPercent == nil)
+        }
+        #expect(raw.containerCPUMicroseconds["1669f6f1b341"] == nil)
+    }
+
+    @Test(arguments: ["v1", "inexistente"])
+    func sinCgroupsLegiblesCaeADockerStats(_ arbol: String) throws {
+        let corrida = try correr("docker,stats", docker: Self.dockerConCgroups, cgroups: Self.cgroups(arbol))
+
+        #expect(corrida.llamadasADocker == [Self.psConTemplate, "stats --no-stream --format {{json .}}"])
+        let secciones = try CollectorParser.split(corrida.salida)
+        #expect(secciones["CGROUPS"] == nil)
+        let raw = try CollectorParser.parse(corrida.salida)
+        #expect(raw.containerCPUMicroseconds.isEmpty)
+        #expect(raw.containers?.first { $0.name == "web" }?.cpuPercent == 3)
+    }
+
+    @Test func losCgroupsSeLeenAunqueNoSePidanStats() throws {
+        let corrida = try correr("docker", docker: Self.dockerConCgroups, cgroups: Self.cgroups("systemd"))
+
+        #expect(corrida.llamadasADocker == [Self.psConTemplate])
+        #expect(try CollectorParser.parse(corrida.salida).containerCPUMicroseconds.count == 2)
+    }
+
+    @Test func soloEntranIDsHexadecimalesAlAwk() throws {
+        let docker = #"[ "$1" = ps ] && printf '%s\n' '{"ID":"../../etc;x","Names":"raro","Image":"x","State":"running","Status":"Up"}'"#
+        let corrida = try correr("docker,stats", docker: docker, cgroups: Self.cgroups("systemd"))
+
+        #expect(try CollectorParser.split(corrida.salida)["CGROUPS"] == nil)
+    }
+
+    @Test func laSeccionOSInformaLosNucleos() throws {
+        let corrida = try correr("os")
+
+        let secciones = try CollectorParser.split(corrida.salida)
+        let nucleos = try #require(secciones["CPUS"]?.first.flatMap { Int($0) })
+        #expect(nucleos == ProcessInfo.processInfo.activeProcessorCount)
+        #expect(try CollectorParser.parse(corrida.salida).cpuCores == nucleos)
     }
 
     @Test func losServiciosSePreguntanEnUnSoloSystemctl() throws {

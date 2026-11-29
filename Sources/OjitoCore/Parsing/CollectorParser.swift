@@ -8,7 +8,7 @@ public enum CollectorParser {
     static let dockerTimeoutMarker = "timeout"
 
     static let sectionMarkers: [String: MetricSection] = [
-        "STAT": .core, "DF": .disk, "OS": .os, "DOCKER": .docker, "DOCKERSTATS": .stats,
+        "STAT": .core, "DF": .disk, "OS": .os, "DOCKER": .docker, "DOCKERSTATS": .stats, "CGROUPS": .stats,
         "DOCKERRESTARTS": .restarts, "SYSTEMD": .services, "PROCESSES": .processes, "NGINX": .nginx,
     ]
 
@@ -16,6 +16,7 @@ public enum CollectorParser {
         let sections = try split(output)
         let present = Set(sections.keys.compactMap { sectionMarkers[$0] })
         let hasCore = present.contains(.core)
+        let cgroups = cgroups(sections["CGROUPS"] ?? [])
         return RawSample(
             cpu: hasCore ? try cpu(sections["STAT"] ?? []) : .zero,
             load: load(sections["LOADAVG"] ?? []),
@@ -25,12 +26,15 @@ public enum CollectorParser {
             uptime: uptime(sections["UPTIME"] ?? []),
             osName: osName(sections["OS"] ?? []),
             containers: containers(sections["DOCKER"] ?? [], stats: sections["DOCKERSTATS"] ?? [],
-                                   restarts: sections["DOCKERRESTARTS"] ?? []),
+                                   restarts: sections["DOCKERRESTARTS"] ?? [], cgroups: cgroups.counters),
             services: services(sections["SYSTEMD"] ?? []),
             processes: sections["PROCESSES"].map(processes),
             traffic: traffic(sections["NGINX"] ?? []),
             dockerTimedOut: sections["DOCKER"]?.contains { $0 == dockerTimeoutMarker } ?? false,
-            sections: present)
+            sections: present,
+            cpuCores: sections["CPUS"]?.first.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) },
+            containerCPUMicroseconds: cgroups.counters.mapValues(\.cpuMicroseconds),
+            containerSampleUptime: cgroups.uptime)
     }
 
     static func split(_ output: String) throws -> [String: [Substring]] {
@@ -224,22 +228,53 @@ extension CollectorParser {
         }
     }
 
-    static func containers(_ lines: [Substring], stats statsLines: [Substring], restarts restartLines: [Substring]) -> [ContainerInfo]? {
+    struct CgroupCounters {
+        var cpuMicroseconds: UInt64
+        var memoryBytes: UInt64
+        var memoryLimitBytes: UInt64?
+    }
+
+    static func cgroups(_ lines: [Substring]) -> (counters: [String: CgroupCounters], uptime: TimeInterval?) {
+        var counters: [String: CgroupCounters] = [:]
+        var uptime: TimeInterval?
+        for line in lines {
+            let parts = fields(line)
+            switch parts.first {
+            case "U":
+                uptime = parts.count == 2 ? Double(parts[1]) : nil
+            case "C":
+                guard parts.count == 6, let cpu = UInt64(parts[2]), let current = UInt64(parts[3]),
+                      let inactive = UInt64(parts[4]) else { continue }
+                counters[String(parts[1])] = CgroupCounters(
+                    cpuMicroseconds: cpu, memoryBytes: current > inactive ? current - inactive : 0,
+                    memoryLimitBytes: UInt64(parts[5]))
+            default:
+                continue
+            }
+        }
+        return (counters, uptime)
+    }
+
+    static func containers(_ lines: [Substring], stats statsLines: [Substring], restarts restartLines: [Substring],
+                           cgroups: [String: CgroupCounters] = [:]) -> [ContainerInfo]? {
         guard lines.contains(where: { $0 == dockerAvailableMarker }) else { return nil }
         let stats = statsLines.compactMap { decode(DockerStats.self, from: $0) }
         let inspected = inspections(restartLines)
         return lines.compactMap { decode(DockerContainer.self, from: $0) }.map { container in
             let stat = stats.first { $0.id == container.id } ?? stats.first { $0.name == container.name }
             let inspection = container.id.isEmpty ? nil : inspected.first { $0.id.hasPrefix(container.id) }
+            let counters = cgroups[container.id]
             return ContainerInfo(
                 id: container.id, name: container.name, image: container.image,
                 state: containerState(state: container.state ?? "", status: container.status ?? ""),
-                cpuPercent: stat?.cpuPercent.flatMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "% "))) },
-                memoryBytes: stat?.memoryUsage.flatMap(bytes(fromDockerSize:)),
+                cpuPercent: counters != nil ? nil
+                    : stat?.cpuPercent.flatMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "% "))) },
+                memoryBytes: counters?.memoryBytes ?? stat?.memoryUsage.flatMap(bytes(fromDockerSize:)),
                 restartCount: inspection?.restarts,
                 health: health(fromStatus: container.status ?? ""),
                 ports: ports(container.ports ?? ""),
-                startedAt: inspection?.startedAt)
+                startedAt: inspection?.startedAt,
+                memoryLimitBytes: counters?.memoryLimitBytes)
         }
     }
 
