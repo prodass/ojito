@@ -14,7 +14,7 @@ public struct ClaudeLocator: Sendable {
     public func candidates(custom: String?) -> [URL] {
         var paths: [URL] = []
         if let custom = custom?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
-            paths.append(URL(filePath: custom))
+            paths.append(custom.hasPrefix("~/") ? home.appending(path: String(custom.dropFirst(2))) : URL(filePath: custom))
         }
         paths.append(home.appending(path: ".local/bin/claude"))
         paths.append(contentsOf: systemCandidates.map { URL(filePath: $0) })

@@ -24,6 +24,13 @@ struct AgentsLocatorTests {
         #expect(paths.count == 5)
     }
 
+    @Test func laRutaElegidaExpandeLaVirgulilla() {
+        let home = URL(filePath: "/Users/demo", directoryHint: .isDirectory)
+        let first = ClaudeLocator(home: home).candidates(custom: "~/bin/claude").first
+
+        #expect(first?.path == "/Users/demo/bin/claude")
+    }
+
     @Test func unaRutaElegidaVaciaSeIgnora() {
         let home = URL(filePath: "/Users/demo", directoryHint: .isDirectory)
 
