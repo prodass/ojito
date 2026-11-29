@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","apiKeySource":"ANTHROPIC_API_KEY","model":"claude-sonnet-5-5","permissionMode":"default","tools":[],"mcp_servers":[],"session_id":"00000000-0000-0000-0000-000000000000"}
+{"type":"result","subtype":"success","is_error":false,"result":"hola","api_error_status":null,"num_turns":1,"permission_denials":[]}
