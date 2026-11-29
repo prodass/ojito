@@ -24,6 +24,7 @@ final class MonitorStore {
     @ObservationIgnored private var visibleContainers: [UUID: Set<String>] = [:]
     @ObservationIgnored private var inspectedContainers: [UUID: String] = [:]
     @ObservationIgnored private var statsPush: Task<Void, Never>?
+    @ObservationIgnored private var staleStatsTargets: Set<UUID> = []
     @ObservationIgnored private var liveStates: [UUID: ServerLiveState] = [:]
     private(set) var latestUpdate: Date?
 
@@ -172,6 +173,7 @@ final class MonitorStore {
         }
         var updated = configured
         if let index = updated.firstIndex(where: { $0.id == server.id }) {
+            if updated[index] != server { staleStatsTargets.insert(server.id) }
             updated[index] = server
         } else {
             updated.append(server)
@@ -324,7 +326,10 @@ final class MonitorStore {
         guard source === monitor else { return }
         let ids = Set(source.servers.map(\.id))
         liveStates = liveStates.filter { ids.contains($0.key) }
-        for id in ids { live(id).sync(from: source) }
+        for id in ids where live(id).sync(from: source) && staleStatsTargets.remove(id) != nil {
+            pushStatsTargets(for: id)
+        }
+        staleStatsTargets.formIntersection(ids)
         let latest = source.lastUpdate.values.max()
         if latestUpdate != latest { latestUpdate = latest }
         withObservationTracking {

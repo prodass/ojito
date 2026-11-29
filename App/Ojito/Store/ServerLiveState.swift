@@ -36,18 +36,19 @@ final class ServerLiveState {
         return series
     }
 
-    func sync(from monitor: ServerMonitor) {
+    @discardableResult
+    func sync(from monitor: ServerMonitor) -> Bool {
         let nextStatus = monitor.status(of: id)
         if status != nextStatus { status = nextStatus }
-        let nextUpdate = monitor.lastUpdate[id]
-        if lastUpdate != nextUpdate {
-            lastUpdate = nextUpdate
-            snapshot = monitor.snapshots[id]
-            cpuHistory = monitor.cpuHistory[id] ?? []
-            seriesCache = [:]
-        }
         let nextProvider = monitor.providerStates[id]
         if providerState != nextProvider { providerState = nextProvider }
+        let nextUpdate = monitor.lastUpdate[id]
+        guard lastUpdate != nextUpdate else { return false }
+        lastUpdate = nextUpdate
+        snapshot = monitor.snapshots[id]
+        cpuHistory = monitor.cpuHistory[id] ?? []
+        seriesCache = [:]
+        return true
     }
 
     private static func series(from history: [HistoryPoint], range: HistoryRange, maxPoints: Int) -> [ChartPoint] {
