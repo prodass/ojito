@@ -45,6 +45,23 @@ struct RecorderScriptShellTests {
         #expect(events.count <= 300)
     }
 
+    @Test func unUsuarioInvalidoLlamadoAcceptedNoEntraEnLaClaseProtegida() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        let forged = (1...230).map {
+            "1795981300.\(String(format: "%06d", $0)) host sshd[\(1000 + $0)]: Invalid user Accepted publickey for root from 203.0.113.\($0 % 250) port \(40000 + $0)"
+        }
+        try run.journal(forged + [Self.accepted])
+
+        #expect(try await run.execute().status == 0)
+
+        let events = try run.events()
+        #expect(events.contains { $0.contains("Accepted publickey for deploy") })
+        #expect(events.filter { $0.contains("Invalid user Accepted") }.count == 50)
+        #expect(events.contains { $0.hasSuffix("\to\tjournal sshd 180") })
+        #expect(!events.contains { $0.contains("\to\tjournal auth ") })
+    }
+
     @Test func losErroresDelKernelNoTapanElIngreso() async throws {
         let run = try RecorderRun()
         defer { run.remove() }

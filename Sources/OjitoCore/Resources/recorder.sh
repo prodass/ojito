@@ -427,8 +427,8 @@ if [ "$events_full" = 0 ] && has journalctl; then
                 ident = $3; sub(/\[.*/, "", ident); sub(/:$/, "", ident)
             }
             ident == "sshd" || ident == "sshd-session" {
-                if (/Accepted /) keep("auth", 200, text)
-                else if (/Failed |Invalid user|authentication failure|maximum authentication|Did not receive identification/) keep("sshd", 50, text)
+                if ($4 == "Accepted") keep("auth", 200, text)
+                else if ($4 == "Failed" || $4 == "Invalid" || /authentication failure|maximum authentication|Did not receive identification/) keep("sshd", 50, text)
                 next
             }
             ident ~ /^(sudo|su|useradd|userdel|usermod|groupadd|groupdel|gpasswd|passwd|chpasswd)$/ {
