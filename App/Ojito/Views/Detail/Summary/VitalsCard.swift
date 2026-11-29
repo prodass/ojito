@@ -11,7 +11,7 @@ struct VitalsCard: View {
         let snapshot = facts.snapshot
         let end = [series.cpu.last?.date, series.memory.last?.date].compactMap(\.self).max() ?? snapshot?.timestamp ?? .now
         let window = end.addingTimeInterval(-range.duration)...end
-        DetailCard(title: "Signos vitales") {
+        DetailCard(title: "Tendencias") {
             ChartRangePicker(selection: $range)
         } content: {
             ViewThatFits(in: .horizontal) {
@@ -105,7 +105,7 @@ struct VitalsCard: View {
             footnote: "máximo \(Format.rate(peak))",
             values: series.rx.map(\.value)
         ) {
-            VitalChart(points: series.rx, secondary: series.tx, color: Theme.Colors.accent, domain: 0...Self.niceCeiling(peak),
+            VitalChart(points: series.rx, secondary: series.tx, color: Theme.Colors.accent, domain: 0...RateScale.niceCeiling(peak),
                        window: window, label: "Red")
         }
     }
@@ -136,12 +136,6 @@ struct VitalsCard: View {
 
     private static func decimal(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(2)))
-    }
-
-    private static func niceCeiling(_ bytesPerSecond: Double) -> Double {
-        var ceiling = 1_048_576.0
-        while ceiling < bytesPerSecond * 1.25 { ceiling *= 2 }
-        return ceiling
     }
 }
 
@@ -251,6 +245,14 @@ private struct VitalChart: View {
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
         .accessibilityHidden(true)
+    }
+}
+
+enum RateScale {
+    static func niceCeiling(_ bytesPerSecond: Double) -> Double {
+        var ceiling = 1_048_576.0
+        while ceiling < bytesPerSecond * 1.25 { ceiling *= 2 }
+        return ceiling
     }
 }
 

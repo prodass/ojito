@@ -54,7 +54,16 @@ extension MockMetricsSource {
             containers: containers,
             services: [],
             sections: [.core, .disk, .docker, .stats],
-            cpuCores: base.cores)
+            cpuCores: base.cores,
+            cpuBreakdown: cpuBreakdown(for: server.name, wave: wave))
+    }
+
+    static func cpuBreakdown(for name: String, wave: Double = 0) -> CPUBreakdown {
+        switch name {
+        case "api-prod-01": CPUBreakdown(stealPercent: 7.5 + 1.5 * wave, iowaitPercent: 1.2 + 0.4 * wave)
+        case "db-01": CPUBreakdown(stealPercent: 0.9 + 0.3 * wave, iowaitPercent: 6.5 + wave)
+        default: CPUBreakdown(stealPercent: 0.4 + 0.2 * wave, iowaitPercent: 0.7 + 0.3 * wave)
+        }
     }
 
     private static func seeded(_ container: ContainerInfo, at date: Date, now: Date, wave: Double) -> ContainerInfo {

@@ -30,7 +30,8 @@ enum DetailTab: Int, CaseIterable, Identifiable {
 
     var visibleSections: Set<MetricSection> {
         switch self {
-        case .summary, .traffic: [.nginx]
+        case .summary: [.nginx, .processes]
+        case .traffic: [.nginx]
         case .processes: [.processes]
         case .containers, .servicesAndDisks, .log: []
         }

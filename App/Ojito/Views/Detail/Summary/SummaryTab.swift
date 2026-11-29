@@ -9,6 +9,7 @@ struct SummaryTab: View {
     @Environment(MonitorStore.self) private var store
     @Environment(AgentStore.self) private var agent: AgentStore?
     @State private var series = DetailSeries()
+    @State private var vitals = VitalHistory()
 
     private struct SeriesKey: Hashable {
         let update: Date?
@@ -17,12 +18,17 @@ struct SummaryTab: View {
 
     var body: some View {
         let lastUpdate = store.live(facts.server.id).lastUpdate
+        let coreFreshness = store.freshness(of: .core, for: facts.server.id)
         DetailPage {
             StatusCard(facts: facts, open: open)
-            AgentCard(server: facts.server)
-            StaleDimming(freshness: store.freshness(of: .core, for: facts.server.id), captionAlignment: .top) {
+            StaleDimming(freshness: coreFreshness, captionAlignment: .top) {
+                VitalSignsCard(facts: facts, history: vitals)
+            }
+            ConsumersCard(snapshot: facts.snapshot, open: open)
+            StaleDimming(freshness: coreFreshness, captionAlignment: .top) {
                 VitalsCard(facts: facts, series: series, range: $range)
             }
+            AgentCard(server: facts.server)
             DetailColumns {
                 DetailCard(title: "Eventos recientes") {
                     SeeAllButton(tab: .log, open: open)
@@ -38,6 +44,10 @@ struct SummaryTab: View {
         .task(id: SeriesKey(update: lastUpdate, range: range)) {
             let next = await DetailSeries.load(store, serverID: facts.server.id, range: range, cores: facts.cores)
             if next != series { series = next }
+        }
+        .task(id: lastUpdate) {
+            let next = await VitalHistory.load(store, serverID: facts.server.id, diskMount: facts.snapshot?.worstDisk?.mountPoint)
+            if next != vitals { vitals = next }
         }
     }
 

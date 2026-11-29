@@ -61,7 +61,8 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
             processes: sections.contains(.processes) ? Self.processes(jitter: jitter) : nil,
             traffic: sections.contains(.nginx) ? Self.traffic(for: server.name) : nil,
             sections: sections,
-            cpuCores: b.cores
+            cpuCores: b.cores,
+            cpuBreakdown: Self.cpuBreakdown(for: server.name, wave: Double.random(in: -1...1))
         )
     }
 

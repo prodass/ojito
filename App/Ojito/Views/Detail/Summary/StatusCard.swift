@@ -11,16 +11,21 @@ struct StatusCard: View {
     @State private var serviceLogs: ServiceInfo?
 
     var body: some View {
-        Group {
-            if facts.problemCount == 0 {
-                AllClearLine(lastNews: facts.lastNews)
-                    .transition(.opacity)
-            } else {
+        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.hairline) {
+                VerdictHeadline(facts: facts)
+                VerdictFacts(facts: facts)
+            }
+            if facts.problemCount > 0 {
                 problems
                     .transition(.opacity)
             }
         }
+        .padding(Theme.Spacing.card)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surface(tint: facts.worstSeverity?.color)
         .animation(reduceMotion ? nil : Theme.Motion.layout, value: facts.problemCount == 0)
+        .animation(Theme.Motion.state, value: facts.worstSeverity)
         .sheet(item: Binding(get: { inspectedContainer.map(InspectedID.init) }, set: { inspectedContainer = $0?.id })) { item in
             ContainerInsightsSheet(server: facts.server, containerID: item.id, logs: store.logs)
         }
@@ -30,28 +35,22 @@ struct StatusCard: View {
     }
 
     private var problems: some View {
-        let worst = facts.isDown || facts.status.connectionRejection != nil ? IssueSeverity.critical : facts.issues.first?.severity ?? .warning
-        return DetailCard(title: "Estado") {
-            Text(facts.problemCount == 1 ? "1 problema activo" : "\(facts.problemCount) problemas activos")
-                .font(Theme.Fonts.caption)
-                .foregroundStyle(worst.textColor)
-        } content: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-                if let rejection = facts.status.connectionRejection {
-                    RejectionBlock(server: facts.server, rejection: rejection)
-                    AskAgentRow(server: facts.server, focus: "La conexión SSH a este servidor fue rechazada. ¿Qué puede estar pasando y qué hago?")
-                }
-                if case let .down(since) = facts.status {
-                    DownBlock(server: facts.server, since: since)
-                    AskAgentRow(server: facts.server, focus: "Este servidor no responde. ¿Qué puede estar pasando y qué hago?")
-                }
-                ForEach(facts.issues) { issue in
-                    IssueRow(issue: issue, actions: actions(for: issue))
-                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                }
+        let impacts = Self.impacts(of: facts.status)
+        return VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+            if let rejection = facts.status.connectionRejection {
+                RejectionBlock(server: facts.server, rejection: rejection)
+                AskAgentRow(server: facts.server, focus: "La conexión SSH a este servidor fue rechazada. ¿Qué puede estar pasando y qué hago?")
             }
-            .animation(reduceMotion ? nil : Theme.Motion.layout, value: facts.issues.map(\.id))
+            if case let .down(since) = facts.status {
+                DownBlock(server: facts.server, since: since)
+                AskAgentRow(server: facts.server, focus: "Este servidor no responde. ¿Qué puede estar pasando y qué hago?")
+            }
+            ForEach(facts.issues) { issue in
+                IssueRow(issue: issue, impact: impacts[issue.id], actions: actions(for: issue))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
         }
+        .animation(reduceMotion ? nil : Theme.Motion.layout, value: facts.issues.map(\.id))
     }
 
     @ViewBuilder
@@ -94,6 +93,28 @@ extension StatusCard {
         let detail = issue.detail.map { " (\($0))" } ?? ""
         return "¿Qué pasa con «\(issue.title)»\(detail) y qué hago?"
     }
+
+    static func impacts(of status: ServerStatus) -> [String: String] {
+        guard case let .attention(reasons) = status else { return [:] }
+        return reasons.reduce(into: [:]) { result, reason in
+            let key = DetailFacts.key(for: reason)
+            if result[key] == nil { result[key] = impact(of: reason) }
+        }
+    }
+
+    static func impact(of reason: AttentionReason) -> String? {
+        switch reason {
+        case .cpuHigh: "El procesador está saturado: el sitio o las aplicaciones pueden responder lento."
+        case .memoryHigh: "Queda poca memoria libre: el sistema puede cerrar procesos para liberar espacio."
+        case .diskHigh: "El disco está casi lleno: si se llena, las aplicaciones dejan de poder guardar datos."
+        case .serviceFailed: "Un servicio del sistema se detuvo: lo que dependa de él no está funcionando."
+        case .containerUnhealthy: "Una aplicación no está corriendo: quienes la usan pueden ver errores."
+        case .containerRestartLoop: "Una aplicación se reinicia una y otra vez sin quedar estable."
+        case .containerHealthCheckFailed: "Una aplicación no pasa su control de salud: puede estar respondiendo mal."
+        case .serverErrorsHigh: "Muchos pedidos al sitio terminan en error del servidor."
+        case .connectionRejected: nil
+        }
+    }
 }
 
 private struct AskAgentRow: View {
@@ -115,6 +136,7 @@ private struct InspectedID: Identifiable {
 
 private struct IssueRow<Actions: View>: View {
     let issue: DetailIssue
+    let impact: String?
     let actions: Actions
 
     var body: some View {
@@ -130,10 +152,17 @@ private struct IssueRow<Actions: View>: View {
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
+                if let impact {
+                    Text(impact)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textMuted)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let detail = issue.detail {
                     Text(detail)
-                        .font(Theme.Fonts.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .font(Theme.Fonts.small)
+                        .foregroundStyle(Theme.Colors.textTertiary)
                         .lineLimit(1)
                 }
             }
@@ -191,28 +220,4 @@ enum DetailTime {
     }
 
     static let clock = Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
-}
-
-private struct AllClearLine: View {
-    let lastNews: Date?
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.tight) {
-            Circle()
-                .fill(Theme.Colors.ok)
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-            Text("Todo en orden")
-                .font(Theme.Fonts.bodyMedium)
-                .foregroundStyle(Theme.Colors.textPrimary)
-            if let lastNews {
-                Text("·")
-                    .foregroundStyle(Theme.Colors.textTertiary)
-                LiveDuration(since: lastNews, tint: Theme.Colors.textTertiary, prefix: "última novedad hace", isPrecise: false, showsIcon: false)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(minHeight: Theme.Spacing.rowHeight)
-        .accessibilityElement(children: .combine)
-    }
 }
