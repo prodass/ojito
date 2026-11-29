@@ -4,6 +4,7 @@ import OjitoCore
 struct ServerGrid: View {
     let filter: ServerFilter
     let query: String
+    let onSelect: (UUID) -> Void
 
     @Environment(MonitorStore.self) private var store
 
@@ -17,15 +18,19 @@ struct ServerGrid: View {
         } else {
             LazyVGrid(columns: Self.columns, spacing: Theme.Metrics.cardGap) {
                 ForEach(Array(items.enumerated()), id: \.element.server.id) { index, item in
-                    NavigationLink(value: item.server.id) {
+                    Button {
+                        onSelect(item.server.id)
+                    } label: {
                         ServerCard(server: item.server, status: item.status, snapshot: item.snapshot, sparkline: item.sparkline)
                             .equatable()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Abre el detalle del servidor")
                     .staggeredAppearance(index: index)
+                    .id(item.server.id)
                 }
             }
+            .scrollTargetLayout()
         }
     }
 
@@ -48,11 +53,11 @@ struct ServerGrid: View {
     @ViewBuilder
     private var emptyState: some View {
         if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-            ContentUnavailableView.search(text: query)
+            EmptyState(title: "Sin resultados", systemImage: "magnifyingglass", message: "Ningún servidor coincide con «\(query)».")
         } else if filter == .alerts {
-            ContentUnavailableView("Sin alertas", systemImage: "checkmark.circle", description: Text("Todos los servidores están en línea."))
+            EmptyState(title: "Sin alertas", systemImage: "checkmark.seal", message: "Todos los servidores están en línea.", tint: Theme.Colors.ok)
         } else {
-            ContentUnavailableView("Sin servidores", systemImage: "server.rack", description: Text("No hay servidores para este filtro."))
+            EmptyState(title: "Sin servidores", systemImage: "server.rack", message: "No hay servidores para este filtro.")
         }
     }
 }
@@ -60,12 +65,12 @@ struct ServerGrid: View {
 #Preview {
     NavigationStack {
         ScrollView {
-            ServerGrid(filter: .all, query: "")
+            ServerGrid(filter: .all, query: "", onSelect: { _ in })
                 .padding(24)
         }
     }
     .environment(MonitorStore.bootstrap())
     .environment(\.locale, Format.locale)
     .frame(width: 900, height: 700)
-    .background(Theme.Colors.bgWindow)
+    .background(AmbientBackground(mood: .calm))
 }

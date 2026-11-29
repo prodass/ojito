@@ -6,29 +6,50 @@ struct DownBlock: View {
     let since: Date
 
     @Environment(MonitorStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Sin respuesta desde \(Text(.currentDate, format: .reference(to: since, allowedFields: [.minute, .hour, .day], maxFieldCount: 1))).")
-                .font(Theme.Fonts.body)
-                .foregroundStyle(Theme.Colors.downText)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                if server.provider != nil {
-                    Button("Encender") {}
-                        .buttonStyle(DownBlockButtonStyle(isPrimary: true))
-                        .disabled(true)
-                        .help("Requiere la integración con el proveedor")
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: "bolt.horizontal.circle")
+                    .font(.system(size: 30, weight: .light))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(Theme.Colors.danger)
+                    .symbolEffect(.breathe, isActive: isVisible && !reduceMotion)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Sin respuesta")
+                        .font(Theme.Fonts.bodyMedium)
+                        .foregroundStyle(Theme.Colors.downText)
+                    Text("Desde \(Text(.currentDate, format: .reference(to: since, allowedFields: [.minute, .hour, .day], maxFieldCount: 1))).")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Button("Reintentar conexión") {
-                    store.reconnect()
+            }
+            Spacer(minLength: 0)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    if server.provider != nil {
+                        Button("Encender") {}
+                            .buttonStyle(.glassProminent)
+                            .tint(Theme.Colors.danger)
+                            .disabled(true)
+                            .help("Requiere la integración con el proveedor")
+                    }
+                    Button {
+                        store.reconnect()
+                    } label: {
+                        Label("Reintentar conexión", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.glass)
                 }
-                .buttonStyle(DownBlockButtonStyle())
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 176, alignment: .leading)
-        .background(Theme.Colors.downFill, in: RoundedRectangle(cornerRadius: Theme.Metrics.buttonRadius))
+        .frame(maxWidth: .infinity, minHeight: 172, alignment: .topLeading)
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
     }
 }
 
@@ -36,7 +57,9 @@ struct DownBlock: View {
     DownBlock(server: PreviewData.downServer, since: .now.addingTimeInterval(-360))
         .environment(MonitorStore.bootstrap())
         .environment(\.locale, Format.locale)
-        .padding(18)
-        .frame(width: 360)
-        .background(Theme.Colors.bgCard)
+        .padding(20)
+        .frame(width: 380)
+        .surface(tint: Theme.Colors.danger)
+        .padding(24)
+        .background(AmbientBackground(mood: .down))
 }

@@ -8,7 +8,7 @@ struct MetricChartCard: View {
     let footnote: String
     let points: [ChartPoint]
     let color: Color
-    var fillOpacity = 0.15
+    var fillOpacity = 0.3
     var secondaryPoints: [ChartPoint] = []
     var secondaryColor = Theme.Colors.netOut
     let domain: ClosedRange<Double>
@@ -17,20 +17,25 @@ struct MetricChartCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 6, height: 6)
+                    .shadow(color: color.opacity(0.8), radius: 3)
+                    .accessibilityHidden(true)
                 Text(title)
-                    .font(Theme.Fonts.sectionTitle)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .overlineStyle()
                 Spacer(minLength: 8)
-                Text(value)
-                    .font(Theme.Fonts.metricChart)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .numericTransition(numericValue)
-                    .lineLimit(1)
             }
+            Text(value)
+                .font(Theme.Fonts.metricBig)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .numericTransition(numericValue)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             chart
-                .frame(height: 110)
+                .frame(height: Theme.Metrics.chartHeight)
                 .accessibilityLabel("Gráfico de \(title)")
                 .accessibilityValue("Valor actual \(value)")
             Text(footnote)
@@ -38,9 +43,9 @@ struct MetricChartCard: View {
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .lineLimit(1)
         }
-        .padding(Theme.Metrics.chartPadding)
+        .padding(Theme.Metrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.bgCard, in: RoundedRectangle(cornerRadius: Theme.Metrics.cardRadius))
+        .surface()
     }
 
     private var guides: [Double] {
@@ -52,20 +57,23 @@ struct MetricChartCard: View {
         Chart {
             ForEach(guides, id: \.self) { guide in
                 RuleMark(y: .value("Guía", guide))
-                    .foregroundStyle(Theme.Colors.bgControl)
-                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .foregroundStyle(Theme.Colors.hairline)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
             }
             ForEach(points) { point in
                 AreaMark(x: .value("Hora", point.date), y: .value(title, point.value))
-                    .foregroundStyle(color.opacity(fillOpacity))
+                    .foregroundStyle(LinearGradient(colors: [color.opacity(fillOpacity), color.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
                 LineMark(x: .value("Hora", point.date), y: .value(title, point.value), series: .value("Serie", "principal"))
                     .foregroundStyle(color)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
             }
             ForEach(secondaryPoints) { point in
                 LineMark(x: .value("Hora", point.date), y: .value(title, point.value), series: .value("Serie", "secundaria"))
                     .foregroundStyle(secondaryColor)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
             }
         }
         .chartXScale(domain: window)
@@ -80,7 +88,9 @@ struct MetricChartCard: View {
                     let origin = geometry[plotFrame].origin
                     Circle()
                         .fill(color)
-                        .frame(width: 6, height: 6)
+                        .frame(width: 8, height: 8)
+                        .background(Circle().fill(color.opacity(0.25)).padding(-5))
+                        .shadow(color: color.opacity(0.9), radius: 6)
                         .position(x: origin.x + position.x, y: origin.y + position.y)
                         .animation(reduceMotion ? nil : Theme.Motion.state, value: head.value)
                 }
@@ -102,5 +112,5 @@ struct MetricChartCard: View {
         window: points.first!.date...points.last!.date)
         .padding(24)
         .frame(width: 380)
-        .background(Theme.Colors.bgWindow)
+        .background(AmbientBackground(mood: .calm))
 }

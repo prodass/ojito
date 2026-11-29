@@ -8,10 +8,16 @@ struct Sparkline: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        SparklineShape(values: values, head: values.last ?? 0, maxValue: maxValue)
-            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            .frame(height: 44)
-            .animation(reduceMotion ? nil : Theme.Motion.state, value: values.last)
+        let head = values.last ?? 0
+        ZStack {
+            SparklineShape(values: values, head: head, maxValue: maxValue, isClosed: true)
+                .fill(LinearGradient(colors: [color.opacity(0.32), color.opacity(0)], startPoint: .top, endPoint: .bottom))
+            SparklineShape(values: values, head: head, maxValue: maxValue, isClosed: false)
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .shadow(color: color.opacity(0.5), radius: 4, y: 1)
+        }
+        .frame(height: Theme.Metrics.sparklineHeight)
+        .animation(reduceMotion ? nil : Theme.Motion.state, value: head)
     }
 }
 
@@ -19,6 +25,7 @@ private struct SparklineShape: Shape {
     var values: [Double]
     var head: Double
     var maxValue: Double
+    var isClosed: Bool
 
     var animatableData: Double {
         get { head }
@@ -27,18 +34,26 @@ private struct SparklineShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         guard values.count > 1, maxValue > 0 else { return Path() }
-        let inset: CGFloat = 2
+        let inset: CGFloat = 3
         let step = rect.width / CGFloat(values.count - 1)
         func y(_ value: Double) -> CGFloat {
             let ratio = CGFloat(min(max(value, 0), maxValue) / maxValue)
             return rect.maxY - inset - ratio * (rect.height - inset * 2)
         }
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: y(values[0])))
-        for index in values.indices.dropFirst().dropLast() {
-            path.addLine(to: CGPoint(x: rect.minX + step * CGFloat(index), y: y(values[index])))
+        let points = values.indices.map { index in
+            CGPoint(x: rect.minX + step * CGFloat(index), y: y(index == values.count - 1 ? head : values[index]))
         }
-        path.addLine(to: CGPoint(x: rect.maxX, y: y(head)))
+        var path = Path()
+        path.move(to: points[0])
+        for (previous, point) in zip(points, points.dropFirst()) {
+            let midX = (previous.x + point.x) / 2
+            path.addCurve(to: point, control1: CGPoint(x: midX, y: previous.y), control2: CGPoint(x: midX, y: point.y))
+        }
+        if isClosed {
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.closeSubpath()
+        }
         return path
     }
 }
@@ -47,5 +62,5 @@ private struct SparklineShape: Shape {
     Sparkline(values: PreviewData.cpuValues)
         .padding(18)
         .frame(width: 320)
-        .background(Theme.Colors.bgCard)
+        .background(Theme.Colors.canvas)
 }

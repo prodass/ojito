@@ -8,15 +8,21 @@ struct StatusBadge: View {
 
     var body: some View {
         let color = Theme.statusColor(status)
-        Text(Theme.statusLabel(status))
-            .font(Theme.Fonts.badge)
-            .foregroundStyle(color)
-            .contentTransition(reduceMotion ? .opacity : .interpolate)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(Theme.badgeFillOpacity), in: RoundedRectangle(cornerRadius: Theme.Metrics.badgeRadius))
-            .animation(Theme.Motion.state, value: status.severity)
-            .accessibilityLabel("Estado: \(Theme.statusLabel(status))")
+        HStack(spacing: 5) {
+            Image(systemName: Theme.statusSymbol(status))
+                .imageScale(.small)
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+            Text(Theme.statusLabel(status))
+                .contentTransition(reduceMotion ? .opacity : .interpolate)
+        }
+        .font(Theme.Fonts.badge)
+        .foregroundStyle(color)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(color.opacity(Theme.badgeFillOpacity), in: Capsule())
+        .animation(Theme.Motion.state, value: status.severity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Estado: \(Theme.statusLabel(status))")
     }
 }
 
@@ -28,5 +34,5 @@ struct StatusBadge: View {
         StatusBadge(status: .unknown)
     }
     .padding(40)
-    .background(Theme.Colors.bgCard)
+    .background(Theme.Colors.canvas)
 }

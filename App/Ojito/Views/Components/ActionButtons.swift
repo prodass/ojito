@@ -91,25 +91,36 @@ struct ActionLabel: View {
 }
 
 struct RowActionButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
+        RowActionBody(configuration: configuration)
+    }
+}
+
+private struct RowActionBody: View {
+    let configuration: ButtonStyleConfiguration
+
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    var body: some View {
         configuration.label
             .labelStyle(RowActionLabelStyle())
             .font(Theme.Fonts.rowAction)
             .foregroundStyle(Theme.Colors.textPrimary.opacity(isEnabled ? 1 : 0.5))
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 11)
             .frame(height: 26)
-            .background {
-                RoundedRectangle(cornerRadius: Theme.Metrics.badgeRadius)
-                    .fill(configuration.isPressed ? Theme.Colors.bgControl : .clear)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Metrics.badgeRadius)
-                    .strokeBorder(Theme.Colors.controlRaised, lineWidth: 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Metrics.badgeRadius))
+            .background(fill, in: Capsule())
+            .overlay { Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 1) }
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .contentShape(Capsule())
+            .onHover { isHovered = $0 }
             .animation(Theme.Motion.tap, value: configuration.isPressed)
+            .animation(Theme.Motion.tap, value: isHovered)
+    }
+
+    private var fill: Color {
+        if configuration.isPressed { return Theme.Colors.controlRaised }
+        return isHovered && isEnabled ? Theme.Colors.surfaceHover : Theme.Colors.surface
     }
 }
 
@@ -119,33 +130,6 @@ private struct RowActionLabelStyle: LabelStyle {
             configuration.icon.imageScale(.small)
             configuration.title
         }
-    }
-}
-
-struct DownBlockButtonStyle: ButtonStyle {
-    var isPrimary = false
-
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: isPrimary ? .semibold : .medium))
-            .foregroundStyle(Theme.Colors.textPrimary)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background {
-                RoundedRectangle(cornerRadius: Theme.Metrics.buttonRadius - 1)
-                    .fill(isPrimary ? Theme.Colors.danger : .clear)
-            }
-            .overlay {
-                if !isPrimary {
-                    RoundedRectangle(cornerRadius: Theme.Metrics.buttonRadius - 1)
-                        .strokeBorder(Theme.Colors.downStroke, lineWidth: 1)
-                }
-            }
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Metrics.buttonRadius - 1))
-            .animation(Theme.Motion.tap, value: configuration.isPressed)
     }
 }
 
@@ -171,9 +155,7 @@ enum ActionFailure {
         ConfirmedActionButton(title: "Reboot", systemImage: "arrow.clockwise", confirmation: "¿Reiniciar web-prod-01?", confirmLabel: "Reboot", isDestructive: true, appearance: .glass) {
             try await Task.sleep(for: .seconds(1))
         }
-        Button("Encender") {}.buttonStyle(DownBlockButtonStyle(isPrimary: true))
-        Button("Reintentar conexión") {}.buttonStyle(DownBlockButtonStyle())
     }
     .padding(24)
-    .background(Theme.Colors.bgCard)
+    .background(Theme.Colors.canvas)
 }

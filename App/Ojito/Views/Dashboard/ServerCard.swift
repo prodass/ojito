@@ -8,14 +8,13 @@ struct ServerCard: View, Equatable {
     let sparkline: [Double]
 
     @State private var isHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     nonisolated static func == (lhs: ServerCard, rhs: ServerCard) -> Bool {
         lhs.server == rhs.server && lhs.status == rhs.status && lhs.snapshot == rhs.snapshot && lhs.sparkline == rhs.sparkline
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             header
             if case let .down(since) = status {
                 DownBlock(server: server, since: since)
@@ -27,24 +26,20 @@ struct ServerCard: View, Equatable {
         }
         .padding(Theme.Metrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Theme.Colors.bgCard, in: RoundedRectangle(cornerRadius: Theme.Metrics.cardRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Metrics.cardRadius)
-                .strokeBorder(Theme.cardBorder(status), lineWidth: 1)
+        .background {
+            SurfaceBackground(tint: status.isAlert ? Theme.statusColor(status) : nil, isHighlighted: isHovered)
+                .heroSource(server.id)
         }
         .animation(Theme.Motion.state, value: status.severity)
-        .contentShape(RoundedRectangle(cornerRadius: Theme.Metrics.cardRadius))
-        .scaleEffect(isHovered && !reduceMotion ? 1.01 : 1)
-        .shadow(color: .black.opacity(isHovered ? 0.35 : 0), radius: isHovered ? 14 : 0, y: isHovered ? 6 : 0)
-        .animation(Theme.Motion.tap, value: isHovered)
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Metrics.cardRadius, style: .continuous))
+        .hoverLift(isHovered)
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .contain)
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
-            StatusDot(status: status)
-                .padding(.top, 5)
+        HStack(alignment: .center, spacing: 12) {
+            StatusDot(status: status, size: 9)
             VStack(alignment: .leading, spacing: 2) {
                 Text(server.name)
                     .font(Theme.Fonts.cardTitle)
@@ -71,51 +66,78 @@ struct ServerCard: View, Equatable {
 
     private var metrics: some View {
         let cpu = snapshot?.cpuPercent
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 4) {
-                HStack {
-                    Text("CPU · últimos 15 min")
-                    Spacer()
+        let isLoading = snapshot == nil
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(Format.percent(cpu))
-                        .monospacedDigit()
+                        .font(Theme.Fonts.metricHero)
+                        .foregroundStyle(Theme.usageTextColor(cpu))
                         .numericTransition(cpu ?? 0)
+                    Text("CPU · 15 min")
+                        .overlineStyle()
                 }
-                .font(Theme.Fonts.small)
-                .foregroundStyle(Theme.Colors.textTertiary)
-                Sparkline(values: sparkline)
+                .fixedSize()
+                Sparkline(values: sparkline, color: Theme.Colors.accent)
+                    .frame(maxWidth: .infinity)
                     .accessibilityElement()
                     .accessibilityLabel("Gráfico de CPU de los últimos 15 minutos")
                     .accessibilityValue("Valor actual \(Format.percent(cpu))")
             }
-            VStack(spacing: 8) {
-                UsageBar(label: "CPU", percent: cpu)
-                UsageBar(label: "RAM", percent: snapshot?.memory.percent)
-                UsageBar(label: "Disco", percent: snapshot?.rootDisk?.percent)
+            HStack(spacing: 18) {
+                RingMetric(label: "RAM", percent: snapshot?.memory.percent)
+                RingMetric(label: "Disco", percent: snapshot?.rootDisk?.percent)
+                Spacer(minLength: 4)
+                network
             }
             footer
         }
-        .redacted(reason: snapshot == nil ? .placeholder : [])
+        .redacted(reason: isLoading ? .placeholder : [])
+        .shimmer(isActive: isLoading)
+    }
+
+    private var network: some View {
+        let network = snapshot?.network
+        return VStack(alignment: .trailing, spacing: 3) {
+            Label(network.map { Format.rate($0.rxBytesPerSecond) } ?? "—", systemImage: "arrow.down")
+                .foregroundStyle(Theme.Colors.netIn)
+                .numericTransition(network?.rxBytesPerSecond ?? 0)
+            Label(network.map { Format.rate($0.txBytesPerSecond) } ?? "—", systemImage: "arrow.up")
+                .foregroundStyle(Theme.Colors.netOut)
+                .numericTransition(network?.txBytesPerSecond ?? 0)
+        }
+        .font(Theme.Fonts.caption.weight(.medium))
+        .monospacedDigit()
+        .labelStyle(TrailingIconLabelStyle())
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Red")
+        .accessibilityValue("Entrada \(network.map { Format.rate($0.rxBytesPerSecond) } ?? "—"), salida \(network.map { Format.rate($0.txBytesPerSecond) } ?? "—")")
     }
 
     private var footer: some View {
-        let network = snapshot?.network
-        return HStack {
+        HStack(spacing: 6) {
+            Image(systemName: "clock")
+                .imageScale(.small)
             Text("Uptime \(snapshot.map { Format.uptime($0.uptime) } ?? "—")")
             Spacer(minLength: 8)
-            Text("↓ \(network.map { Format.rate($0.rxBytesPerSecond) } ?? "—") · ↑ \(network.map { Format.rate($0.txBytesPerSecond) } ?? "—")")
-                .monospacedDigit()
-                .numericTransition(network?.rxBytesPerSecond ?? 0)
+            if let os = snapshot?.osName {
+                Text(os)
+                    .lineLimit(1)
+            }
         }
-        .font(Theme.Fonts.caption)
-        .foregroundStyle(Theme.Colors.textSecondary)
-        .lineLimit(1)
-        .padding(.top, 10)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Theme.Colors.bgControl)
-                .frame(height: 1)
-        }
+        .font(Theme.Fonts.small)
+        .foregroundStyle(Theme.Colors.textTertiary)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct TrailingIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.title
+            configuration.icon.imageScale(.small)
+        }
     }
 }
 
@@ -129,6 +151,6 @@ struct ServerCard: View, Equatable {
     .environment(MonitorStore.bootstrap())
     .environment(\.locale, Format.locale)
     .padding(24)
-    .frame(width: 380)
-    .background(Theme.Colors.bgWindow)
+    .frame(width: 400)
+    .background(AmbientBackground(mood: .calm))
 }

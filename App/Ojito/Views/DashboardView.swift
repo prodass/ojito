@@ -4,22 +4,37 @@ import OjitoCore
 struct DashboardView: View {
     @State private var filter: ServerFilter? = .all
     @State private var query = ""
-    @State private var path: [UUID] = []
+    @State private var selection: UUID?
+    @State private var scrollPosition = ScrollPosition(idType: UUID.self)
+    @Namespace private var hero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationSplitView {
             DashboardSidebar(selection: $filter)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
-            NavigationStack(path: $path) {
+            ZStack {
                 content
-                    .navigationDestination(for: UUID.self) { id in
-                        DetailView(serverID: id)
-                    }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                StoreAmbientBackground()
+                    .backgroundExtensionEffect()
+            }
+            .environment(\.heroNamespace, reduceMotion ? nil : hero)
         }
         .searchable(text: $query, placement: .toolbar, prompt: "Buscar servidor…")
         .toolbar {
+            if selection != nil {
+                ToolbarItem(placement: .navigation) {
+                    Button(action: closeDetail) {
+                        Label("Volver", systemImage: "chevron.backward")
+                    }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help("Volver a los servidores")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 SettingsLink {
                     Label("Agregar servidor", systemImage: "plus")
@@ -31,38 +46,66 @@ struct DashboardView: View {
         }
         .frame(minWidth: 900, minHeight: 560)
         .environment(\.locale, Format.locale)
-        .onChange(of: filter) { path.removeAll() }
+        .onChange(of: filter) {
+            guard selection != nil else { return }
+            withAnimation(transitionAnimation) { selection = nil }
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        switch filter ?? .all {
-        case .containers:
-            ContentUnavailableView("Contenedores", systemImage: "shippingbox", description: Text("Próximamente: los contenedores de todos los servidores en un solo lugar."))
-                .navigationTitle("Contenedores")
-        case .sshKeys:
-            ContentUnavailableView("Llaves SSH", systemImage: "key", description: Text("Próximamente: gestión de llaves SSH."))
-                .navigationTitle("Llaves SSH")
-        case let selected:
-            ServerOverview(filter: selected, query: query)
+        if let selection {
+            DetailView(serverID: selection)
+                .id(selection)
+                .transition(.opacity)
+                .onExitCommand(perform: closeDetail)
+        } else {
+            switch filter ?? .all {
+            case .containers:
+                EmptyState(title: "Contenedores", systemImage: "shippingbox", message: "Próximamente: los contenedores de todos los servidores en un solo lugar.")
+                    .navigationTitle("Contenedores")
+            case .sshKeys:
+                EmptyState(title: "Llaves SSH", systemImage: "key", message: "Próximamente: gestión de llaves SSH.")
+                    .navigationTitle("Llaves SSH")
+            case let selected:
+                ServerOverview(filter: selected, query: query, scrollPosition: $scrollPosition, onSelect: openDetail)
+                    .transition(.opacity)
+            }
         }
+    }
+
+    private var transitionAnimation: Animation {
+        reduceMotion ? Theme.Motion.layout : Theme.Motion.hero
+    }
+
+    private func openDetail(_ id: UUID) {
+        withAnimation(transitionAnimation) { selection = id }
+    }
+
+    private func closeDetail() {
+        guard let current = selection else { return }
+        scrollPosition.scrollTo(id: current, anchor: .center)
+        withAnimation(transitionAnimation) { selection = nil }
     }
 }
 
 private struct ServerOverview: View {
     let filter: ServerFilter
     let query: String
+    @Binding var scrollPosition: ScrollPosition
+    let onSelect: (UUID) -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Metrics.sectionGap) {
-                SummaryRow()
                 OverviewHeader(title: filter.title)
-                ServerGrid(filter: filter, query: query)
+                SummaryRow()
+                ServerGrid(filter: filter, query: query, onSelect: onSelect)
             }
             .padding(Theme.Metrics.windowPadding)
         }
-        .background(Theme.Colors.bgWindow)
+        .scrollPosition($scrollPosition, anchor: .center)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("Servidores")
     }
 }
@@ -73,14 +116,20 @@ private struct OverviewHeader: View {
     @Environment(MonitorStore.self) private var store
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title)
-                .font(Theme.Fonts.headline)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .lastTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Panorama")
+                    .overlineStyle()
+                Text(title)
+                    .font(Theme.Fonts.title)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .contentTransition(.opacity)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Spacer(minLength: 8)
             LiveIndicator(lastUpdate: store.latestUpdate, interval: store.slowInterval)
         }
+        .animation(Theme.Motion.state, value: title)
     }
 }
 

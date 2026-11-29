@@ -18,11 +18,12 @@ struct StatusDot: View {
             .foregroundStyle(color)
             .contentTransition(.symbolEffect(.replace))
             .symbolEffect(.pulse, isActive: status.isDown && isVisible && !reduceMotion)
+            .shadow(color: showsHalo ? color.opacity(0.8) : .clear, radius: size * 0.6)
             .background {
                 if showsHalo {
                     Circle()
                         .fill(color.opacity(Theme.badgeFillOpacity))
-                        .padding(-Theme.Metrics.haloWidth)
+                        .padding(-size * 0.4)
                 }
             }
             .animation(Theme.Motion.state, value: status.severity)
@@ -41,5 +42,5 @@ struct StatusDot: View {
         StatusDot(status: .online, size: 7, showsHalo: false)
     }
     .padding(40)
-    .background(Theme.Colors.bgCard)
+    .background(Theme.Colors.canvas)
 }

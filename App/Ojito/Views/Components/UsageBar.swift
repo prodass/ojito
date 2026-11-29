@@ -11,11 +11,10 @@ struct UsageBar: View {
                 .frame(width: 36, alignment: .leading)
             UsageTrack(percent: percent ?? 0)
             Text(Format.percent(percent))
-                .fontWeight(.semibold)
-                .monospacedDigit()
+                .font(Theme.Fonts.metricSmall)
                 .foregroundStyle(Theme.usageTextColor(percent))
                 .numericTransition(percent ?? 0)
-                .frame(width: 36, alignment: .trailing)
+                .frame(width: 38, alignment: .trailing)
         }
         .font(Theme.Fonts.caption)
         .accessibilityElement(children: .ignore)
@@ -30,11 +29,13 @@ struct UsageTrack: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        RoundedRectangle(cornerRadius: Theme.Metrics.barHeight / 2)
-            .fill(Theme.Colors.bgControl)
+        let color = Theme.usageColor(percent)
+        Capsule()
+            .fill(Theme.Colors.track)
             .overlay(alignment: .leading) {
                 BarFill(fraction: percent / 100)
-                    .fill(Theme.usageColor(percent))
+                    .fill(LinearGradient(colors: [color.opacity(0.6), color], startPoint: .leading, endPoint: .trailing))
+                    .shadow(color: color.opacity(0.45), radius: 3)
             }
             .frame(height: Theme.Metrics.barHeight)
             .animation(reduceMotion ? nil : Theme.Motion.state, value: percent)
@@ -65,5 +66,5 @@ private struct BarFill: Shape {
     }
     .padding(18)
     .frame(width: 320)
-    .background(Theme.Colors.bgCard)
+    .background(Theme.Colors.canvas)
 }
