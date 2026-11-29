@@ -114,6 +114,7 @@ public struct OperatorStep: Identifiable, Equatable, Sendable {
     public let request: OperatorRequest
     public let output: String
     public let failed: Bool
+    public var autoApproved = false
 
     public static func userCommand(_ command: String, output: OperatorOutput) -> OperatorStep {
         let text = output.text + (output.exitCode.map { "\n[código de salida: \($0)]" } ?? "")

@@ -12,9 +12,9 @@ public struct AgentReport: Equatable, Sendable {
 
 public actor AgentRunner {
     public static let defaultTimeout: Duration = .seconds(120)
-    public static let defaultOperatorTimeout: Duration = .seconds(15 * 60)
+    public static let defaultOperatorTimeout: Duration = .seconds(30 * 60)
     public static let defaultOutputLimit = 1 << 20
-    public static let defaultOperatorOutputLimit = 8 << 20
+    public static let defaultOperatorOutputLimit = 32 << 20
     static let detailLimit = 300
 
     private let launcher: any AgentLauncher
@@ -53,7 +53,8 @@ public actor AgentRunner {
         return AgentAnswer.parse(try await run(executable, arguments: arguments, context: context, mode: .analyst, timeout: timeout))
     }
 
-    public func investigate(_ context: String, for serverID: UUID, preferences: AgentPreferences, toolbox: OperatorToolbox) async throws -> AgentReport {
+    public func investigate(_ context: String, for serverID: UUID, preferences: AgentPreferences, toolbox: OperatorToolbox,
+                            systemPrompt: String = AgentPrompt.operator) async throws -> AgentReport {
         let executable = try prepare(serverID, preferences: preferences)
         UnixSocketListener.removeOrphans(in: workspace)
         let listener: UnixSocketListener
@@ -67,7 +68,7 @@ public actor AgentRunner {
             listener.close()
             server.cancel()
         }
-        let arguments = AgentCommand.operatorArguments(systemPrompt: AgentPrompt.operator, mcpConfig: MCPBridge.config(socket: listener.path))
+        let arguments = AgentCommand.operatorArguments(systemPrompt: systemPrompt, mcpConfig: MCPBridge.config(socket: listener.path))
         let text: String
         do {
             text = try await run(executable, arguments: arguments, context: context, mode: .operator, timeout: operatorTimeout) {

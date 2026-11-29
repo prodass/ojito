@@ -3,22 +3,25 @@ import Foundation
 public struct AgentPreferences: Codable, Equatable, Sendable {
     public static let defaultsKey = "agentPreferences"
 
-    public static let disclosureVersion = 2
+    public static let disclosureVersion = 3
 
     public var enabledServers: Set<UUID>
     public var claudePath: String?
     public var acceptedDisclosureVersion: Int
     public var allowsLogs: Bool
+    public var autoApprovedServers: Set<UUID>
 
-    public init(enabledServers: Set<UUID> = [], claudePath: String? = nil, acceptedDisclosure: Bool = false, allowsLogs: Bool = false) {
+    public init(enabledServers: Set<UUID> = [], claudePath: String? = nil, acceptedDisclosure: Bool = false, allowsLogs: Bool = false,
+                autoApprovedServers: Set<UUID> = []) {
         self.enabledServers = enabledServers
         self.claudePath = claudePath
         self.acceptedDisclosureVersion = acceptedDisclosure ? Self.disclosureVersion : 0
         self.allowsLogs = allowsLogs
+        self.autoApprovedServers = autoApprovedServers
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabledServers, claudePath, acceptedDisclosure, acceptedDisclosureVersion, allowsLogs
+        case enabledServers, claudePath, acceptedDisclosure, acceptedDisclosureVersion, allowsLogs, autoApprovedServers
     }
 
     public init(from decoder: any Decoder) throws {
@@ -28,6 +31,7 @@ public struct AgentPreferences: Codable, Equatable, Sendable {
         let legacy = try container.decodeIfPresent(Bool.self, forKey: .acceptedDisclosure) ?? false
         acceptedDisclosureVersion = try container.decodeIfPresent(Int.self, forKey: .acceptedDisclosureVersion) ?? (legacy ? 1 : 0)
         allowsLogs = try container.decodeIfPresent(Bool.self, forKey: .allowsLogs) ?? false
+        autoApprovedServers = try container.decodeIfPresent(Set<UUID>.self, forKey: .autoApprovedServers) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -36,6 +40,7 @@ public struct AgentPreferences: Codable, Equatable, Sendable {
         try container.encodeIfPresent(claudePath, forKey: .claudePath)
         try container.encode(acceptedDisclosureVersion, forKey: .acceptedDisclosureVersion)
         try container.encode(allowsLogs, forKey: .allowsLogs)
+        try container.encode(autoApprovedServers, forKey: .autoApprovedServers)
     }
 
     public var acceptedDisclosure: Bool {
@@ -48,7 +53,20 @@ public struct AgentPreferences: Codable, Equatable, Sendable {
     }
 
     public mutating func setEnabled(_ enabled: Bool, for serverID: UUID) {
-        if enabled { enabledServers.insert(serverID) } else { enabledServers.remove(serverID) }
+        if enabled {
+            enabledServers.insert(serverID)
+        } else {
+            enabledServers.remove(serverID)
+            autoApprovedServers.remove(serverID)
+        }
+    }
+
+    public func runsWithoutAsking(_ serverID: UUID) -> Bool {
+        isEnabled(serverID) && autoApprovedServers.contains(serverID)
+    }
+
+    public mutating func setRunsWithoutAsking(_ enabled: Bool, for serverID: UUID) {
+        if enabled, isEnabled(serverID) { autoApprovedServers.insert(serverID) } else { autoApprovedServers.remove(serverID) }
     }
 
     public static func decoded(from data: Data?) -> AgentPreferences {

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AgentFailure: Error, Equatable, Sendable, LocalizedError {
-    public static let cancelledByUser = "Cancelaste la investigación."
+    public static let cancelledByUser = "Detuviste la corrida."
 
     case serverNotEnabled
     case claudeNotFound

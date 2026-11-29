@@ -22,7 +22,7 @@ public enum AgentCommand {
         ]
     }
 
-    public static let maxOperatorTurns = 12
+    public static let maxOperatorTurns = 40
     public static let approvalTool = AgentInit.operatorToolPrefix + OperatorToolbox.approveTool
 
     public static func operatorArguments(systemPrompt: String, mcpConfig: String) -> [String] {

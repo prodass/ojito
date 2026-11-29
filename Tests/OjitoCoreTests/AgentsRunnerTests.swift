@@ -222,6 +222,7 @@ final class SocketProbingLauncher: AgentLauncher {
 
     private let lines: [String]
     private let messages: [String]
+    private let finishes: Bool
     private let recorded = Recorded()
 
     final class Recorded: Sendable {
@@ -231,9 +232,10 @@ final class SocketProbingLauncher: AgentLauncher {
         var all: [Probe] { probes.withLock { $0 } }
     }
 
-    init(lines: [String], messages: [String]) {
+    init(lines: [String], messages: [String], finishes: Bool = true) {
         self.lines = lines
         self.messages = messages
+        self.finishes = finishes
     }
 
     var probes: [Probe] { recorded.all }
@@ -248,6 +250,7 @@ final class SocketProbingLauncher: AgentLauncher {
         let (output, continuation) = AsyncStream.makeStream(of: Data.self)
         let messages = messages
         let lines = lines
+        let finishes = finishes
         let recorded = recorded
         recorded.append(Probe(launch: launch, socketPath: path, socketMode: mode, responses: []))
         DispatchQueue.global().async {
@@ -264,7 +267,7 @@ final class SocketProbingLauncher: AgentLauncher {
             }
             recorded.setResponses(responses)
             for line in lines.dropFirst() { continuation.yield(Data((line + "\n").utf8)) }
-            continuation.finish()
+            if finishes { continuation.finish() }
         }
         return StreamedAgentProcess(output: output)
     }

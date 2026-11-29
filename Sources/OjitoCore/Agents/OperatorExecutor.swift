@@ -6,7 +6,7 @@ public protocol OperatorExecutor: Sendable {
 }
 
 public struct SSHOperatorExecutor: OperatorExecutor {
-    public static let timeout: Duration = .seconds(30)
+    public static let timeout: Duration = .seconds(120)
 
     private let pool: SSHConnectionPool
     private let server: ServerConfig

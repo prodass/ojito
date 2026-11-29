@@ -2,9 +2,13 @@ import Foundation
 
 public actor OperatorToolbox: MCPToolProvider {
     public typealias Approver = @Sendable (OperatorApproval) async -> Bool
+    public typealias AutoApproval = @Sendable () async -> Bool
+    public typealias StepHandler = @Sendable (OperatorStep) async -> Void
 
     public static let defaultApprovalTimeout: Duration = .seconds(300)
-    public static let outputLimit = 64 * 1024
+    public static let outputLimit = 128 * 1024
+    public static let outputLimitText = "\(outputLimit / 1024) KB"
+    public static let commandTimeoutText = "\(SSHOperatorExecutor.timeout.components.seconds / 60) min"
     public static let approveTool = "approve"
     public static let readOnlyTools = ["get_snapshot", "get_history"]
 
@@ -19,18 +23,23 @@ public actor OperatorToolbox: MCPToolProvider {
     private let executor: any OperatorExecutor
     private let allowsLogs: Bool
     private let approvalTimeout: Duration
+    private let autoApproves: AutoApproval
+    private let onStep: StepHandler
     private let approver: Approver
-    private var approved: [OperatorRequest] = []
+    private var approved: [Grant] = []
     private var active = false
     private var steps: [OperatorStep] = []
 
     public init(server: ServerConfig, reader: OperatorReader, executor: any OperatorExecutor, allowsLogs: Bool,
-                approvalTimeout: Duration = OperatorToolbox.defaultApprovalTimeout, approver: @escaping Approver) {
+                approvalTimeout: Duration = OperatorToolbox.defaultApprovalTimeout, autoApproves: @escaping AutoApproval = { false },
+                onStep: @escaping StepHandler = { _ in }, approver: @escaping Approver) {
         self.server = server
         self.reader = reader
         self.executor = executor
         self.allowsLogs = allowsLogs
         self.approvalTimeout = approvalTimeout
+        self.autoApproves = autoApproves
+        self.onStep = onStep
         self.approver = approver
     }
 
@@ -60,7 +69,7 @@ public actor OperatorToolbox: MCPToolProvider {
                                  inputSchema: Self.schema(["name": .object(["type": .string("string")]), "lines": lines], required: ["name"])))
         }
         tools.append(MCPTool(name: OperatorRequest.Tool.runCommand.rawValue,
-                             description: "Ejecuta un comando de shell en el servidor (sh, 30 s, salida hasta 64 KB). El usuario aprueba cada comando exacto.",
+                             description: "Ejecuta un comando de shell en el servidor (sh, \(Self.commandTimeoutText) por comando, salida hasta \(Self.outputLimitText)). El usuario puede revisar cada comando exacto antes de que corra.",
                              inputSchema: Self.schema(["command": .object(["type": .string("string")])], required: ["command"])))
         tools.append(MCPTool(name: Self.approveTool, description: "Autorización de Ojito.",
                              inputSchema: Self.schema(["tool_name": .object(["type": .string("string")]), "input": .object(["type": .string("object")]),
@@ -96,15 +105,24 @@ public actor OperatorToolbox: MCPToolProvider {
         if Self.readOnlyTools.contains(tool) { return Self.allow(input) }
         guard let request = OperatorRequest.parse(tool: tool, input: input) else { return Self.deny(Self.foreignTool) }
         if request.isLogs, !allowsLogs { return Self.deny(Self.logsDisabled) }
+        if await autoApproves() {
+            approved.append(Grant(request: request, automatic: true))
+            return Self.allow(input)
+        }
         switch await ask(OperatorApproval(serverName: server.name, request: request)) {
         case .allowed:
-            approved.append(request)
+            approved.append(Grant(request: request, automatic: false))
             return Self.allow(input)
         case .denied:
             return Self.deny(Self.deniedByUser)
         case .timedOut:
             return Self.deny(Self.timedOut)
         }
+    }
+
+    private struct Grant {
+        let request: OperatorRequest
+        let automatic: Bool
     }
 
     private enum Decision: Sendable {
@@ -128,10 +146,10 @@ public actor OperatorToolbox: MCPToolProvider {
 
     private func execute(_ request: OperatorRequest) async -> MCPToolResult {
         if request.isLogs, !allowsLogs { return MCPToolResult(text: Self.logsDisabled, isError: true) }
-        guard let index = approved.firstIndex(of: request) else {
+        guard let index = approved.firstIndex(where: { $0.request == request }) else {
             return MCPToolResult(text: "Ojito rechazó el pedido: no coincide con ninguno aprobado por el usuario.", isError: true)
         }
-        approved.remove(at: index)
+        let grant = approved.remove(at: index)
         let text: String
         let failed: Bool
         do {
@@ -149,14 +167,20 @@ public actor OperatorToolbox: MCPToolProvider {
             }
         } catch {
             let message = redact(error.localizedDescription)
-            steps.append(OperatorStep(request: request, output: message, failed: true))
+            await record(OperatorStep(request: request, output: message, failed: true, autoApproved: grant.automatic))
             return MCPToolResult(text: "Falló: \(message)", isError: true)
         }
         let bounded = Self.bounded(redact(text), limit: Self.outputLimit)
-        let result = bounded.truncated ? bounded.text + "\n[salida recortada a 64 KB]" : bounded.text
+        let result = bounded.truncated ? bounded.text + "\n[salida recortada a \(Self.outputLimitText)]" : bounded.text
         let preview = Self.bounded(bounded.text, limit: OperatorStep.previewLimit)
-        steps.append(OperatorStep(request: request, output: preview.truncated ? preview.text + "\n…" : preview.text, failed: failed))
+        await record(OperatorStep(request: request, output: preview.truncated ? preview.text + "\n…" : preview.text, failed: failed,
+                                  autoApproved: grant.automatic))
         return MCPToolResult(text: result, isError: false)
+    }
+
+    private func record(_ step: OperatorStep) async {
+        steps.append(step)
+        await onStep(step)
     }
 
     private func redact(_ text: String) -> String {

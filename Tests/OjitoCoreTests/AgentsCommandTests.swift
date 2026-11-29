@@ -77,7 +77,7 @@ struct AgentsCommandTests {
             "--mcp-config", config,
             "--permission-prompt-tool", "mcp__ojito__approve",
             "--allowedTools", "mcp__ojito__get_snapshot,mcp__ojito__get_history",
-            "--max-turns", "12",
+            "--max-turns", "40",
         ])
         #expect(arguments.contains("--strict-mcp-config"))
         #expect(!arguments.contains("--dangerously-skip-permissions"))
