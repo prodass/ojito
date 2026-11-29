@@ -433,4 +433,17 @@ final class MonitorStore {
             center.addObserver(of: NSWorkspace.shared, for: .didWake) { [weak self] _ in self?.monitor.resume() },
         ]
     }
+
+    func storedHistory(_ kinds: [HistoryStore.Kind], subject: String, for id: UUID,
+                       range: HistoryStore.Range) async -> (series: [HistoryStore.Kind: [HistoryPoint]], gaps: [HistoryStore.Gap]) {
+        guard isLive else { return ([:], []) }
+        let store = historyStore
+        guard await store.status == .ready else { return ([:], []) }
+        let now = Date.now
+        var series: [HistoryStore.Kind: [HistoryPoint]] = [:]
+        for kind in kinds where !Task.isCancelled {
+            series[kind] = await store.series(kind: kind, server: id, subject: subject, range: range, now: now)
+        }
+        return (series, await store.gaps(server: id, range: range, now: now))
+    }
 }
