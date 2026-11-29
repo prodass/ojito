@@ -227,6 +227,25 @@ struct RecorderMonitorTests {
         #expect(!requests[2].command.contains("recorder"))
     }
 
+    @Test func unPrimerPollFallidoConLaBajadaNoLaRepiteEnElReintento() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let now = date(time)
+        let history = HistoryStore(fileURL: file.url, now: { now })
+        let session = RecorderSSHFixture([
+            .init(stdout: "", stderr: "caída", exitCode: 1),
+            coreOutput,
+        ])
+        let monitor = makeMonitor(session, history: history, retry: .milliseconds(10))
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("reintento") { await session.requests.count == 2 }
+        let requests = await session.requests
+        #expect(requests[0].command.contains("recorder"))
+        #expect(!requests[1].command.contains("recorder"))
+    }
+
     @Test func pideElCronUnaVezPorConexionYConservaElUltimoValorHastaGestionarElGrabador() async throws {
         let file = ArchivoDeHistorial()
         defer { file.limpiar() }

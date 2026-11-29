@@ -159,6 +159,11 @@ public struct PollPlanner: Hashable, Sendable {
         if refreshRecorder { lastPolled[.recorder] = nil }
     }
 
+    public mutating func markFailed(_ sections: Set<MetricSection>, at date: Date, for interest: ServerInterest) {
+        resetConnection()
+        if sections.contains(.recorder) { markPolled([.recorder], at: date, for: interest) }
+    }
+
     public mutating func pullRestartsForward(for interest: ServerInterest) {
         guard let docker = dueDates(for: interest)[.docker], let cadence = cadences.cadence(of: .restarts, for: interest) else { return }
         lastPolled[.restarts] = docker - cadence / .seconds(1)
