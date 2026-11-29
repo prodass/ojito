@@ -46,7 +46,7 @@ public struct SSHActions: ServerActions {
         let check: CommandResult
         do {
             check = try await run(Self.privileged("true"), on: server, timeout: .seconds(5))
-        } catch let error as ActionError where error == .notConnected || error == .timeout {
+        } catch let error as ActionError where error.isUnreachable {
             try await rebootThroughProvider(server, otherwise: error)
             return
         }
@@ -54,7 +54,7 @@ public struct SSHActions: ServerActions {
         do {
             let result = try await run(Self.privileged("reboot"), on: server, timeout: .seconds(5))
             try Self.requirePrivilegedSuccess(result)
-        } catch ActionError.notConnected, ActionError.timeout {
+        } catch let error as ActionError where error.isUnreachable {
             return
         }
     }

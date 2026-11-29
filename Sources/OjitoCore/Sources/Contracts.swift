@@ -22,6 +22,7 @@ public protocol ServerActions: Sendable {
 
 public enum ActionError: Error, Sendable, Equatable {
     case notConnected
+    case unreachable(String)
     case timeout
     case commandFailed(exitCode: Int, stderr: String)
     case permissionDenied(String)
@@ -72,4 +73,13 @@ public struct CredentialKey: Hashable, Sendable {
     public init(serverID: UUID, kind: Kind) { self.serverID = serverID; self.kind = kind }
     /// Valor de `kSecAttrAccount`.
     public var account: String { "\(serverID.uuidString).\(kind.rawValue)" }
+}
+
+extension ActionError {
+    public var isUnreachable: Bool {
+        switch self {
+        case .notConnected, .unreachable, .timeout: true
+        default: false
+        }
+    }
 }

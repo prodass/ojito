@@ -130,6 +130,16 @@ struct TransportPoolTests {
         #expect(conector.intentos == 1)
     }
 
+    @Test func laCausaDeUnaConexionFallidaSigueVisibleDuranteElBackoff() async throws {
+        let inalcanzable = ActionError.unreachable("El servidor rechazó la conexión en el puerto 22.")
+        let conector = FakeConnector([.error(inalcanzable)])
+        let pool = pool(conector)
+
+        await #expect(throws: inalcanzable) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: inalcanzable) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(conector.intentos == 1)
+    }
+
     @Test func volverAConfiarOlvidaLaLlaveYReintentaSinEsperarElBackoff() async throws {
         let directorio = FileManager.default.temporaryDirectory.appending(path: "ojito-pool-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directorio) }

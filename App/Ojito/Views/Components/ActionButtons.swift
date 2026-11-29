@@ -186,6 +186,7 @@ enum ActionFailure {
         guard let error = error as? ActionError else { return error.localizedDescription }
         return switch error {
         case .notConnected: "No hay conexión con el servidor."
+        case let .unreachable(detail): detail
         case .timeout: "El servidor no respondió a tiempo."
         case let .commandFailed(exitCode, stderr): "El comando falló (código \(exitCode)). \(stderr)"
         case let .permissionDenied(detail): "Permiso denegado: \(detail)"

@@ -10,7 +10,7 @@ public actor SSHConnectionPool {
     private struct Backoff {
         var failures: Int
         var retryAt: ContinuousClock.Instant
-        var rejection: (any Error)?
+        var replay: (any Error)?
     }
 
     public static let connectTimeout: Duration = .seconds(10)
@@ -100,7 +100,7 @@ public actor SSHConnectionPool {
             break
         }
         if !ignoringBackoff, let backoff = backoffs[server.id], now() < backoff.retryAt {
-            throw backoff.rejection ?? ActionError.notConnected
+            throw backoff.replay ?? ActionError.notConnected
         }
         return try await connect(server)
     }
@@ -141,8 +141,14 @@ public actor SSHConnectionPool {
         backoffs[id] = Backoff(
             failures: failures,
             retryAt: now() + ConnectionBackoff.delay(afterFailures: failures),
-            rejection: ConnectionRejection(error) == nil ? nil : error
+            replay: Self.replayable(error)
         )
+    }
+
+    private static func replayable(_ error: any Error) -> (any Error)? {
+        if ConnectionRejection(error) != nil { return error }
+        if case ActionError.unreachable = error { return error }
+        return nil
     }
 
     private static func sameEndpoint(_ lhs: ServerConfig, _ rhs: ServerConfig) -> Bool {

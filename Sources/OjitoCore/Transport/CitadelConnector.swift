@@ -1,9 +1,12 @@
 import Citadel
 import NIOCore
 import NIOSSH
+import os
 import Synchronization
 
 struct CitadelConnector: Sendable {
+    private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "ssh")
+
     let credentials: any CredentialStore
     let knownHosts: KnownHostsStore
     let timeout: Duration
@@ -32,7 +35,9 @@ struct CitadelConnector: Sendable {
             case SSHClientError.allAuthenticationOptionsFailed, CitadelError.unauthorized:
                 throw ActionError.permissionDenied(SSHKeyParser.rejectionMessage(for: credential))
             default:
-                throw ActionError.notConnected
+                let failure = ConnectFailure(error)
+                Self.logger.error("No se pudo conectar: \(failure.label, privacy: .public)")
+                throw ActionError.unreachable(failure.message(for: server))
             }
         }
     }
