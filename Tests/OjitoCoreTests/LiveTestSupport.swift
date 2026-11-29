@@ -30,7 +30,7 @@ final class SesionGuionada: SSHSession {
     var comandos: [String] { estado.withLock { $0.comandos.map(\.0) } }
     var entradas: [String?] { estado.withLock { $0.comandos.map(\.1) } }
 
-    func run(_ command: String, stdin: String?) async throws -> CommandResult {
+    func run(_ command: String, stdin: String?, remoteLimit: Duration?) async throws -> CommandResult {
         let paso = estado.withLock { estado -> Paso? in
             estado.comandos.append((command, stdin))
             return estado.pasos.isEmpty ? nil : estado.pasos.removeFirst()

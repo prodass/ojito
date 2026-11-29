@@ -17,6 +17,7 @@ final class FakeSession: SSHSession {
         var conectada = true
         var cerrada = false
         var comandos: [(String, String?)] = []
+        var topes: [Duration?] = []
         var pedidosDePTY = 0
     }
 
@@ -41,12 +42,16 @@ final class FakeSession: SSHSession {
     var isConnected: Bool { estado.withLock { $0.conectada && !$0.cerrada } }
     var cerrada: Bool { estado.withLock { $0.cerrada } }
     var comandos: [(String, String?)] { estado.withLock { $0.comandos } }
+    var topes: [Duration?] { estado.withLock { $0.topes } }
     var pedidosDePTY: Int { estado.withLock { $0.pedidosDePTY } }
 
     func caer() { estado.withLock { $0.conectada = false } }
 
-    func run(_ command: String, stdin: String?) async throws -> CommandResult {
-        estado.withLock { $0.comandos.append((command, stdin)) }
+    func run(_ command: String, stdin: String?, remoteLimit: Duration?) async throws -> CommandResult {
+        estado.withLock {
+            $0.comandos.append((command, stdin))
+            $0.topes.append(remoteLimit)
+        }
         switch comportamiento {
         case .responde(let resultado):
             return resultado

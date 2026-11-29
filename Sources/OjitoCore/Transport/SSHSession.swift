@@ -1,6 +1,6 @@
 protocol SSHSession: AnyObject, Sendable {
     var isConnected: Bool { get }
-    func run(_ command: String, stdin: String?) async throws -> CommandResult
+    func run(_ command: String, stdin: String?, remoteLimit: Duration?) async throws -> CommandResult
     func openPTY(_ size: TerminalSize) async throws -> any PTYChannel
     func close() async
 }

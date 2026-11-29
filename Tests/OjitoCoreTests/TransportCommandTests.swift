@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import OjitoCore
 
@@ -13,6 +14,65 @@ struct TransportCommandTests {
 
     @Test func stdinVacioIgualCierraLaEntrada() {
         #expect(RemoteCommand.line(for: "cat", stdin: "") == "head -c 0 | {\ncat\n}")
+    }
+
+    @Test func conTopeElComandoCorreBajoTimeoutSiElServidorLoTiene() {
+        #expect(RemoteCommand.line(for: "uptime", stdin: nil, remoteLimit: .seconds(9))
+                == "if timeout -k 2 1 true 2>/dev/null; then set -- timeout -k 2 9; fi\nexec \"$@\" sh -c '{\nuptime\n} </dev/null'")
+    }
+
+    @Test func elTopeSeRedondeaASegundosEnterosYNuncaBajaDeUno() {
+        #expect(RemoteCommand.line(for: "x", stdin: nil, remoteLimit: .milliseconds(4_900)).contains("timeout -k 2 4;"))
+        #expect(RemoteCommand.line(for: "x", stdin: nil, remoteLimit: .milliseconds(300)).contains("timeout -k 2 1;"))
+    }
+
+    @Test func conTopeUnComandoColgadoTerminaConCodigo124() throws {
+        let inicio = ContinuousClock.now
+        let corrida = try ejecutar(RemoteCommand.line(for: "sleep 30", stdin: nil, remoteLimit: .seconds(1)))
+
+        #expect(corrida.codigo == 124)
+        #expect(ContinuousClock.now - inicio < .seconds(5))
+    }
+
+    @Test func conTopeElComandoRecibeSuSalidaYSuStdin() throws {
+        let corrida = try ejecutar(RemoteCommand.line(for: "cat; echo fin", stdin: "datos\n", remoteLimit: .seconds(5)), stdin: "datos\n")
+
+        #expect(corrida.salida == "datos\nfin\n")
+        #expect(corrida.codigo == 0)
+    }
+
+    @Test func sinTimeoutEnElServidorElComandoCorreIgualQueSinTope() throws {
+        let bin = FileManager.default.temporaryDirectory.appending(path: "ojito-tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: bin) }
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        for herramienta in ["/bin/sh", "/bin/cat", "/bin/echo", "/usr/bin/head"] {
+            try FileManager.default.createSymbolicLink(at: bin.appending(path: URL(filePath: herramienta).lastPathComponent),
+                                                       withDestinationURL: URL(filePath: herramienta))
+        }
+
+        let corrida = try ejecutar(RemoteCommand.line(for: "cat; echo fin; exit 3", stdin: "hola\n", remoteLimit: .seconds(5)),
+                                   stdin: "hola\n", path: bin.path(percentEncoded: false))
+
+        #expect(corrida.salida == "hola\nfin\n")
+        #expect(corrida.codigo == 3)
+    }
+
+    private func ejecutar(_ linea: String, stdin: String? = nil, path: String = "/usr/bin:/bin") throws -> (salida: String, codigo: Int32) {
+        let proceso = Process()
+        proceso.executableURL = URL(filePath: "/bin/sh")
+        proceso.arguments = ["-c", linea]
+        proceso.environment = ["PATH": path]
+        let entrada = Pipe()
+        let salida = Pipe()
+        proceso.standardInput = entrada
+        proceso.standardOutput = salida
+        proceso.standardError = FileHandle.nullDevice
+        try proceso.run()
+        if let stdin { entrada.fileHandleForWriting.write(Data(stdin.utf8)) }
+        try entrada.fileHandleForWriting.close()
+        let datos = salida.fileHandleForReading.readDataToEndOfFile()
+        proceso.waitUntilExit()
+        return (String(decoding: datos, as: UTF8.self), proceso.terminationStatus)
     }
 
     @Test func collectorConLasSeccionesEnOrdenFijo() {

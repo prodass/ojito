@@ -15,6 +15,7 @@ public actor SSHConnectionPool {
 
     public static let connectTimeout: Duration = .seconds(10)
     static let livenessCommand = "true"
+    static let remoteTimeoutExitCode = 124
 
     private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "ssh")
 
@@ -54,9 +55,11 @@ public actor SSHConnectionPool {
         ignoringBackoff: Bool = false
     ) async throws -> CommandResult {
         let session = try await session(for: server, ignoringBackoff: ignoringBackoff)
+        let remoteLimit = max(timeout - .seconds(1), .seconds(1))
+        let result: CommandResult
         do {
-            return try await withDeadline(timeout) {
-                try await session.run(command, stdin: stdin)
+            result = try await withDeadline(timeout) {
+                try await session.run(command, stdin: stdin, remoteLimit: remoteLimit)
             }
         } catch ActionError.timeout {
             Self.logger.notice("Timeout ejecutando un comando en \(server.name, privacy: .private)")
@@ -69,6 +72,11 @@ public actor SSHConnectionPool {
             await checkLiveness(of: session, server: server.id)
             throw ActionError.notConnected
         }
+        guard result.exitCode != Self.remoteTimeoutExitCode else {
+            Self.logger.notice("El servidor cortó un comando por tope en \(server.name, privacy: .private)")
+            throw ActionError.timeout
+        }
+        return result
     }
 
     public func trustNewHostKey(of server: ServerConfig) async throws {
@@ -172,7 +180,7 @@ public actor SSHConnectionPool {
         guard probing.insert(ObjectIdentifier(session)).inserted else { return }
         let timeout = livenessTimeout
         Task {
-            let alive = (try? await withDeadline(timeout) { try await session.run(Self.livenessCommand, stdin: nil) }) != nil
+            let alive = (try? await withDeadline(timeout) { try await session.run(Self.livenessCommand, stdin: nil, remoteLimit: nil) }) != nil
             await self.finishProbe(of: session, server: id, alive: alive)
         }
     }

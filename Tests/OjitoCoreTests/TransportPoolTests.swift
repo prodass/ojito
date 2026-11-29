@@ -207,6 +207,29 @@ struct TransportPoolTests {
         #expect(conector.intentos == 1)
     }
 
+    @Test func cadaComandoLlevaUnTopeEnElServidorUnSegundoMenorQueElDelCliente() async throws {
+        let pool = pool()
+
+        _ = try await pool.run("uptime", stdin: nil, on: servidor)
+        _ = try await pool.run("docker logs web", stdin: nil, on: servidor, timeout: .seconds(10))
+
+        #expect(conector.sesiones.first?.topes == [.seconds(4), .seconds(9)])
+    }
+
+    @Test func unTopeVencidoEnElServidorEsTimeoutYConservaLaConexion() async throws {
+        let sesion = FakeSession(.responde(CommandResult(stdout: "parcial", stderr: "", exitCode: 124)))
+        conector.encolar(.sesion(sesion))
+        let pool = pool()
+
+        await #expect(throws: ActionError.timeout) {
+            try await pool.run("docker logs web", stdin: nil, on: servidor, timeout: .seconds(10))
+        }
+
+        #expect(!sesion.cerrada)
+        _ = try? await pool.run("uptime", stdin: nil, on: servidor)
+        #expect(conector.intentos == 1)
+    }
+
     @Test func timeoutConLaConexionColgadaDescartaLaSesionYReconecta() async throws {
         conector.encolar(.sesion(FakeSession(.seCuelga)))
         let pool = pool()
