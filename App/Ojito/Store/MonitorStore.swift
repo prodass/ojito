@@ -26,6 +26,8 @@ final class MonitorStore {
     @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
     @ObservationIgnored private var liveStates: [UUID: ServerLiveState] = [:]
     @ObservationIgnored private var visibleSurfaces: Set<AppSurface> = []
+    @ObservationIgnored private var visibleTerminals: [UUID] = []
+    @ObservationIgnored private var declaredInterest = MonitorInterest.default
     private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "interest")
     private(set) var latestUpdate: Date?
 
@@ -90,7 +92,7 @@ final class MonitorStore {
                                  journal: try? ConnectionJournal.inApplicationSupport(), configured: configured,
                                  forcedDemo: forcedDemo, notifiesInDemo: forcedDemo, persistenceError: error)
         store.observePowerChanges()
-        store.applyAppVisibility()
+        store.applyInterest(isAppVisible: false)
         return store
     }
 
@@ -100,8 +102,11 @@ final class MonitorStore {
     var worstStatus: ServerStatus { monitor.worstStatus }
 
     var interest: MonitorInterest {
-        get { monitor.interest }
-        set { monitor.setInterest(newValue) }
+        get { declaredInterest }
+        set {
+            declaredInterest = newValue
+            applyInterest(isAppVisible: monitor.interest.isAppVisible)
+        }
     }
 
     var thresholds: Thresholds {
@@ -203,17 +208,35 @@ final class MonitorStore {
     func setSurface(_ surface: AppSurface, isVisible: Bool) {
         let changed = isVisible ? visibleSurfaces.insert(surface).inserted : visibleSurfaces.remove(surface) != nil
         guard changed else { return }
-        applyAppVisibility()
+        if case let .terminal(id) = surface {
+            visibleTerminals.removeAll { $0 == id }
+            if isVisible { visibleTerminals.append(id) }
+        }
+        let wasVisible = monitor.interest.isAppVisible
+        applyInterest(isAppVisible: !visibleSurfaces.isEmpty)
+        let isAppVisible = monitor.interest.isAppVisible
+        guard wasVisible != isAppVisible else { return }
+        let level: InterestLevel = isAppVisible ? .visible : .hidden
+        Self.logger.info("App visible: \(isAppVisible, privacy: .public) · core cada \(Int(self.monitor.cadences.core(for: level).timeInterval), privacy: .public) s")
     }
 
-    private func applyAppVisibility() {
-        let isVisible = !visibleSurfaces.isEmpty
-        guard monitor.interest.isAppVisible != isVisible else { return }
-        var next = monitor.interest
-        next.isAppVisible = isVisible
+    private func applyInterest(isAppVisible: Bool) {
+        var next = declaredInterest
+        next.isAppVisible = isAppVisible
+        if let id = terminalFocus {
+            next = next.focusing(id, visibleSections: next.focusedServerID == id ? next.visibleSections : [], immersive: true)
+        }
+        guard next != monitor.interest else { return }
         monitor.setInterest(next)
-        let level: InterestLevel = isVisible ? .visible : .hidden
-        Self.logger.info("App visible: \(isVisible, privacy: .public) · core cada \(Int(self.monitor.cadences.core(for: level).timeInterval), privacy: .public) s")
+    }
+
+    private var terminalFocus: UUID? {
+        guard let latest = visibleTerminals.last else { return nil }
+        if let focused = declaredInterest.focusedServerID {
+            if visibleTerminals.contains(focused) { return focused }
+            if visibleSurfaces.contains(.dashboard) { return nil }
+        }
+        return latest
     }
 
     func series(_ metric: HistoryMetric, for id: UUID, range: OjitoCore.HistoryRange) async -> [HistoryPoint] {

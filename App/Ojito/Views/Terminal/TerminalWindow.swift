@@ -26,6 +26,7 @@ struct TerminalWindow: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { StoreAmbientBackground() }
         .environment(\.locale, Format.locale)
+        .reportsWindowVisibility { store.setSurface(.terminal(serverID), isVisible: $0) }
         .task(id: serverID) {
             model?.stop()
             let next = DetailModel(store: store, serverID: serverID)
