@@ -17,6 +17,8 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
     public var containers: [ContainerInfo]?
     public var services: [ServiceInfo]
     public var processes: [ProcessUsage]?
+    /// Solo en el poll `.full`. `nil` = sin nginx o modo `.light`.
+    public var traffic: TrafficSummary?
 
     public init(
         serverID: UUID,
@@ -31,7 +33,8 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         osName: String?,
         containers: [ContainerInfo]?,
         services: [ServiceInfo],
-        processes: [ProcessUsage]? = nil
+        processes: [ProcessUsage]? = nil,
+        traffic: TrafficSummary? = nil
     ) {
         self.serverID = serverID
         self.timestamp = timestamp
@@ -46,6 +49,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         self.containers = containers
         self.services = services
         self.processes = processes
+        self.traffic = traffic
     }
 
     /// Disco del punto de montaje raíz, o el más lleno si no hay "/".
@@ -96,6 +100,9 @@ public struct ContainerInfo: Identifiable, Hashable, Codable, Sendable {
     public enum State: String, Codable, Sendable {
         case running, restarting, exited, paused, created, dead, unknown
     }
+    public enum Health: String, Codable, Sendable {
+        case starting, healthy, unhealthy
+    }
     public var id: String
     public var name: String
     public var image: String
@@ -104,11 +111,16 @@ public struct ContainerInfo: Identifiable, Hashable, Codable, Sendable {
     public var cpuPercent: Double?
     public var memoryBytes: UInt64?
     public var restartCount: Int?
+    /// `nil` = el contenedor no define healthcheck.
+    public var health: Health?
+    public var ports: [String]
+    public var startedAt: Date?
 
     public init(id: String, name: String, image: String, state: State, cpuPercent: Double? = nil, memoryBytes: UInt64? = nil,
-                restartCount: Int? = nil) {
+                restartCount: Int? = nil, health: Health? = nil, ports: [String] = [], startedAt: Date? = nil) {
         self.id = id; self.name = name; self.image = image; self.state = state
         self.cpuPercent = cpuPercent; self.memoryBytes = memoryBytes; self.restartCount = restartCount
+        self.health = health; self.ports = ports; self.startedAt = startedAt
     }
 }
 

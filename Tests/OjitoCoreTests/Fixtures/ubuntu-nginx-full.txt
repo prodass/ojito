@@ -1,0 +1,114 @@
+===STAT===
+cpu  1958 0 735 53871 377 0 136 0 0 0
+===LOADAVG===
+0.66 0.30 0.10 2/342 146
+===MEMINFO===
+MemTotal:        5294280 kB
+MemFree:         3285572 kB
+MemAvailable:    4579200 kB
+Buffers:           61588 kB
+Cached:          1333856 kB
+SwapCached:            0 kB
+Active:           720864 kB
+Inactive:        1098200 kB
+Active(anon):     424664 kB
+Inactive(anon):        0 kB
+Active(file):     296200 kB
+Inactive(file):  1098200 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:       1048572 kB
+SwapFree:        1048572 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              2744 kB
+Writeback:             0 kB
+AnonPages:        368008 kB
+Mapped:           298296 kB
+Shmem:               832 kB
+KReclaimable:      70192 kB
+Slab:             118592 kB
+SReclaimable:      70192 kB
+SUnreclaim:        48400 kB
+KernelStack:        5504 kB
+PageTables:         5332 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     3695712 kB
+Committed_AS:    1919216 kB
+VmallocTotal:   135288315904 kB
+VmallocUsed:        6052 kB
+VmallocChunk:          0 kB
+Percpu:             2300 kB
+AnonHugePages:    217088 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+===DF===
+Filesystem         1-blocks        Used   Available Capacity Mounted on
+/dev/vda1      142599462912 46252359680 89028935680      35% /etc/hosts
+===NETDEV===
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ tunl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+gretap0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+erspan0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  sit0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6tnl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     872      10    0    0    0     0          0         0      126       3    0    0    0     0       0          0
+===UPTIME===
+115.11 538.72
+===OS===
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+===DOCKER===
+available
+{"Command":"\"sh -c 'exit 1'\"","CreatedAt":"2026-11-29 02:15:13 +0000 UTC","HealthStatus":"none","ID":"1669f6f1b341","Image":"alpine:3.20","Labels":"","LocalVolumes":"0","Mounts":"","Names":"backup","Networks":"bridge","Platform":{"architecture":"arm64","os":"linux","variant":"v8"},"Ports":"","RunningFor":"22 seconds ago","Size":"4.1kB (virtual 9.51MB)","State":"exited","Status":"Exited (1) 21 seconds ago"}
+{"Command":"\"true\"","CreatedAt":"2026-11-29 02:15:13 +0000 UTC","HealthStatus":"none","ID":"9e9611bc0816","Image":"alpine:3.20","Labels":"","LocalVolumes":"0","Mounts":"","Names":"migrate","Networks":"bridge","Platform":{"architecture":"arm64","os":"linux","variant":"v8"},"Ports":"","RunningFor":"22 seconds ago","Size":"4.1kB (virtual 9.51MB)","State":"created","Status":"Created"}
+{"Command":"\"docker-entrypoint.s…\"","CreatedAt":"2026-11-29 02:15:11 +0000 UTC","HealthStatus":"none","ID":"d833c5579643","Image":"redis:7-alpine","Labels":"","LocalVolumes":"1","Mounts":"91d747cd959062…","Names":"cache","Networks":"bridge","Platform":{"architecture":"arm64","os":"linux","variant":"v8"},"Ports":"6379/tcp","RunningFor":"24 seconds ago","Size":"4.1kB (virtual 41.9MB)","State":"running","Status":"Up 24 seconds"}
+{"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-11-29 02:15:04 +0000 UTC","HealthStatus":"none","ID":"c4e921837173","Image":"nginx:alpine","Labels":"maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e","LocalVolumes":"0","Mounts":"","Names":"web","Networks":"bridge","Platform":{"architecture":"arm64","os":"linux","variant":"v8"},"Ports":"80/tcp","RunningFor":"31 seconds ago","Size":"81.9kB (virtual 72.9MB)","State":"running","Status":"Up 30 seconds"}
+===DOCKERSTATS===
+{"BlockIO":"0B / 0B","CPUPerc":"0.97%","Container":"d833c55796430eaab35b81c255c01da1dd73d9eae7f6d439dd66f1fa1f515db6","ID":"d833c5579643","MemPerc":"0.18%","MemUsage":"9.477MiB / 5.049GiB","Name":"cache","NetIO":"698B / 126B","PIDs":"6"}
+{"BlockIO":"0B / 12.3kB","CPUPerc":"0.00%","Container":"c4e921837173730029be96f28aab5c7092b505f9317f303bc2d5daa311579131","ID":"c4e921837173","MemPerc":"0.10%","MemUsage":"5.379MiB / 5.049GiB","Name":"web","NetIO":"1.42kB / 126B","PIDs":"6"}
+===NGINX===
+available
+B 8726
+I 5 203.0.113.10
+I 3 198.51.100.7
+I 2 203.0.113.25
+I 2 203.0.113.40
+I 1 198.51.100.33
+M 4 29/Nov/2026:03:43 +0000 2 0
+M 3 29/Nov/2026:03:42 +0000 4 1
+M 2 29/Nov/2026:03:41 +0000 4 1
+M 1 29/Nov/2026:03:40 +0000 5 0
+P 6 /api/orders
+P 2 /api/users/42
+P 2 /health
+P 1 -
+P 1 /
+S 8 2
+S 3 4
+S 2 3
+S 2 5
+===SYSTEMD===
+docker inactive
+ssh inactive
+fail2ban inactive
+ufw inactive
+cron active
+backup-job.service loaded failed failed Backup nocturno
+===END===

@@ -14,3 +14,13 @@ Se generaron con contenedores Docker locales (no hay servidores de prueba):
 Se quitó la línea del bind mount de `collector.sh` en la sección `DF`. La sección `DOCKERRESTARTS` todavía no tiene fixture real (hace falta Docker dentro del contenedor); su formato (`<Id completo> <RestartCount>`) se verificó con `docker inspect` y se cubre con texto armado en los tests.
 
 Limitación: dentro de un contenedor la raíz es `overlay` (se excluye) y aparecen bind mounts de archivos (`/etc/hosts`) e interfaces de túnel del kernel de Docker Desktop. Conviene reemplazarlos por salidas de un VPS real cuando haya uno.
+
+### Tráfico y logs (W7b)
+
+| Fixture | Cómo |
+|---|---|
+| `nginx-access-combined.log` | `access.log` armado a mano en formato `combined`, con IPs de documentación: rutas con query string, un pedido malformado (`"-"`), 5xx, un usuario autenticado y un user agent con comillas escapadas. |
+| `ubuntu-nginx-full.txt` | `ubuntu2404-full.txt` más la sección `NGINX` que produce `collector.sh` sobre el log anterior. Se generó con el `sh` y el `awk` de busybox (`nginx:1.27-alpine`, `--rm`) y da la misma salida que el `awk` de macOS. |
+| `spring-boot.log` | Líneas con el formato por defecto de Spring Boot 3, un Logback propio con colores ANSI y MDC (formato real del usuario, anonimizado), un stack trace con `Caused by` y una línea sin nivel. |
+
+El caso `denied` se verificó en el mismo contenedor con un `access.log` `640` leído como `nobody`. `DOCKERRESTARTS` ahora es `<Id completo> <RestartCount> <State.StartedAt>`; el parser acepta también el formato viejo de dos campos.
