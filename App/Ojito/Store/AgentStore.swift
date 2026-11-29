@@ -49,6 +49,7 @@ final class AgentStore {
             let question: String
             let includesTerminal: Bool
             var phase: Phase
+            var steps: [OperatorStep] = []
         }
 
         var entries: [Entry] = []
@@ -139,6 +140,14 @@ final class AgentStore {
         update { $0.allowsLogs = allowed }
     }
 
+    func runsWithoutAsking(_ serverID: UUID) -> Bool {
+        preferences.runsWithoutAsking(serverID)
+    }
+
+    func setRunsWithoutAsking(_ enabled: Bool, for serverID: UUID) {
+        update { $0.setRunsWithoutAsking(enabled, for: serverID) }
+    }
+
     var customClaudePath: String? {
         preferences.claudePath
     }
@@ -187,7 +196,7 @@ final class AgentStore {
         case let .analysis(mode, focus):
             start(disclosure.server, mode: mode, focus: focus, context: disclosure.context, monitor: monitor)
         case let .chat(question, includesTerminal):
-            startChat(disclosure.server, question: question, includesTerminal: includesTerminal, message: disclosure.context)
+            startChat(disclosure.server, question: question, includesTerminal: includesTerminal, message: disclosure.context, monitor: monitor)
         }
     }
 
@@ -235,7 +244,7 @@ final class AgentStore {
             guard let self, !Task.isCancelled else { return }
             let includesTerminal = scrollback != nil
             if preferences.acceptedDisclosure, !includesTerminal {
-                startChat(server, question: question, includesTerminal: false, message: message)
+                startChat(server, question: question, includesTerminal: false, message: message, monitor: monitor)
             } else {
                 chatTasks[server.id] = nil
                 pendingDisclosure = Disclosure(server: server, purpose: .chat(question: question, includesTerminal: includesTerminal),
@@ -245,9 +254,11 @@ final class AgentStore {
     }
 
     func cancelChat(_ serverID: UUID) {
-        chatTasks.removeValue(forKey: serverID)?.cancel()
-        guard conversations[serverID]?.isRunning == true else { return }
-        conversations[serverID]?.entries.removeLast()
+        if conversations[serverID]?.isRunning == true {
+            chatTasks[serverID]?.cancel()
+        } else {
+            chatTasks.removeValue(forKey: serverID)?.cancel()
+        }
     }
 
     func endConversation(_ serverID: UUID) {
@@ -294,34 +305,56 @@ final class AgentStore {
         conversations[serverID]?.commands[key] = run
     }
 
-    private func startChat(_ server: ServerConfig, question: String, includesTerminal: Bool, message: String) {
+    private func startChat(_ server: ServerConfig, question: String, includesTerminal: Bool, message: String, monitor: MonitorStore) {
         let entry = Conversation.Entry(question: question, includesTerminal: includesTerminal, phase: .running)
-        conversations[server.id, default: Conversation()].entries.append(entry)
+        let entryID = entry.id
+        let serverID = server.id
+        conversations[serverID, default: Conversation()].entries.append(entry)
         guard let runner else {
-            finishChat(entry.id, on: server.id, phase: .failed("No pude preparar la carpeta del agente en Application Support."))
+            finishChat(entryID, on: serverID, phase: .failed("No pude preparar la carpeta del agente en Application Support."))
+            return
+        }
+        guard let toolbox = toolbox(for: server, monitor: monitor, onStep: { [weak self] step in
+            await self?.recordStep(step, entry: entryID, on: serverID)
+        }) else {
+            finishChat(entryID, on: serverID, phase: .failed("No hay conexión SSH con este servidor."))
             return
         }
         let preferences = preferences
-        chatTasks[server.id] = Task { [weak self] in
+        chatTasks[serverID] = Task { [weak self] in
             let phase: Conversation.Entry.Phase
+            var steps: [OperatorStep]?
             do {
-                phase = .answered(try await runner.analyze(message, for: server.id, preferences: preferences,
-                                                           systemPrompt: AgentPrompt.conversation))
+                let report = try await runner.investigate(message, for: serverID, preferences: preferences, toolbox: toolbox,
+                                                          systemPrompt: AgentPrompt.conversation)
+                phase = .answered(report.answer)
+                steps = report.steps
+            } catch let AgentFailure.interrupted(reason, executed) {
+                phase = .failed(reason)
+                steps = executed
             } catch is CancellationError {
-                return
+                phase = .failed(AgentFailure.cancelledByUser)
             } catch {
                 phase = .failed(error.localizedDescription)
             }
-            guard let self, !Task.isCancelled else { return }
-            finishChat(entry.id, on: server.id, phase: phase)
+            guard let self else { return }
+            finishChat(entryID, on: serverID, phase: phase, steps: steps)
             refreshLocation()
         }
     }
 
-    private func finishChat(_ entryID: UUID, on serverID: UUID, phase: Conversation.Entry.Phase) {
-        chatTasks[serverID] = nil
+    private func recordStep(_ step: OperatorStep, entry entryID: UUID, on serverID: UUID) {
+        guard let index = conversations[serverID]?.entries.firstIndex(where: { $0.id == entryID }),
+              conversations[serverID]?.entries[index].phase == .running
+        else { return }
+        conversations[serverID]?.entries[index].steps.append(step)
+    }
+
+    private func finishChat(_ entryID: UUID, on serverID: UUID, phase: Conversation.Entry.Phase, steps: [OperatorStep]? = nil) {
         guard let index = conversations[serverID]?.entries.firstIndex(where: { $0.id == entryID }) else { return }
+        chatTasks[serverID] = nil
         conversations[serverID]?.entries[index].phase = phase
+        if let steps { conversations[serverID]?.entries[index].steps = steps }
     }
 
     private nonisolated static func transcript(_ scrollback: [UInt8]?, server: ServerConfig) async -> String? {
@@ -360,17 +393,11 @@ final class AgentStore {
         case .analyst:
             toolbox = nil
         case .operator:
-            guard let executor = Self.executor(for: server, monitor: monitor) else {
+            guard let operatorToolbox = self.toolbox(for: server, monitor: monitor) else {
                 runs[server.id] = Run(mode: mode, focus: focus, phase: .failed("No hay conexión SSH con este servidor para investigar.", steps: []))
                 return
             }
-            toolbox = OperatorToolbox(
-                server: server,
-                reader: Self.reader(for: server, monitor: monitor),
-                executor: executor,
-                allowsLogs: preferences.allowsLogs,
-                approver: { [weak self] approval in await self?.ask(approval) ?? false }
-            )
+            toolbox = operatorToolbox
         }
         runs[server.id] = Run(mode: mode, focus: focus, phase: .running)
         tasks[server.id] = Task { [weak self] in
@@ -408,6 +435,21 @@ final class AgentStore {
         guard next != preferences else { return }
         preferences = next
         if let defaults { next.save(to: defaults) }
+    }
+
+    private func toolbox(for server: ServerConfig, monitor: MonitorStore,
+                         onStep: @escaping OperatorToolbox.StepHandler = { _ in }) -> OperatorToolbox? {
+        guard let executor = Self.executor(for: server, monitor: monitor) else { return nil }
+        let serverID = server.id
+        return OperatorToolbox(
+            server: server,
+            reader: Self.reader(for: server, monitor: monitor),
+            executor: executor,
+            allowsLogs: preferences.allowsLogs,
+            autoApproves: { [weak self] in await self?.runsWithoutAsking(serverID) ?? false },
+            onStep: onStep,
+            approver: { [weak self] approval in await self?.ask(approval) ?? false }
+        )
     }
 
     private static func executor(for server: ServerConfig, monitor: MonitorStore) -> (any OperatorExecutor)? {
