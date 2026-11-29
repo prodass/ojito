@@ -124,6 +124,7 @@ enum Theme {
         switch status.connectionRejection {
         case .hostKeyChanged: return "Llave cambiada"
         case .permissionDenied: return "Acceso denegado"
+        case .localCredential: return "Credencial local"
         case .unsupported: return "No soportado"
         case nil: break
         }

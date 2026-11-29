@@ -254,6 +254,7 @@ private struct ServerRow: View {
         switch rejection {
         case .hostKeyChanged: "la llave del servidor cambió"
         case .permissionDenied: "credenciales rechazadas"
+        case .localCredential: "credencial de esta Mac ilegible"
         case .unsupported: "conexión no soportada"
         }
     }
