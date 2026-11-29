@@ -10,7 +10,7 @@ public actor SSHConnectionPool {
     private struct Backoff {
         var failures: Int
         var retryAt: ContinuousClock.Instant
-        var hostKeyMismatch: HostKeyMismatchError?
+        var rejection: (any Error)?
     }
 
     public static let connectTimeout: Duration = .seconds(10)
@@ -21,23 +21,26 @@ public actor SSHConnectionPool {
     private let connector: SSHConnector
     private let now: @Sendable () -> ContinuousClock.Instant
     private let livenessTimeout: Duration
+    private let knownHosts: KnownHostsStore?
     private var slots: [UUID: Slot] = [:]
     private var backoffs: [UUID: Backoff] = [:]
     private var probing: Set<ObjectIdentifier> = []
 
     public init(credentials: any CredentialStore, knownHosts: KnownHostsStore) {
         let connector = CitadelConnector(credentials: credentials, knownHosts: knownHosts, timeout: Self.connectTimeout)
-        self.init(connect: { try await connector.connect($0) }, now: { .now })
+        self.init(connect: { try await connector.connect($0) }, now: { .now }, knownHosts: knownHosts)
     }
 
     init(
         connect: @escaping SSHConnector,
         now: @escaping @Sendable () -> ContinuousClock.Instant,
-        livenessTimeout: Duration = .seconds(5)
+        livenessTimeout: Duration = .seconds(5),
+        knownHosts: KnownHostsStore? = nil
     ) {
         self.connector = connect
         self.now = now
         self.livenessTimeout = livenessTimeout
+        self.knownHosts = knownHosts
     }
 
     public func run(
@@ -62,6 +65,11 @@ public actor SSHConnectionPool {
             await checkLiveness(of: session, server: server.id)
             throw ActionError.notConnected
         }
+    }
+
+    public func trustNewHostKey(of server: ServerConfig) async throws {
+        try knownHosts?.forget(host: server.host, port: server.port)
+        await disconnect(server.id)
     }
 
     public func disconnect(_ id: UUID) async {
@@ -92,7 +100,7 @@ public actor SSHConnectionPool {
             break
         }
         if !ignoringBackoff, let backoff = backoffs[server.id], now() < backoff.retryAt {
-            throw backoff.hostKeyMismatch ?? ActionError.notConnected
+            throw backoff.rejection ?? ActionError.notConnected
         }
         return try await connect(server)
     }
@@ -133,7 +141,7 @@ public actor SSHConnectionPool {
         backoffs[id] = Backoff(
             failures: failures,
             retryAt: now() + ConnectionBackoff.delay(afterFailures: failures),
-            hostKeyMismatch: error as? HostKeyMismatchError
+            rejection: ConnectionRejection(error) == nil ? nil : error
         )
     }
 

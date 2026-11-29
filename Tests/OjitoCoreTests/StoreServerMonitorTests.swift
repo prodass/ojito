@@ -167,6 +167,58 @@ struct ServerMonitorTests {
         #expect(ContinuousClock.now - terminado < .milliseconds(300))
     }
 
+    @Test func unCambioDeLlaveDeHostSeVeTipadoYNoComoCaido() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: immediate)
+        var events: [AlertEvent] = []
+        monitor.onAlertEvents = { events += $0 }
+        monitor.setServers([web])
+        monitor.start()
+        let changed = ActionError.hostKeyChanged(host: web.host, expected: "SHA256:a", actual: "SHA256:b")
+        let rejection = ConnectionRejection.hostKeyChanged(expected: "SHA256:a", actual: "SHA256:b")
+
+        await source.enqueue([.ok, .error(changed), .error(changed), .error(changed), .error(changed)], for: web.id)
+        try await waitUntil("cuatro rechazos") { await source.isParked(web.id, afterFetches: 6) }
+
+        #expect(monitor.status(of: web.id) == .attention([.connectionRejected(rejection)]))
+        #expect(monitor.status(of: web.id).connectionRejection == rejection)
+        #expect(events == [.raised(AlertServer(id: web.id, name: web.name), .connectionRejected(rejection))])
+        #expect(AttentionReason.connectionRejected(rejection).summary == "La llave del servidor cambió: verificalo antes de volver a confiar")
+
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("vuelve a estar en línea") { monitor.status(of: web.id) == .online }
+        #expect(monitor.status(of: web.id).connectionRejection == nil)
+    }
+
+    @Test(arguments: [
+        (ActionError.permissionDenied("El servidor rechazó la llave."), ConnectionRejection.permissionDenied("El servidor rechazó la llave.")),
+        (ActionError.unsupported("Sin agente SSH."), ConnectionRejection.unsupported("Sin agente SSH.")),
+    ])
+    func losRechazosDeAutenticacionSeVenTipados(error: ActionError, rejection: ConnectionRejection) async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: immediate)
+        monitor.setServers([web])
+        monitor.start()
+
+        await source.enqueue([.error(error), .error(error), .error(error)], for: web.id)
+        try await waitUntil("tres rechazos") { await source.isParked(web.id, afterFetches: 4) }
+
+        #expect(monitor.status(of: web.id) == .attention([.connectionRejected(rejection)]))
+        #expect(AttentionReason.connectionRejected(rejection).summary == rejection.message)
+    }
+
+    @Test func unTimeoutDespuesDeUnRechazoVuelveAContarComoFalla() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: immediate)
+        monitor.setServers([web])
+        monitor.start()
+        let denied = ActionError.permissionDenied("rechazada")
+
+        await source.enqueue([.error(denied), .fail, .fail, .fail], for: web.id)
+        try await waitUntil("caído") { if case .down = monitor.status(of: web.id) { true } else { false } }
+        #expect(monitor.status(of: web.id).connectionRejection == nil)
+    }
+
     @Test func pausaCancelaElPollEnCursoYReanudarPolleaSinSolaparse() async throws {
         let source = ScriptedMetricsSource(clock: clock)
         let monitor = makeMonitor(source, intervals: immediate)

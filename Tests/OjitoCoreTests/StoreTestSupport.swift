@@ -7,6 +7,7 @@ actor ScriptedMetricsSource: MetricsSource {
     enum Step: Sendable {
         case ok(cpu: Double)
         case fail
+        case error(ActionError)
 
         static let ok = Step.ok(cpu: 10)
     }
@@ -61,6 +62,7 @@ actor ScriptedMetricsSource: MetricsSource {
         switch step {
         case .ok(let cpu): return .sample(server.id, at: clock.now, cpu: cpu)
         case .fail: throw ActionError.timeout
+        case .error(let error): throw error
         case nil: throw CancellationError()
         }
     }

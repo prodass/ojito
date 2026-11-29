@@ -26,6 +26,38 @@ public enum AttentionReason: Hashable, Sendable {
     case containerRestartLoop(name: String, restarts: Int)
     case containerHealthCheckFailed(name: String)
     case serverErrorsHigh(percent: Double)
+    case connectionRejected(ConnectionRejection)
+}
+
+public enum ConnectionRejection: Hashable, Sendable {
+    case hostKeyChanged(expected: String, actual: String)
+    case permissionDenied(String)
+    case unsupported(String)
+
+    public init?(_ error: any Error) {
+        switch error {
+        case ActionError.hostKeyChanged(_, let expected, let actual): self = .hostKeyChanged(expected: expected, actual: actual)
+        case let mismatch as HostKeyMismatchError: self = .hostKeyChanged(expected: mismatch.expected, actual: mismatch.actual)
+        case ActionError.permissionDenied(let message): self = .permissionDenied(message)
+        case ActionError.unsupported(let message): self = .unsupported(message)
+        default: return nil
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .hostKeyChanged: "La llave del servidor cambió: verificalo antes de volver a confiar"
+        case .permissionDenied(let message), .unsupported(let message): message
+        }
+    }
+}
+
+extension ServerStatus {
+    public var connectionRejection: ConnectionRejection? {
+        guard case .attention(let reasons) = self else { return nil }
+        for case .connectionRejected(let rejection) in reasons { return rejection }
+        return nil
+    }
 }
 
 public struct Thresholds: Hashable, Codable, Sendable {

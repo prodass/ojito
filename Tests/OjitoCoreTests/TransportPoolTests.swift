@@ -120,6 +120,44 @@ struct TransportPoolTests {
         #expect(conector.intentos == 2)
     }
 
+    @Test func unRechazoDeAutenticacionSigueVisibleDuranteElBackoff() async throws {
+        let rechazo = ActionError.permissionDenied("rechazada")
+        let conector = FakeConnector([.error(rechazo)])
+        let pool = pool(conector)
+
+        await #expect(throws: rechazo) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: rechazo) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(conector.intentos == 1)
+    }
+
+    @Test func volverAConfiarOlvidaLaLlaveYReintentaSinEsperarElBackoff() async throws {
+        let directorio = FileManager.default.temporaryDirectory.appending(path: "ojito-pool-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directorio) }
+        let knownHosts = KnownHostsStore(fileURL: directorio.appending(path: "known_hosts.json"))
+        let llaveVieja = TransportKnownHostsTests.ed25519
+        let llaveNueva = TransportKnownHostsTests.rsa
+        _ = try knownHosts.verify(host: servidor.host, port: servidor.port, openSSHKey: llaveVieja)
+        let servidor = self.servidor
+        let conector = FakeConnector()
+        let reloj = self.reloj
+        let pool = SSHConnectionPool(
+            connect: { config in
+                _ = try knownHosts.verify(host: config.host, port: config.port, openSSHKey: llaveNueva)
+                return try await conector.connect(config)
+            },
+            now: { reloj.now() },
+            knownHosts: knownHosts)
+
+        await #expect(throws: HostKeyMismatchError.self) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: HostKeyMismatchError.self) { try await pool.run("a", stdin: nil, on: servidor) }
+
+        try await pool.trustNewHostKey(of: servidor)
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+
+        #expect(conector.intentos == 1)
+        #expect(try knownHosts.verify(host: servidor.host, port: servidor.port, openSSHKey: llaveNueva) == .matches)
+    }
+
     @Test func unFalloDelCanalConLaConexionMuertaDescartaLaSesion() async throws {
         conector.encolar(.sesion(FakeSession(.fallaElCanal)))
         let pool = pool()

@@ -208,15 +208,22 @@ public final class ServerMonitor {
         let mode = pollMode(for: id)
         wakeRequests.remove(id)
         let snapshot: MetricsSnapshot?
+        var rejection: ConnectionRejection?
         do {
             snapshot = try await source.fetch(server, mode: mode)
         } catch {
             snapshot = nil
+            rejection = ConnectionRejection(error)
         }
         guard !Task.isCancelled else { return nil }
 
         guard let snapshot else {
             let date = now()
+            if let rejection {
+                health[id, default: ServerHealth()].recordRejection(rejection)
+                publishStatus(of: server)
+                return interval(for: id)
+            }
             if date >= graceUntil { health[id, default: ServerHealth()].recordFailure(at: date) }
             publishStatus(of: server)
             let failures = health[id]?.consecutiveFailures ?? 0
