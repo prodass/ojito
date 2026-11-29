@@ -34,7 +34,7 @@ struct ContainersTab: View {
             StaleDimming(freshness: store.freshness(of: .docker, for: facts.server.id), captionAlignment: .top) {
                 ContainersSection(server: facts.server, containers: containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false,
                                   memoryTotal: memoryTotal, cores: facts.cores, trends: trends, recentRestarts: recent,
-                                  actions: actions, logs: logs)
+                                  actions: actions, logs: logs, observedAt: snapshot?.timestamp)
             }
         }
         .task(id: snapshot?.sectionDates[.stats]) {
@@ -119,6 +119,7 @@ struct ContainersSection: View {
     let recentRestarts: [String: Int]
     let actions: any ServerActions
     let logs: any LogStreaming
+    var observedAt: Date?
 
     @State private var inspected: ContainerInfo?
     @State private var sort = ContainerSort.cpu
@@ -127,18 +128,7 @@ struct ContainersSection: View {
     var body: some View {
         DetailCard(title: "Contenedores Docker") {
             if let containers, !containers.isEmpty {
-                HStack(spacing: Theme.Spacing.inner) {
-                    Toggle("Solo con problemas", isOn: $onlyProblems)
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .font(Theme.Fonts.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .fixedSize()
-                    GlassSegments(options: ContainerSort.allCases, selection: $sort, style: .title, compact: true) {
-                        GlassSegmentLabel(title: $0.title, symbol: nil, badge: nil)
-                    }
-                    .accessibilityLabel("Ordenar por")
-                }
+                ContainerListControls(sort: $sort, onlyProblems: $onlyProblems)
             }
         } content: {
             content
@@ -152,64 +142,126 @@ struct ContainersSection: View {
     private var content: some View {
         switch containers {
         case nil where dockerTimedOut:
-            emptyMessage("Docker no respondió a tiempo. Se vuelve a consultar en unos segundos.", systemImage: "hourglass")
+            ContainerNote(text: "Docker no respondió a tiempo. Se vuelve a consultar en unos segundos.", systemImage: "hourglass")
         case nil:
-            emptyMessage("Docker no está instalado o no hay permisos para consultarlo.", systemImage: "shippingbox")
+            ContainerNote(text: "Docker no está instalado o no hay permisos para consultarlo.", systemImage: "shippingbox")
         case let list? where list.isEmpty:
-            emptyMessage("Sin contenedores.", systemImage: "tray")
+            ContainerNote(text: "Sin contenedores.", systemImage: "tray")
         case let list?:
-            let rows = ordered(list)
-            ViewThatFits(in: .horizontal) {
-                table(rows)
-                ScrollView(.horizontal) {
-                    table(rows).frame(width: ContainerColumns.minimumWidth)
-                }
+            ContainerTable(entries: sort.ordered(entries(list), onlyProblems: onlyProblems), scope: .server, actions: actions) {
+                inspected = $0.container
             }
         }
     }
 
-    private func table(_ rows: [ContainerInfo]) -> some View {
-        LazyVStack(spacing: 2) {
-            ContainerColumnsHeader()
-            if rows.isEmpty {
-                emptyMessage("Ningún contenedor con problemas.", systemImage: "checkmark.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-            }
-            ForEach(rows) { container in
-                ContainerRow(container: container, server: server, trend: trends[container.id],
-                             recentRestarts: recentRestarts[container.name] ?? 0, memoryTotal: memoryTotal, cores: cores, actions: actions) {
-                    inspected = container
-                }
-                .transition(.opacity)
-            }
-        }
-        .frame(minWidth: ContainerColumns.minimumWidth)
-        .animation(Theme.Motion.layout, value: rows.map(\.id))
-    }
-
-    private func ordered(_ list: [ContainerInfo]) -> [ContainerInfo] {
-        let filtered = onlyProblems ? list.filter(DetailFacts.needsAttention) : list
-        return filtered.sorted { lhs, rhs in
-            let left = DetailFacts.needsAttention(lhs), right = DetailFacts.needsAttention(rhs)
-            if left != right { return left }
-            switch sort {
-            case .cpu: return (lhs.cpuPercent ?? -1) > (rhs.cpuPercent ?? -1)
-            case .memory: return (lhs.memoryBytes ?? 0) > (rhs.memoryBytes ?? 0)
-            case .restarts: return restarts(lhs) > restarts(rhs)
-            }
+    private func entries(_ list: [ContainerInfo]) -> [ContainerTableEntry] {
+        list.map {
+            ContainerTableEntry(server: server, container: $0, trend: trends[$0.id], recentRestarts: recentRestarts[$0.name] ?? 0,
+                                memoryTotal: memoryTotal, cores: cores, observedAt: observedAt)
         }
     }
+}
 
-    private func restarts(_ container: ContainerInfo) -> (Int, Int) {
-        (recentRestarts[container.name] ?? 0, container.restartCount ?? 0)
+struct ContainerListControls: View {
+    @Binding var sort: ContainerSort
+    @Binding var onlyProblems: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.inner) {
+            Toggle("Solo con problemas", isOn: $onlyProblems)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize()
+            GlassSegments(options: ContainerSort.allCases, selection: $sort, style: .title, compact: true) {
+                GlassSegmentLabel(title: $0.title, symbol: nil, badge: nil)
+            }
+            .accessibilityLabel("Ordenar por")
+        }
     }
+}
 
-    private func emptyMessage(_ text: String, systemImage: String) -> some View {
+struct ContainerNote: View {
+    let text: String
+    let systemImage: String
+
+    var body: some View {
         Label(text, systemImage: systemImage)
             .font(Theme.Fonts.body)
             .foregroundStyle(Theme.Colors.textSecondary)
             .padding(.vertical, 8)
+    }
+}
+
+struct ContainerTableEntry: Identifiable, Equatable {
+    let server: ServerConfig
+    let container: ContainerInfo
+    let trend: ContainerTrend?
+    let recentRestarts: Int
+    let memoryTotal: UInt64
+    let cores: Int?
+    let observedAt: Date?
+
+    var id: String { "\(server.id.uuidString)/\(container.id)" }
+}
+
+extension ContainerSort {
+    func ordered(_ entries: [ContainerTableEntry], onlyProblems: Bool) -> [ContainerTableEntry] {
+        let filtered = onlyProblems ? entries.filter { DetailFacts.needsAttention($0.container) } : entries
+        return filtered.sorted { lhs, rhs in
+            let left = DetailFacts.needsAttention(lhs.container), right = DetailFacts.needsAttention(rhs.container)
+            if left != right { return left }
+            switch self {
+            case .cpu: return (lhs.container.cpuPercent ?? -1) > (rhs.container.cpuPercent ?? -1)
+            case .memory: return (lhs.container.memoryBytes ?? 0) > (rhs.container.memoryBytes ?? 0)
+            case .restarts: return Self.restarts(lhs) > Self.restarts(rhs)
+            }
+        }
+    }
+
+    private static func restarts(_ entry: ContainerTableEntry) -> (Int, Int) {
+        (entry.recentRestarts, entry.container.restartCount ?? 0)
+    }
+}
+
+enum ContainerTableScope {
+    case server, allServers
+}
+
+struct ContainerTable: View {
+    let entries: [ContainerTableEntry]
+    let scope: ContainerTableScope
+    let actions: any ServerActions
+    let select: (ContainerTableEntry) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            table
+            ScrollView(.horizontal) {
+                table.frame(width: ContainerColumns.minimumWidth(scope))
+            }
+        }
+    }
+
+    private var table: some View {
+        LazyVStack(spacing: 2) {
+            ContainerColumnsHeader(scope: scope)
+            if entries.isEmpty {
+                ContainerNote(text: "Ningún contenedor con problemas.", systemImage: "checkmark.circle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+            }
+            ForEach(entries) { entry in
+                ContainerRow(entry: entry, scope: scope, actions: actions) {
+                    select(entry)
+                }
+                .equatable()
+                .transition(.opacity)
+            }
+        }
+        .frame(minWidth: ContainerColumns.minimumWidth(scope))
+        .animation(Theme.Motion.layout, value: entries.map(\.id))
     }
 }
 
@@ -221,14 +273,23 @@ private enum ContainerColumns {
     static let memory: CGFloat = 138
     static let ports: CGFloat = 92
     static let actions: CGFloat = 60
+    static let server: CGFloat = 120
     static let spacing: CGFloat = 12
-    static let minimumWidth: CGFloat = 900
+
+    static func minimumWidth(_ scope: ContainerTableScope) -> CGFloat {
+        scope == .allServers ? 900 + server + spacing : 900
+    }
 }
 
 private struct ContainerColumnsHeader: View {
+    let scope: ContainerTableScope
+
     var body: some View {
         HStack(spacing: ContainerColumns.spacing) {
             Text("Nombre").frame(maxWidth: .infinity, alignment: .leading)
+            if scope == .allServers {
+                Text("Servidor").frame(width: ContainerColumns.server, alignment: .leading)
+            }
             Text("Estado").frame(width: ContainerColumns.state, alignment: .leading)
             Text("Uptime").frame(width: ContainerColumns.uptime, alignment: .leading)
             Text("Reinicios").frame(width: ContainerColumns.restarts, alignment: .leading)
@@ -245,17 +306,24 @@ private struct ContainerColumnsHeader: View {
     }
 }
 
-private struct ContainerRow: View {
-    let container: ContainerInfo
-    let server: ServerConfig
-    let trend: ContainerTrend?
-    let recentRestarts: Int
-    let memoryTotal: UInt64
-    let cores: Int?
+private struct ContainerRow: View, Equatable {
+    let entry: ContainerTableEntry
+    let scope: ContainerTableScope
     let actions: any ServerActions
     let showDetail: () -> Void
 
     @State private var isHovered = false
+
+    private var container: ContainerInfo { entry.container }
+    private var server: ServerConfig { entry.server }
+    private var trend: ContainerTrend? { entry.trend }
+    private var recentRestarts: Int { entry.recentRestarts }
+    private var memoryTotal: UInt64 { entry.memoryTotal }
+    private var cores: Int? { entry.cores }
+
+    nonisolated static func == (lhs: ContainerRow, rhs: ContainerRow) -> Bool {
+        lhs.entry == rhs.entry && lhs.scope == rhs.scope
+    }
 
     var body: some View {
         let needsAttention = DetailFacts.needsAttention(container)
@@ -271,6 +339,14 @@ private struct ContainerRow: View {
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
+            if scope == .allServers {
+                Text(server.name)
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(width: ContainerColumns.server, alignment: .leading)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 ContainerStateLabel(state: container.state)
                 if let health = container.health {
@@ -318,10 +394,10 @@ private struct ContainerRow: View {
                 .frame(width: ContainerColumns.ports, alignment: .leading)
             HStack(spacing: 4) {
                 Button(action: showDetail) {
-                    Image(systemName: "waveform.path.ecg.text")
+                    Image(systemName: scope == .allServers ? "arrow.up.forward.app" : "waveform.path.ecg.text")
                 }
                 .buttonStyle(RowActionButtonStyle())
-                .help("Detalle y logs de \(container.name)")
+                .help(scope == .allServers ? "Abrir \(server.name) en Contenedores" : "Detalle y logs de \(container.name)")
                 ConfirmedActionButton(
                     confirmation: "¿Reiniciar \(container.name) en \(server.name)?",
                     confirmLabel: "Reiniciar"
@@ -338,6 +414,7 @@ private struct ContainerRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(rowFill(needsAttention), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .modifier(RowOpensDetail(isEnabled: scope == .allServers, action: showDetail))
         .onHover { isHovered = $0 }
         .animation(Theme.Motion.tap, value: isHovered)
         .accessibilityElement(children: .contain)
@@ -396,6 +473,23 @@ private struct ContainerRow: View {
         case .healthy: "healthy"
         case .unhealthy: "unhealthy"
         case .starting: "iniciando"
+        }
+    }
+}
+
+private struct RowOpensDetail: ViewModifier {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .onTapGesture(perform: action)
+                .pointerStyle(.link)
+                .accessibilityAction(named: "Abrir en el Detalle", action)
+        } else {
+            content
         }
     }
 }
