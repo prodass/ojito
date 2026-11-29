@@ -8,6 +8,7 @@ actor ScriptedMetricsSource: MetricsSource {
         case ok(cpu: Double)
         case fail
         case error(ActionError)
+        case snapshot(MetricsSnapshot)
 
         static let ok = Step.ok(cpu: 10)
     }
@@ -63,6 +64,7 @@ actor ScriptedMetricsSource: MetricsSource {
         case .ok(let cpu): return .sample(server.id, at: clock.now, cpu: cpu)
         case .fail: throw ActionError.timeout
         case .error(let error): throw error
+        case .snapshot(let snapshot): return snapshot
         case nil: throw CancellationError()
         }
     }

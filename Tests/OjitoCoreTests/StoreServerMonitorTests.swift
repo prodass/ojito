@@ -133,6 +133,62 @@ struct ServerMonitorTests {
         #expect(await source.fetches.map(\.mode) == [.full, .light, .light, .light, .full])
     }
 
+    @Test func elPollLightConservaLoQueSoloTraeElFull() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .zero, slow: .seconds(3_600), provider: .seconds(3_600)))
+        monitor.setServers([web])
+        monitor.focusedServerID = web.id
+        monitor.start()
+        var full = MetricsSnapshot.sample(web.id, cpu: 10, containers: [
+            ContainerInfo(id: "a1", name: "web", image: "nginx", state: .running, cpuPercent: 12, memoryBytes: 1_024),
+        ])
+        full.processes = [ProcessUsage(pid: 42, name: "nginx", cpuPercent: 3, memoryPercent: 1)]
+        full.traffic = TrafficSummary(access: .available)
+        let light = MetricsSnapshot.sample(web.id, cpu: 20, containers: [
+            ContainerInfo(id: "a1", name: "web", image: "nginx", state: .running),
+            ContainerInfo(id: "b2", name: "cola", image: "redis", state: .running),
+        ])
+
+        await source.enqueue([.snapshot(full)], for: web.id)
+        try await waitUntil("full al enfocar") { await source.isParked(web.id, afterFetches: 2) }
+        await source.enqueue([.snapshot(light)], for: web.id)
+        try await waitUntil("light rápido") { await source.isParked(web.id, afterFetches: 3) }
+
+        let snapshot = try #require(monitor.snapshots[web.id])
+        #expect(await source.fetches.map(\.mode) == [.full, .light, .light])
+        #expect(snapshot.cpuPercent == 20)
+        #expect(snapshot.processes == full.processes)
+        #expect(snapshot.traffic == full.traffic)
+        #expect(snapshot.containers?.map(\.id) == ["a1", "b2"])
+        #expect(snapshot.containers?.first?.cpuPercent == 12)
+        #expect(snapshot.containers?.first?.memoryBytes == 1_024)
+        #expect(snapshot.containers?.last?.cpuPercent == nil)
+    }
+
+    @Test func unFullNuevoReemplazaLoQueTraiaElAnterior() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .zero, slow: .zero, provider: .seconds(3_600)))
+        monitor.setServers([web])
+        monitor.focusedServerID = web.id
+        monitor.start()
+        var first = MetricsSnapshot.sample(web.id, containers: [
+            ContainerInfo(id: "a1", name: "web", image: "nginx", state: .running, cpuPercent: 12),
+        ])
+        first.processes = [ProcessUsage(pid: 42, name: "nginx", cpuPercent: 3, memoryPercent: 1)]
+        let second = MetricsSnapshot.sample(web.id, containers: [
+            ContainerInfo(id: "a1", name: "web", image: "nginx", state: .running),
+        ])
+
+        await source.enqueue([.snapshot(first)], for: web.id)
+        try await waitUntil("primer full") { await source.isParked(web.id, afterFetches: 2) }
+        await source.enqueue([.snapshot(second)], for: web.id)
+        try await waitUntil("segundo full") { await source.isParked(web.id, afterFetches: 3) }
+
+        #expect(await source.fetches.map(\.mode) == [.full, .full, .full])
+        #expect(monitor.snapshots[web.id]?.processes == nil)
+        #expect(monitor.snapshots[web.id]?.containers?.first?.cpuPercent == nil)
+    }
+
     @Test func volverAEnfocarPideUnFullEnseguida() async throws {
         let source = ScriptedMetricsSource(clock: clock)
         let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .zero, slow: .seconds(3_600), provider: .seconds(3_600)))
