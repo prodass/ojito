@@ -10,21 +10,24 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MenuBarHeader(isLive: store.latestUpdate != nil)
+            MenuBarHeader()
             if !monitor.activeAlerts.isEmpty {
                 AlertBanner(alerts: monitor.activeAlerts)
                     .stateTransition()
             }
             ServerRowList(servers: store.servers, onSelect: openDetail)
-            Divider()
-                .overlay(Theme.Colors.bgControl)
+            Rectangle()
+                .fill(Theme.Colors.hairline)
+                .frame(height: 1)
                 .padding(.vertical, 8)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 16)
             MenuBarActions(servers: store.servers, openDashboard: openDashboard)
         }
         .frame(width: MenuBarMetrics.width)
+        .background(alignment: .top) { MenuBarMoodGlow() }
         .animation(Theme.Motion.state, value: monitor.activeAlerts)
         .environment(\.locale, Format.locale)
+        .preferredColorScheme(.dark)
         .task { monitor.start(store: store) }
     }
 
@@ -39,38 +42,86 @@ struct MenuBarView: View {
     }
 }
 
-private struct MenuBarHeader: View {
-    let isLive: Bool
+private struct MenuBarMoodGlow: View {
+    @Environment(MonitorStore.self) private var store
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        HStack {
-            Text("Servidores")
-                .font(MenuBarMetrics.titleFont)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        let mood = AmbientMood(store.worstStatus)
+        LinearGradient(colors: [mood.glow.opacity(reduceTransparency ? 0 : 0.55), .clear], startPoint: .top, endPoint: .bottom)
+            .frame(height: MenuBarMetrics.glowHeight)
+            .animation(Theme.Motion.mood, value: mood)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct MenuBarHeader: View {
+    @Environment(MonitorStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let total = store.servers.count
+        let reachable = store.servers.count { store.status(of: $0.id).isReachable }
+        let worst = store.worstStatus
+        let isLive = store.latestUpdate != nil
+        HStack(spacing: 14) {
+            ZStack {
+                RingGauge(percent: total == 0 ? 0 : Double(reachable) / Double(total) * 100,
+                          color: worst.isAlert ? Theme.statusColor(worst) : Theme.Colors.ok,
+                          diameter: MenuBarMetrics.ringDiameter, lineWidth: 4)
+                Text("\(reachable)")
+                    .font(Theme.Fonts.metricSmall)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .numericTransition(Double(reachable))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Servidores")
+                    .font(MenuBarMetrics.titleFont)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(reachable) de \(total) en línea")
+                    .font(Theme.Fonts.small)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .contentTransition(.numericText(value: Double(reachable)))
+            }
             Spacer()
             HStack(spacing: 6) {
-                Circle()
-                    .fill(isLive ? Theme.Colors.ok : Theme.Colors.textTertiary)
-                    .frame(width: 7, height: 7)
+                Image(systemName: "circle.fill")
+                    .resizable()
+                    .frame(width: 6, height: 6)
+                    .foregroundStyle(isLive ? Theme.Colors.ok : Theme.Colors.textTertiary)
+                    .shadow(color: isLive ? Theme.Colors.ok.opacity(0.8) : .clear, radius: 3)
+                    .symbolEffect(.breathe, isActive: isLive && !reduceMotion)
                     .accessibilityHidden(true)
                 Text(isLive ? "En vivo" : "Conectando…")
             }
             .font(Theme.Fonts.small)
             .foregroundStyle(Theme.Colors.textSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Theme.Colors.surface, in: Capsule())
         }
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 10, trailing: 16))
+        .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 14))
+        .animation(Theme.Motion.state, value: reachable)
     }
 }
 
 private struct AlertBanner: View {
     let alerts: [ActiveAlert]
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
+        let isDown = alerts.contains { $0.kind == .down }
+        let tint = isDown ? Theme.Colors.danger : Theme.Colors.warn
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Colors.warn)
+            Image(systemName: isDown ? "bolt.horizontal.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(tint)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.wiggle, options: .nonRepeating, value: reduceMotion ? 0 : alerts.count)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             message
@@ -81,8 +132,8 @@ private struct AlertBanner: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-        .background(Theme.Colors.warn.opacity(MenuBarMetrics.bannerOpacity), in: .rect(cornerRadius: Theme.Metrics.buttonRadius))
+        .padding(EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12))
+        .surface(radius: MenuBarMetrics.bannerRadius, tint: tint)
         .padding(EdgeInsets(top: 0, leading: 12, bottom: 10, trailing: 12))
         .accessibilityElement(children: .combine)
     }
@@ -157,8 +208,8 @@ private struct ServerRow: View {
         let status = store.status(of: server.id)
         let snapshot = store.snapshots[server.id]
         Button(action: action) {
-            HStack(spacing: 10) {
-                StatusDot(status: status, size: 9, showsHalo: false)
+            HStack(spacing: 11) {
+                StatusDot(status: status, size: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(server.name)
                         .font(MenuBarMetrics.rowTitleFont)
@@ -171,9 +222,9 @@ private struct ServerRow: View {
                 Spacer(minLength: 8)
                 MetricColumns(snapshot: status.isReachable ? snapshot : nil)
             }
-            .padding(10)
+            .padding(.horizontal, 10)
             .frame(height: MenuBarMetrics.rowHeight)
-            .background(isHovered ? MenuBarMetrics.hoverFill : .clear, in: .rect(cornerRadius: Theme.Metrics.buttonRadius))
+            .background(isHovered ? Theme.Colors.surfaceHover : .clear, in: .rect(cornerRadius: Theme.Metrics.buttonRadius, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -201,7 +252,6 @@ private struct MetricColumns: View {
             MetricColumn(label: "CPU", percent: snapshot?.cpuPercent)
             MetricColumn(label: "RAM", percent: snapshot?.memory.percent)
             MetricColumn(label: "Disco", percent: snapshot?.rootDisk?.percent)
-                .frame(width: MenuBarMetrics.diskColumnWidth, alignment: .trailing)
         }
         .font(Theme.Fonts.small)
     }
@@ -212,14 +262,17 @@ private struct MetricColumn: View {
     let percent: Double?
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
+        VStack(alignment: .trailing, spacing: 3) {
             Text(label)
+                .font(Theme.Fonts.overline)
                 .foregroundStyle(Theme.Colors.textTertiary)
             Text(Format.percent(percent))
-                .fontWeight(.semibold)
-                .monospacedDigit()
+                .font(Theme.Fonts.metricSmall)
                 .foregroundStyle(percent == nil ? Theme.Colors.textTertiary : Theme.usageTextColor(percent))
                 .numericTransition(percent?.rounded() ?? 0)
+            UsageTrack(percent: percent ?? 0)
+                .frame(width: MenuBarMetrics.microBarWidth)
+                .opacity(percent == nil ? 0 : 1)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
@@ -237,9 +290,9 @@ private struct MenuBarActions: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MenuRow(title: "Abrir dashboard", shortcut: "⌘D", action: openDashboard)
+            MenuRow(title: "Abrir dashboard", systemImage: "macwindow", shortcut: "⌘D", action: openDashboard)
                 .keyboardShortcut("d")
-            MenuRow(title: "Conectar por SSH…", shortcut: "⌘T") {
+            MenuRow(title: "Conectar por SSH…", systemImage: "terminal", shortcut: "⌘T", isExpanded: showsSSHList) {
                 withAnimation(Theme.Motion.layout) { showsSSHList.toggle() }
             }
             .keyboardShortcut("t")
@@ -247,12 +300,12 @@ private struct MenuBarActions: View {
                 sshList
                     .stateTransition()
             }
-            MenuRow(title: "Preferencias…", shortcut: "⌘,") {
+            MenuRow(title: "Preferencias…", systemImage: "gearshape", shortcut: "⌘,") {
                 openSettings()
                 NSApp.activate()
             }
             .keyboardShortcut(",")
-            MenuRow(title: "Salir", shortcut: nil) { NSApp.terminate(nil) }
+            MenuRow(title: "Salir", systemImage: "power", shortcut: "⌘Q") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         }
         .padding(EdgeInsets(top: 0, leading: 6, bottom: 8, trailing: 6))
@@ -261,7 +314,7 @@ private struct MenuBarActions: View {
     private var sshList: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(servers) { server in
-                MenuRow(title: server.name, shortcut: nil, indent: true) { connect(to: server) }
+                MenuRow(title: server.name, systemImage: "chevron.right", shortcut: nil, indent: true) { connect(to: server) }
             }
             if let sshError {
                 Text(sshError)
@@ -288,46 +341,62 @@ private struct MenuBarActions: View {
 
 private struct MenuRow: View {
     let title: String
+    let systemImage: String
     let shortcut: String?
     var indent = false
+    var isExpanded: Bool?
     let action: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .imageScale(indent ? .small : .medium)
+                    .foregroundStyle(isHovered ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                    .frame(width: MenuBarMetrics.menuIconWidth)
                 Text(title)
                     .foregroundStyle(Theme.Colors.textPrimary)
                 Spacer()
+                if let isExpanded {
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                        .rotationEffect(.degrees(isExpanded ? 0 : -90))
+                }
                 if let shortcut {
                     Text(shortcut)
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
             }
             .font(Theme.Fonts.bodyMedium)
-            .padding(.leading, indent ? 22 : 10)
+            .padding(.leading, indent ? 26 : 10)
             .padding(.trailing, 10)
             .frame(height: MenuBarMetrics.menuRowHeight)
-            .background(isHovered ? MenuBarMetrics.hoverFill : .clear, in: .rect(cornerRadius: Theme.Metrics.badgeRadius))
+            .background(isHovered ? Theme.Colors.surfaceHover : .clear, in: .rect(cornerRadius: Theme.Metrics.badgeRadius + 2, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            withAnimation(Theme.Motion.tap) { isHovered = hovering }
+        }
     }
 }
 
 enum MenuBarMetrics {
-    static let width: CGFloat = 360
-    static let rowHeight: CGFloat = 52
+    static let width: CGFloat = 368
+    static let rowHeight: CGFloat = 56
     static let menuRowHeight: CGFloat = 32
-    static let diskColumnWidth: CGFloat = 34
+    static let menuIconWidth: CGFloat = 18
+    static let microBarWidth: CGFloat = 30
+    static let ringDiameter: CGFloat = 36
+    static let glowHeight: CGFloat = 140
     static let maxVisibleRows = 8
     static let bannerMaxLines = 4
-    static let bannerOpacity = 0.14
+    static let bannerRadius: CGFloat = 14
     static let bannerText = Color(hex: 0xFFD9A0)
-    static let hoverFill = Color.white.opacity(0.06)
-    static let titleFont = Font.system(size: 14, weight: .semibold)
+    static let titleFont = Font.system(size: 15, weight: .semibold)
     static let rowTitleFont = Font.system(size: 13, weight: .semibold)
 }
 
