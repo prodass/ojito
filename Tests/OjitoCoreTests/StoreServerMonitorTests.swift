@@ -111,6 +111,62 @@ struct ServerMonitorTests {
         #expect(await source.fetches.map(\.mode) == [.light, .full])
     }
 
+    @Test func elServidorEnfocadoHaceLightRapidoYFullConLaCadenciaLenta() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .zero, slow: .seconds(10), provider: .seconds(3_600)))
+        monitor.setServers([web])
+        monitor.focusedServerID = web.id
+        monitor.start()
+
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("full al enfocar") { await source.isParked(web.id, afterFetches: 2) }
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("light rápido") { await source.isParked(web.id, afterFetches: 3) }
+        clock.advance(by: 9)
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("sigue light") { await source.isParked(web.id, afterFetches: 4) }
+        clock.advance(by: 1)
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("full a los 10 s") { await source.isParked(web.id, afterFetches: 5) }
+
+        #expect(await source.fetches.map(\.mode) == [.full, .light, .light, .light, .full])
+    }
+
+    @Test func volverAEnfocarPideUnFullEnseguida() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .zero, slow: .seconds(3_600), provider: .seconds(3_600)))
+        monitor.setServers([web, db])
+        monitor.focusedServerID = web.id
+        monitor.start()
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("full al enfocar") { await source.isParked(web.id, afterFetches: 2) }
+
+        monitor.focusedServerID = db.id
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("light sin foco") { await source.fetchCount(web.id) == 2 && monitor.snapshots[web.id] != nil }
+        monitor.focusedServerID = web.id
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("full al volver") { await source.isParked(web.id, afterFetches: 4) }
+
+        #expect(await source.fetches.filter { $0.id == web.id }.map(\.mode) == [.full, .light, .full, .light])
+    }
+
+    @Test func laEsperaDescuentaLoQueTardoElPoll() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .milliseconds(400), slow: .seconds(3_600), provider: .seconds(3_600)))
+        monitor.setServers([web])
+        monitor.focusedServerID = web.id
+        monitor.start()
+        try await waitUntil("primer poll en vuelo") { await source.isParked(web.id, afterFetches: 1) }
+
+        try await Task.sleep(for: .milliseconds(450))
+        let terminado = ContinuousClock.now
+        await source.enqueue([.ok], for: web.id)
+        try await waitUntil("siguiente poll") { await source.fetchCount(web.id) == 2 }
+
+        #expect(ContinuousClock.now - terminado < .milliseconds(300))
+    }
+
     @Test func pausaCancelaElPollEnCursoYReanudarPolleaSinSolaparse() async throws {
         let source = ScriptedMetricsSource(clock: clock)
         let monitor = makeMonitor(source, intervals: immediate)

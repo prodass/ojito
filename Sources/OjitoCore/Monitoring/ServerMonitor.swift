@@ -38,6 +38,7 @@ public final class ServerMonitor {
     public var focusedServerID: UUID? {
         didSet {
             guard let focusedServerID, focusedServerID != oldValue else { return }
+            fullRequests.insert(focusedServerID)
             pollNow(focusedServerID)
         }
     }
@@ -63,6 +64,8 @@ public final class ServerMonitor {
     @ObservationIgnored private var retiring: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var naps: [UUID: Task<Void, any Error>] = [:]
     @ObservationIgnored private var wakeRequests: Set<UUID> = []
+    @ObservationIgnored private var fullRequests: Set<UUID> = []
+    @ObservationIgnored private var lastFull: [UUID: Date] = [:]
     @ObservationIgnored private var providerPollers: [UUID: Task<Void, Never>] = [:]
 
     public init(
@@ -165,8 +168,9 @@ public final class ServerMonitor {
         pollers[id] = Task { [weak self] in
             await previous?.value
             while !Task.isCancelled {
+                let started = ContinuousClock.now
                 guard let self, let interval = await self.poll(id) else { return }
-                await self.nap(id, for: interval)
+                await self.nap(id, for: interval - (ContinuousClock.now - started))
             }
         }
         spawnProviderPoller(id)
@@ -194,12 +198,14 @@ public final class ServerMonitor {
         lastUpdate[id] = nil
         cpuHistory[id] = nil
         providerStates[id] = nil
+        lastFull[id] = nil
+        fullRequests.remove(id)
         if focusedServerID == id { focusedServerID = nil }
     }
 
     private func poll(_ id: UUID) async -> Duration? {
         guard let server = server(id) else { return nil }
-        let mode: PollMode = focusedServerID == id ? .full : .light
+        let mode = pollMode(for: id)
         wakeRequests.remove(id)
         let snapshot: MetricsSnapshot?
         do {
@@ -228,12 +234,21 @@ public final class ServerMonitor {
         return interval(for: id)
     }
 
+    private func pollMode(for id: UUID) -> PollMode {
+        guard focusedServerID == id else { return .light }
+        let date = now()
+        let due = lastFull[id].map { date.timeIntervalSince($0) >= intervals.slow / .seconds(1) } ?? true
+        guard fullRequests.remove(id) != nil || due else { return .light }
+        lastFull[id] = date
+        return .full
+    }
+
     private func interval(for id: UUID) -> Duration {
         focusedServerID == id ? intervals.fast : intervals.slow
     }
 
     private func nap(_ id: UUID, for interval: Duration) async {
-        guard !Task.isCancelled, wakeRequests.remove(id) == nil else { return }
+        guard !Task.isCancelled, wakeRequests.remove(id) == nil, interval > .zero else { return }
         let nap = Task { try await Task.sleep(for: interval) }
         naps[id] = nap
         await withTaskCancellationHandler {
