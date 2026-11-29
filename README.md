@@ -1,4 +1,4 @@
-# VPS Monitor
+# Ojito
 
 App nativa de macOS para ver en tiempo real el estado de tus VPS y actuar sobre ellos (contenedores, servicios, reboot) desde la barra de menú. Usa SSH, así que no hay que instalar nada en los servidores.
 
@@ -9,17 +9,20 @@ App nativa de macOS para ver en tiempo real el estado de tus VPS y actuar sobre 
 
 ## Requisitos
 - macOS 14+
-- Command Line Tools (`xcode-select --install`), con Swift 6. **No hace falta Xcode.**
+- Xcode (con Swift 6) seleccionado como toolchain: `sudo xcode-select -s /Applications/Xcode.app`. Con solo Command Line Tools la app no compila.
+- XcodeGen: `brew install xcodegen`.
 
 ## Uso
 ```bash
-swift run VPSMonitor -- --mock   # con datos de ejemplo
-swift test
-./scripts/bundle.sh              # build/VPSMonitor.app
+swift test                                  # tests de OjitoCore
+./scripts/bundle.sh                         # build/Ojito.app
+open build/Ojito.app --args --mock          # con datos de ejemplo
+xcodegen generate --spec App/project.yml && open App/Ojito.xcodeproj   # desarrollo en Xcode
 ```
 
 ## Arranque con Orca
-1. El repo ya viene con git y un commit inicial en `main`: crear el remoto en GitHub y hacer `git push -u origin main`.
-2. Abrir el repo en Orca y crear el worktree `f0-fundacion` con Claude Code, usando como prompt: «Ejecutá la tarea `docs/tasks/F0.md`». Mergear.
-3. Crear los 5 worktrees de la ola 1 (`w1`–`w5`), cada uno con «Ejecutá la tarea `docs/tasks/W<n>.md`», en paralelo.
-4. Mergear W1–W5 y después I1, R1 (2–3 jueces en paralelo) y V1.
+1. Crear el remoto en GitHub y hacer `git push -u origin main` (los PRs de cada worktree van contra `main`).
+2. F0 (fundación) se hace en secuencia antes de abrir worktrees. Mergear.
+3. Ola 1: los worktrees `w1`–`w4` en paralelo, cada uno con el prompt «Ejecutá la tarea `docs/tasks/W<n>.md`».
+4. Ola 2: `w5` cuando W4 esté mergeada, e `i1a` cuando W1–W3 lo estén.
+5. Después, en secuencia: I1b, I1c, R1 (2–3 jueces en paralelo) y V1. El orden completo está en `docs/PLAN.md`.

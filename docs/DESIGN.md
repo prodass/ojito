@@ -9,7 +9,7 @@ Copia de las fuentes en `docs/design/mockups/` (HTML con los datos de ejemplo de
 | Popover de menu bar | `MenuBar.dc.html` | `MenuBarView` |
 | Detalle de servidor | `Detalle.dc.html` | `DetailView` |
 
-## Tokens (implementados en `Sources/VPSMonitor/Theme/Theme.swift`)
+## Tokens (implementados en `App/Ojito/Theme/Theme.swift`)
 
 ### Colores (modo oscuro)
 | Token | Hex | Uso |

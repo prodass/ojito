@@ -1,4 +1,4 @@
-# Spec — VPS Monitor v1
+# Spec — Ojito v1
 
 ## Objetivo
 
