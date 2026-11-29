@@ -5,7 +5,6 @@ enum ServerFilter: Hashable {
     case provider(ProviderKind)
     case alerts
     case containers
-    case sshKeys
 
     var title: String {
         switch self {
@@ -13,7 +12,6 @@ enum ServerFilter: Hashable {
         case let .provider(kind): kind.displayName
         case .alerts: "Alertas"
         case .containers: "Contenedores"
-        case .sshKeys: "Llaves SSH"
         }
     }
 
@@ -22,7 +20,7 @@ enum ServerFilter: Hashable {
         case .all: true
         case let .provider(kind): server.provider?.kind == kind
         case .alerts: status.isAlert
-        case .containers, .sshKeys: false
+        case .containers: false
         }
     }
 

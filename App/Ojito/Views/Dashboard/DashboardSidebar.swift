@@ -22,8 +22,6 @@ struct DashboardSidebar: View {
                     .tag(ServerFilter.alerts)
                 Label("Contenedores", systemImage: "shippingbox")
                     .tag(ServerFilter.containers)
-                Label("Llaves SSH", systemImage: "key")
-                    .tag(ServerFilter.sshKeys)
             }
         }
         .listStyle(.sidebar)

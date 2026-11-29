@@ -5,6 +5,7 @@ struct DashboardView: View {
     @State private var filter: ServerFilter? = .all
     @State private var query = ""
     @State private var selection: UUID?
+    @State private var selectionTab = DetailTab.summary
     @State private var scrollPosition = ScrollPosition(idType: UUID.self)
     @Namespace private var hero
     @Environment(MonitorStore.self) private var store
@@ -64,18 +65,15 @@ struct DashboardView: View {
     @ViewBuilder
     private var content: some View {
         if let selection {
-            DetailView(serverID: selection)
+            DetailView(serverID: selection, initialTab: selectionTab)
                 .id(selection)
                 .transition(.opacity)
                 .onExitCommand(perform: closeDetail)
         } else {
             switch filter ?? .all {
             case .containers:
-                EmptyState(title: "Contenedores", systemImage: "shippingbox", message: "Próximamente: los contenedores de todos los servidores en un solo lugar.")
-                    .navigationTitle("Contenedores")
-            case .sshKeys:
-                EmptyState(title: "Llaves SSH", systemImage: "key", message: "Próximamente: gestión de llaves SSH.")
-                    .navigationTitle("Llaves SSH")
+                ContainersOverview { openDetail($0, tab: .containers) }
+                    .transition(.opacity)
             case let selected:
                 ServerOverview(filter: selected, query: query, scrollPosition: $scrollPosition, onSelect: openDetail)
                     .transition(.opacity)
@@ -88,6 +86,11 @@ struct DashboardView: View {
     }
 
     private func openDetail(_ id: UUID) {
+        openDetail(id, tab: .summary)
+    }
+
+    private func openDetail(_ id: UUID, tab: DetailTab) {
+        selectionTab = tab
         withAnimation(transitionAnimation) { selection = id }
     }
 
@@ -98,7 +101,7 @@ struct DashboardView: View {
 
     private func closeDetail() {
         guard let current = selection else { return }
-        scrollPosition.scrollTo(id: current, anchor: .center)
+        if filter != .containers { scrollPosition.scrollTo(id: current, anchor: .center) }
         withAnimation(transitionAnimation) { selection = nil }
     }
 }
@@ -124,7 +127,7 @@ private struct ServerOverview: View {
     }
 }
 
-private struct OverviewHeader: View {
+struct OverviewHeader: View {
     let title: String
 
     @Environment(MonitorStore.self) private var store
