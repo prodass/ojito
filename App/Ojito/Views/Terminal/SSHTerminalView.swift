@@ -32,7 +32,7 @@ struct SSHTerminalView: NSViewRepresentable {
         }
 
         func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-            connection.resize(cols: newCols, rows: newRows)
+            connection.resize(cols: newCols, rows: newRows, of: source)
         }
 
         func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {

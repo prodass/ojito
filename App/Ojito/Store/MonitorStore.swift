@@ -9,7 +9,8 @@ import os
 final class MonitorStore {
     private(set) var monitor: ServerMonitor
     private(set) var actions: any ServerActions
-    private(set) var terminalPool: SSHConnectionPool?
+    private(set) var livePool: SSHConnectionPool?
+    let terminals = TerminalSessions()
     private(set) var logs: any LogStreaming
     private(set) var isDemo: Bool
     private(set) var showsDemo: Bool
@@ -162,8 +163,9 @@ final class MonitorStore {
     }
 
     func trustNewHostKey(of server: ServerConfig) async throws {
-        guard let terminalPool else { throw ActionError.unsupported("En modo demo no hay llaves de host que confiar.") }
-        try await terminalPool.trustNewHostKey(of: server)
+        guard let livePool else { throw ActionError.unsupported("En modo demo no hay llaves de host que confiar.") }
+        terminals.close(server.id)
+        try await livePool.trustNewHostKey(of: server)
         monitor.pollNow(server.id)
     }
 
@@ -292,6 +294,7 @@ final class MonitorStore {
         let updated = configured.filter { $0.id != id }
         try repository.save(updated)
         configured = updated
+        terminals.close(id)
         applyConfigured()
         try credentials.deleteSecrets(of: id)
     }
@@ -303,7 +306,7 @@ final class MonitorStore {
         return repository
     }
 
-    private var isLive: Bool { terminalPool != nil }
+    private var isLive: Bool { livePool != nil }
 
     private var wantsDemo: Bool { forcedDemo || showsDemo }
 
@@ -317,7 +320,8 @@ final class MonitorStore {
 
     private func switchToLive() {
         do {
-            let pool = SSHConnectionPool(credentials: credentials, knownHosts: try KnownHostsStore.inApplicationSupport(), journal: journal)
+            let knownHosts = try KnownHostsStore.inApplicationSupport()
+            let pool = SSHConnectionPool(credentials: credentials, knownHosts: knownHosts, journal: journal)
             let source = SSHMetricsSource(pool: pool, journal: journal)
             replaceMonitor(
                 ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials)),
@@ -325,7 +329,8 @@ final class MonitorStore {
                 logs: SSHLogStream(pool: pool),
                 servers: configured,
                 isDemo: false)
-            terminalPool = pool
+            livePool = pool
+            terminals.use(TerminalDialer(credentials: credentials, knownHosts: knownHosts))
         } catch {
             persistenceError = "No se pudo preparar la conexión SSH: \(error.localizedDescription)"
         }
@@ -335,7 +340,8 @@ final class MonitorStore {
         let sample = Self.sample(showingDemo: wantsDemo)
         replaceMonitor(sample.monitor, actions: sample.actions, logs: sample.logs,
                        servers: sample.monitor.servers, isDemo: wantsDemo)
-        terminalPool = nil
+        livePool = nil
+        terminals.use(nil)
     }
 
     private static func sample(showingDemo: Bool) -> (monitor: ServerMonitor, actions: any ServerActions, logs: any LogStreaming) {

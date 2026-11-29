@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import OjitoCore
 import SwiftTerm
@@ -12,59 +13,99 @@ final class TerminalConnection {
         case failed(String)
     }
 
-    private static let pendingLimit = 256 * 1024
-
     private(set) var phase: Phase = .connecting
+    private(set) var attempt = UUID()
 
+    @ObservationIgnored private let dialer: TerminalDialer
+    @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var session: TerminalSession?
     @ObservationIgnored private weak var view: TerminalView?
-    @ObservationIgnored private var pending: [UInt8] = []
+    @ObservationIgnored private var scrollback = ScrollbackBuffer()
+    @ObservationIgnored private var awaitingReplay = false
     @ObservationIgnored private var size = TerminalSize.standard
+
+    init(dialer: TerminalDialer) {
+        self.dialer = dialer
+    }
+
+    func start(_ server: ServerConfig) {
+        stop()
+        scrollback = ScrollbackBuffer()
+        attempt = UUID()
+        phase = .connecting
+        task = Task { await run(server) }
+    }
+
+    func close() {
+        stop()
+        phase = .ended
+    }
 
     func attach(_ view: TerminalView) {
         self.view = view
-        guard !pending.isEmpty else { return }
-        view.feed(byteArray: pending[...])
-        pending = []
-    }
-
-    func run(server: ServerConfig, pool: SSHConnectionPool) async {
-        phase = .connecting
-        let requested = size
-        do {
-            let session = try await pool.openTerminal(on: server, size: requested)
-            self.session = session
-            if size != requested { session.resize(size) }
-            phase = .connected
-            focus()
-            for await chunk in session.output { feed(chunk) }
-            session.close()
-            if self.session === session { self.session = nil }
-            if !Task.isCancelled { phase = .ended }
-        } catch is CancellationError {
-            return
-        } catch {
-            phase = .failed(ActionFailure.message(for: error))
-        }
+        awaitingReplay = true
     }
 
     func send(_ data: ArraySlice<UInt8>) {
         session?.send(Array(data))
     }
 
-    func resize(cols: Int, rows: Int) {
+    func resize(cols: Int, rows: Int, of source: TerminalView) {
+        guard source === view, cols > 0, rows > 0 else { return }
+        replayIfNeeded()
         let next = TerminalSize(cols: cols, rows: rows)
-        guard next != size, cols > 0, rows > 0 else { return }
+        guard next != size else { return }
         size = next
         session?.resize(next)
     }
 
-    private func feed(_ chunk: [UInt8]) {
-        if let view {
-            view.feed(byteArray: chunk[...])
-        } else if pending.count + chunk.count <= Self.pendingLimit {
-            pending += chunk
+    private func stop() {
+        task?.cancel()
+        task = nil
+        session?.close()
+        session = nil
+    }
+
+    private func run(_ server: ServerConfig) async {
+        let requested = size
+        do {
+            let session = try await dialer.open(on: server, size: requested)
+            guard !Task.isCancelled else {
+                session.close()
+                return
+            }
+            self.session = session
+            if size != requested { session.resize(size) }
+            phase = .connected
+            focus()
+            for await chunk in session.output {
+                guard self.session === session else { break }
+                feed(chunk)
+            }
+            session.close()
+            guard self.session === session else { return }
+            self.session = nil
+            phase = .ended
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            phase = .failed(ActionFailure.message(for: error))
         }
+    }
+
+    private func feed(_ chunk: [UInt8]) {
+        scrollback.append(chunk)
+        guard !awaitingReplay else { return }
+        view?.feed(byteArray: chunk[...])
+    }
+
+    private func replayIfNeeded() {
+        guard awaitingReplay, let view else { return }
+        awaitingReplay = false
+        let replay = scrollback.replay
+        guard !replay.isEmpty else { return }
+        view.feed(byteArray: replay[...])
     }
 
     private func focus() {

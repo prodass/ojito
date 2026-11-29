@@ -21,7 +21,7 @@ struct DetailView: View {
     var body: some View {
         Group {
             if let facts = model?.facts {
-                TerminalSplit(server: facts.server, pool: store.terminalPool, isOpen: $isTerminalOpen) {
+                TerminalSplit(server: facts.server, sessions: store.terminals, isOpen: $isTerminalOpen) {
                     VStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: Theme.Spacing.group) {
                             DetailHeader(facts: facts, lastUpdate: store.live(facts.server.id).lastUpdate, interval: store.fastInterval) {

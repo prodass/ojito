@@ -3,11 +3,9 @@ import SwiftUI
 
 struct TerminalPanel: View {
     let server: ServerConfig
-    let pool: SSHConnectionPool?
-    let onClose: () -> Void
+    let sessions: TerminalSessions
+    let onHide: () -> Void
 
-    @State private var connection = TerminalConnection()
-    @State private var attempt = 0
     @State private var launchFailure: String?
 
     var body: some View {
@@ -18,10 +16,6 @@ struct TerminalPanel: View {
         }
         .surface(radius: Theme.Metrics.cardRadius)
         .clipShape(.rect(cornerRadius: Theme.Metrics.cardRadius, style: .continuous))
-        .task(id: attempt) {
-            guard let pool else { return }
-            await connection.run(server: server, pool: pool)
-        }
         .alert("No se pudo abrir la app de terminal", isPresented: isShowingLaunchFailure, presenting: launchFailure) { _ in
             Button("Aceptar", role: .cancel) {}
         } message: { message in
@@ -38,16 +32,16 @@ struct TerminalPanel: View {
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            TerminalPhaseBadge(phase: pool == nil ? nil : connection.phase)
+            TerminalPhaseBadge(phase: connection?.phase ?? (sessions.isAvailable ? .connecting : nil))
             Spacer(minLength: 8)
-            if canReconnect {
-                Button("Reconectar", systemImage: "arrow.clockwise") { attempt += 1 }
+            if let connection, canReconnect(connection) {
+                Button("Reconectar", systemImage: "arrow.clockwise") { connection.start(server) }
                     .help("Abrir una sesión nueva")
             }
             Button("Abrir en la app de terminal", systemImage: "arrow.up.forward.app") { openExternal() }
                 .help("Abrir en la app de terminal por defecto")
-            Button("Cerrar", systemImage: "xmark", action: onClose)
-                .help("Cerrar la terminal (⌘T)")
+            Button("Cerrar", systemImage: "xmark", action: close)
+                .help("Cerrar la sesión de terminal")
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -58,25 +52,38 @@ struct TerminalPanel: View {
 
     @ViewBuilder
     private var content: some View {
-        if pool == nil {
+        if !sessions.isAvailable {
             EmptyState(title: "Terminal no disponible", systemImage: "terminal",
                        message: "En modo demo no hay servidores reales. Agregá uno en Preferencias para abrir una terminal.")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
+        } else if let connection {
             SSHTerminalView(connection: connection)
-                .id(attempt)
+                .id(connection.attempt)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Theme.Colors.canvas)
                 .overlay { TerminalPhaseOverlay(phase: connection.phase) }
+        } else {
+            Theme.Colors.canvas
+                .overlay { TerminalPhaseOverlay(phase: .connecting) }
+                .onAppear { sessions.open(server) }
         }
     }
 
-    private var canReconnect: Bool {
+    private var connection: TerminalConnection? {
+        sessions.connection(for: server.id)
+    }
+
+    private func canReconnect(_ connection: TerminalConnection) -> Bool {
         switch connection.phase {
-        case .ended, .failed: pool != nil
+        case .ended, .failed: true
         case .connecting, .connected: false
         }
+    }
+
+    private func close() {
+        onHide()
+        sessions.close(server.id)
     }
 
     private var isShowingLaunchFailure: Binding<Bool> {

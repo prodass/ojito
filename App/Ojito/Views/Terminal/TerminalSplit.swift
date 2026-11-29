@@ -3,7 +3,7 @@ import SwiftUI
 
 struct TerminalSplit<Content: View>: View {
     let server: ServerConfig
-    let pool: SSHConnectionPool?
+    let sessions: TerminalSessions
     @Binding var isOpen: Bool
     @ViewBuilder let content: Content
 
@@ -12,7 +12,7 @@ struct TerminalSplit<Content: View>: View {
             content
                 .frame(minHeight: 200)
             if isOpen {
-                TerminalPanel(server: server, pool: pool) { isOpen = false }
+                TerminalPanel(server: server, sessions: sessions) { isOpen = false }
                     .padding([.horizontal, .bottom], Theme.Metrics.windowPadding)
                     .padding(.top, 8)
                     .frame(minHeight: 180, idealHeight: 340)
