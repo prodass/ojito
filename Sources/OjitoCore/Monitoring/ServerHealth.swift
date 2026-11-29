@@ -17,6 +17,7 @@ public struct ServerHealth: Hashable, Sendable {
     public private(set) var consecutiveFailures = 0
     public private(set) var firstFailureAt: Date?
     public private(set) var cpuHighSince: Date?
+    public private(set) var rejection: ConnectionRejection?
     private var alarmedCPU: Double?
     private var memoryAlarmed = false
     private var alarmedDisks: Set<String> = []
@@ -28,6 +29,7 @@ public struct ServerHealth: Hashable, Sendable {
 
     public mutating func recordSuccess(_ snapshot: MetricsSnapshot, thresholds: Thresholds) {
         self.snapshot = snapshot
+        rejection = nil
         consecutiveFailures = 0
         firstFailureAt = nil
         latchMetrics(snapshot, thresholds: thresholds)
@@ -36,11 +38,19 @@ public struct ServerHealth: Hashable, Sendable {
     }
 
     public mutating func recordFailure(at date: Date) {
+        rejection = nil
         consecutiveFailures += 1
         firstFailureAt = firstFailureAt ?? date
     }
 
+    public mutating func recordRejection(_ rejection: ConnectionRejection) {
+        self.rejection = rejection
+        consecutiveFailures = 0
+        firstFailureAt = nil
+    }
+
     public func status(thresholds: Thresholds, now: Date) -> ServerStatus {
+        if let rejection { return .attention([.connectionRejected(rejection)]) }
         let base = StatusEvaluator.evaluate(
             snapshot: snapshot,
             consecutiveFailures: consecutiveFailures,
@@ -135,7 +145,8 @@ private extension AttentionReason {
     var isMetric: Bool {
         switch self {
         case .cpuHigh, .memoryHigh, .diskHigh: true
-        case .serviceFailed, .containerUnhealthy, .containerRestartLoop, .containerHealthCheckFailed, .serverErrorsHigh: false
+        case .serviceFailed, .containerUnhealthy, .containerRestartLoop, .containerHealthCheckFailed, .serverErrorsHigh,
+             .connectionRejected: false
         }
     }
 }
