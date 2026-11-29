@@ -25,6 +25,7 @@ struct OjitoApp: App {
                 }
                 .animation(Theme.Motion.state, value: store.isDemo)
                 .reportsWindowVisibility { store.setSurface(.dashboard, isVisible: $0) }
+                .showsAppInDock()
                 .environment(store)
                 .environment(agent)
                 .preferredColorScheme(.dark)
@@ -36,6 +37,7 @@ struct OjitoApp: App {
         WindowGroup("Terminal", id: WindowID.terminal, for: UUID.self) { $serverID in
             if let serverID {
                 TerminalWindow(serverID: serverID)
+                    .showsAppInDock()
                     .environment(store)
                     .environment(agent)
                     .preferredColorScheme(.dark)
@@ -46,6 +48,7 @@ struct OjitoApp: App {
 
         Settings {
             SettingsView()
+                .showsAppInDock()
                 .environment(store)
                 .environment(agent)
                 .preferredColorScheme(.dark)
