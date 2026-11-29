@@ -50,12 +50,6 @@ enum Format {
         [load.one, load.five, load.fifteen].map { $0.formatted(twoDecimals) }.joined(separator: " · ")
     }
 
-    static func diskUsage(_ disk: DiskUsage) -> String {
-        let used = (Double(disk.usedBytes) / gibibyte).formatted(integer)
-        let total = (Double(disk.totalBytes) / gibibyte).formatted(integer)
-        return "\(used) / \(total) GB"
-    }
-
     static func elapsed(since date: Date, now: Date) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(date)))
         if seconds < 60 { return "\(seconds) s" }

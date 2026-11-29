@@ -91,11 +91,17 @@ public struct DiskUsage: Hashable, Codable, Sendable {
     public var mountPoint: String
     public var usedBytes: UInt64
     public var totalBytes: UInt64
-    public init(mountPoint: String, usedBytes: UInt64, totalBytes: UInt64) {
+    public var availableBytes: UInt64?
+    public init(mountPoint: String, usedBytes: UInt64, totalBytes: UInt64, availableBytes: UInt64? = nil) {
         self.mountPoint = mountPoint; self.usedBytes = usedBytes; self.totalBytes = totalBytes
+        self.availableBytes = availableBytes
+    }
+    public var freeBytes: UInt64 {
+        availableBytes ?? (totalBytes - min(usedBytes, totalBytes))
     }
     public var percent: Double {
-        totalBytes == 0 ? 0 : Double(usedBytes) / Double(totalBytes) * 100
+        let usable = availableBytes.map { usedBytes + $0 } ?? totalBytes
+        return usable == 0 ? 0 : Double(usedBytes) / Double(usable) * 100
     }
 }
 

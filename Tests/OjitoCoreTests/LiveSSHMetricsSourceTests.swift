@@ -32,7 +32,7 @@ struct LiveSSHMetricsSourceTests {
             load: LoadAverage(one: 0.66, five: 0.30, fifteen: 0.10),
             memory: MemoryUsage(usedBytes: (5_294_280 - 4_574_024) * 1024, totalBytes: 5_294_280 * 1024),
             swap: MemoryUsage(usedBytes: 0, totalBytes: 1_048_572 * 1024),
-            disks: [DiskUsage(mountPoint: "/etc/hosts", usedBytes: 46_252_359_680, totalBytes: 142_599_462_912)],
+            disks: [DiskUsage(mountPoint: "/etc/hosts", usedBytes: 46_252_359_680, totalBytes: 142_599_462_912, availableBytes: 89_028_935_680)],
             network: nil,
             uptime: 117.26,
             osName: "Debian GNU/Linux 12 (bookworm)",

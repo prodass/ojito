@@ -97,7 +97,8 @@ public enum CollectorParser {
             guard parts.count >= 6, let total = UInt64(parts[1]), let used = UInt64(parts[2]), total > 0 else { return nil }
             let mountPoint = parts[5...].joined(separator: " ")
             guard !excludedFilesystems.contains(String(parts[0])), !excludedMountPoints.contains(mountPoint) else { return nil }
-            return DiskUsage(mountPoint: mountPoint, usedBytes: used * blockSize, totalBytes: total * blockSize)
+            return DiskUsage(mountPoint: mountPoint, usedBytes: used * blockSize, totalBytes: total * blockSize,
+                             availableBytes: UInt64(parts[3]).map { $0 * blockSize })
         }
     }
 

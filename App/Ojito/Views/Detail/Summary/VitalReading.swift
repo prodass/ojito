@@ -119,7 +119,7 @@ extension VitalReading {
                 isWarning: daysUntilFull < diskFillWarningDays))
         }
         let context = worst.map { disk in
-            "\(disk.mountPoint) · \(Format.bytes(disk.totalBytes - min(disk.usedBytes, disk.totalBytes))) libres"
+            "\(disk.mountPoint) · \(Format.bytes(disk.freeBytes)) libres"
         }
         return VitalReading(
             label: "Disco", value: percentText(value), unit: "%", numeric: value ?? 0,

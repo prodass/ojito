@@ -221,16 +221,20 @@ private struct DiskRow: View {
                     .font(Theme.Fonts.mono)
                     .foregroundStyle(Theme.Colors.textPrimary)
                 Spacer()
-                Text(Format.diskUsage(disk))
-                    .font(Theme.Fonts.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Colors.textSecondary)
                 Text(Format.percent(disk.percent))
                     .font(Theme.Fonts.metricSmall)
                     .foregroundStyle(disk.percent >= threshold ? Theme.Colors.dangerText : Theme.usageTextColor(disk.percent))
                     .numericTransition(disk.percent)
             }
             UsageTrack(percent: disk.percent)
+            HStack {
+                Text("Usado \(Format.bytes(disk.usedBytes))")
+                Spacer()
+                Text("Libre \(Format.bytes(disk.freeBytes))")
+            }
+            .font(Theme.Fonts.caption)
+            .monospacedDigit()
+            .foregroundStyle(Theme.Colors.textSecondary)
             HStack(spacing: 10) {
                 if trend.count > 1 {
                     MiniSparkline(values: trend, color: Theme.Colors.disk)
@@ -249,7 +253,7 @@ private struct DiskRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Disco \(disk.mountPoint)")
-        .accessibilityValue("\(Format.diskUsage(disk)), \(Format.percent(disk.percent))\(days.map { ", \(DiskSeries.fillText($0))" } ?? "")")
+        .accessibilityValue("Usado \(Format.bytes(disk.usedBytes)), libre \(Format.bytes(disk.freeBytes)), \(Format.percent(disk.percent))\(days.map { ", \(DiskSeries.fillText($0))" } ?? "")")
     }
 
     private func spanLabel(_ trend: [Double]) -> String {

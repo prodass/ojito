@@ -31,7 +31,7 @@ struct ParsingCollectorParserTests {
         #expect(raw.memory == RawSample.Memory(totalBytes: 5_294_280 * 1024, availableBytes: 4_579_200 * 1024,
                                                swapTotalBytes: 1_048_572 * 1024, swapFreeBytes: 1_048_572 * 1024))
         #expect(raw.memory.usedBytes == (5_294_280 - 4_579_200) * 1024)
-        #expect(raw.disks == [DiskUsage(mountPoint: "/etc/hosts", usedBytes: 46_252_359_680, totalBytes: 142_599_462_912)])
+        #expect(raw.disks == [DiskUsage(mountPoint: "/etc/hosts", usedBytes: 46_252_359_680, totalBytes: 142_599_462_912, availableBytes: 89_028_935_680)])
         #expect(raw.interfaces == [RawSample.Interface(name: "tunl0", rxBytes: 0, txBytes: 0),
                                    RawSample.Interface(name: "gre0", rxBytes: 0, txBytes: 0),
                                    RawSample.Interface(name: "gretap0", rxBytes: 0, txBytes: 0),
@@ -80,7 +80,7 @@ struct ParsingCollectorParserTests {
         #expect(raw.containers == nil)
         #expect(raw.services.isEmpty)
         #expect(raw.disks.map(\.mountPoint) == ["/etc/resolv.conf", "/etc/hostname", "/etc/hosts"])
-        #expect(raw.disks.first == DiskUsage(mountPoint: "/etc/resolv.conf", usedBytes: 45_181_484 * 1024, totalBytes: 139_257_288 * 1024))
+        #expect(raw.disks.first == DiskUsage(mountPoint: "/etc/resolv.conf", usedBytes: 45_181_484 * 1024, totalBytes: 139_257_288 * 1024, availableBytes: 86_929_156 * 1024))
     }
 
     @Test func dockerSinPermisoEsNil() throws {
@@ -165,8 +165,26 @@ struct ParsingCollectorParserTests {
         /dev/sdb1      2000       1000 1000      50% /mnt/datos con espacio
         """
         let raw = try CollectorParser.parse(minimal(replacing: "DF", with: df))
-        #expect(raw.disks == [DiskUsage(mountPoint: "/", usedBytes: 250, totalBytes: 1000),
-                              DiskUsage(mountPoint: "/mnt/datos con espacio", usedBytes: 1000, totalBytes: 2000)])
+        #expect(raw.disks == [DiskUsage(mountPoint: "/", usedBytes: 250, totalBytes: 1000, availableBytes: 750),
+                              DiskUsage(mountPoint: "/mnt/datos con espacio", usedBytes: 1000, totalBytes: 2000, availableBytes: 1000)])
+    }
+
+    @Test func discoConBloquesReservadosUsaLoDisponibleComoDf() throws {
+        let df = """
+        Filesystem     1-blocks   Used Available Capacity Mounted on
+        /dev/sda1      1000       850  100       90% /
+        """
+        let disk = try #require(try CollectorParser.parse(minimal(replacing: "DF", with: df)).disks.first)
+
+        #expect(disk.freeBytes == 100)
+        #expect((disk.percent * 100).rounded() / 100 == 89.47)
+    }
+
+    @Test func discoSinDisponibleCalculaLibreSobreElTotal() {
+        let disk = DiskUsage(mountPoint: "/", usedBytes: 250, totalBytes: 1000)
+
+        #expect(disk.freeBytes == 750)
+        #expect(disk.percent == 25)
     }
 
     @Test(arguments: [
