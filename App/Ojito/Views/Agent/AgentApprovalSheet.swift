@@ -25,6 +25,14 @@ struct AgentApprovalSheet: View {
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
             }
+            if let reason = approval.reason {
+                Label(reason.explanation, systemImage: "exclamationmark.shield.fill")
+                    .font(Theme.Fonts.bodyMedium)
+                    .foregroundStyle(Theme.Colors.warnText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .help(reason.explanation)
+            }
             ScrollView {
                 Text(approval.detail)
                     .font(Theme.Fonts.mono)

@@ -13,7 +13,7 @@ public enum SensitiveCommand {
             case .destroys: "borra archivos"
             case .privileges: "usa o cambia privilegios y permisos"
             case .power: "reinicia, apaga o detiene procesos o servicios"
-            case .docker: "detiene, reinicia o borra contenedores o recursos de Docker"
+            case .docker: "detiene, reinicia o borra contenedores de Docker"
             case .packages: "instala, actualiza o quita paquetes"
             case .writesFiles: "escribe, mueve o copia archivos"
             case .readsSecrets: "puede leer secretos como llaves, credenciales o un .env"
