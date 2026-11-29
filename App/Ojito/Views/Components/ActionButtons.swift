@@ -7,6 +7,7 @@ struct ConfirmedActionButton<Content: View>: View {
         case prominentGlass
         case row
         case plain
+        case toolbar
     }
 
     let confirmation: String?
@@ -77,6 +78,8 @@ struct ConfirmedActionButton<Content: View>: View {
             button.buttonStyle(RowActionButtonStyle())
         case .plain:
             button.buttonStyle(.plain)
+        case .toolbar:
+            button
         }
     }
 

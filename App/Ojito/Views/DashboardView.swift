@@ -26,7 +26,6 @@ struct DashboardView: View {
             }
             .environment(\.heroNamespace, reduceMotion ? nil : hero)
         }
-        .searchable(text: $query, placement: .toolbar, prompt: "Buscar servidor…")
         .toolbar {
             if selection != nil {
                 ToolbarItem(placement: .navigation) {
@@ -78,6 +77,7 @@ struct DashboardView: View {
                     .transition(.opacity)
             case let selected:
                 ServerOverview(filter: selected, query: query, scrollPosition: $scrollPosition, onSelect: openDetail)
+                    .searchable(text: $query, placement: .toolbar, prompt: "Buscar servidor…")
                     .transition(.opacity)
             }
         }

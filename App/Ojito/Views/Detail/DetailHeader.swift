@@ -148,7 +148,7 @@ struct DetailToolbar: ToolbarContent {
                 confirmation: "¿Reiniciar \(server.name)?",
                 confirmLabel: "Reboot",
                 isDestructive: true,
-                appearance: .plain
+                appearance: .toolbar
             ) {
                 try await actions.reboot(server)
             }

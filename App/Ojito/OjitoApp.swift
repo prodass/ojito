@@ -30,6 +30,7 @@ struct OjitoApp: App {
                 .environment(agent)
                 .preferredColorScheme(.dark)
         }
+        .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 1180, height: 820)
         .defaultWindowPlacement { _, _ in WindowPlacement(.center) }
         .restorationBehavior(.disabled)
