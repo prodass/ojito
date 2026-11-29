@@ -4,12 +4,19 @@ import OjitoCore
 struct DetailView: View {
     @Environment(MonitorStore.self) private var store
     let serverID: UUID
+    let initialTab: DetailTab
 
     @State private var model: DetailModel?
-    @State private var tab: DetailTab = .summary
+    @State private var tab: DetailTab
     @State private var range: HistoryRange = .fifteenMinutes
     @State private var isTerminalOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(serverID: UUID, initialTab: DetailTab = .summary) {
+        self.serverID = serverID
+        self.initialTab = initialTab
+        _tab = State(initialValue: initialTab)
+    }
 
     var body: some View {
         Group {
@@ -53,7 +60,7 @@ struct DetailView: View {
         }
         .onChange(of: serverID) {
             isTerminalOpen = false
-            tab = .summary
+            tab = initialTab
         }
         .onChange(of: tab) { declareInterest() }
         .onDisappear {
