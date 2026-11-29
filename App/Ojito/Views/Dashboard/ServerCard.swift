@@ -6,11 +6,12 @@ struct ServerCard: View, Equatable {
     let status: ServerStatus
     let snapshot: MetricsSnapshot?
     let sparkline: [Double]
+    var freshness: SectionFreshness?
 
     @State private var isHovered = false
 
     nonisolated static func == (lhs: ServerCard, rhs: ServerCard) -> Bool {
-        lhs.server == rhs.server && lhs.status == rhs.status && lhs.snapshot == rhs.snapshot && lhs.sparkline == rhs.sparkline
+        lhs.server == rhs.server && lhs.status == rhs.status && lhs.snapshot == rhs.snapshot && lhs.sparkline == rhs.sparkline && lhs.freshness == rhs.freshness
     }
 
     var body: some View {
@@ -23,7 +24,7 @@ struct ServerCard: View, Equatable {
                 RejectionBlock(server: server, rejection: rejection)
                     .stateTransition()
             } else {
-                metrics
+                StaleDimming(freshness: freshness) { metrics }
                     .stateTransition()
             }
         }

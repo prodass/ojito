@@ -211,6 +211,7 @@ private struct ServerRow: View {
         let state = store.live(server.id)
         let status = state.status
         let snapshot = state.snapshot
+        let showsMetrics = status.isReachable && status.connectionRejection == nil
         Button(action: action) {
             HStack(spacing: 11) {
                 StatusDot(status: status, size: 8)
@@ -224,7 +225,9 @@ private struct ServerRow: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 8)
-                MetricColumns(snapshot: status.isReachable && status.connectionRejection == nil ? snapshot : nil)
+                StaleDimming(freshness: showsMetrics ? store.freshness(of: .core, for: server.id) : nil, captionAlignment: .center) {
+                    MetricColumns(snapshot: showsMetrics ? snapshot : nil)
+                }
             }
             .padding(.horizontal, 10)
             .frame(height: MenuBarMetrics.rowHeight)

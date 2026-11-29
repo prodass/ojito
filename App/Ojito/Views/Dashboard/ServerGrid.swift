@@ -56,6 +56,8 @@ private struct LiveServerCard: View {
     let server: ServerConfig
     let state: ServerLiveState
 
+    @Environment(MonitorStore.self) private var store
+
     private static let sparklinePoints = 60
 
     var body: some View {
@@ -63,7 +65,8 @@ private struct LiveServerCard: View {
             server: server,
             status: state.status,
             snapshot: state.snapshot,
-            sparkline: state.cpuSeries(range: .fifteenMinutes, maxPoints: Self.sparklinePoints).map(\.value))
+            sparkline: state.cpuSeries(range: .fifteenMinutes, maxPoints: Self.sparklinePoints).map(\.value),
+            freshness: store.freshness(of: .core, for: server.id))
             .equatable()
     }
 }

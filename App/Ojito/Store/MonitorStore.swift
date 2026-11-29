@@ -192,6 +192,12 @@ final class MonitorStore {
         Self.logger.info("Actualizar ahora: \(self.monitor.refreshing.count, privacy: .public) servidores pedidos")
     }
 
+    func freshness(of section: MetricSection, for id: UUID) -> SectionFreshness? {
+        guard let receivedAt = live(id).snapshot?.sectionDates[section] else { return nil }
+        let cadence = monitor.cadences.cadence(of: section, for: monitor.interest.server(id))
+        return SectionFreshness(receivedAt: receivedAt, cadence: cadence)
+    }
+
     func setSurface(_ surface: AppSurface, isVisible: Bool) {
         let changed = isVisible ? visibleSurfaces.insert(surface).inserted : visibleSurfaces.remove(surface) != nil
         guard changed else { return }
