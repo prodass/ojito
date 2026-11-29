@@ -3,8 +3,8 @@ import Testing
 
 @Suite("Comandos remotos")
 struct TransportCommandTests {
-    @Test func sinStdinElComandoNoCambia() {
-        #expect(RemoteCommand.line(for: "uptime", stdin: nil) == "uptime")
+    @Test func sinStdinLaEntradaVieneDeDevNull() {
+        #expect(RemoteCommand.line(for: "uptime; cat", stdin: nil) == "{\nuptime; cat\n} </dev/null")
     }
 
     @Test func conStdinLeeExactamenteEsosBytes() {
