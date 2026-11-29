@@ -24,7 +24,8 @@ public struct ConnectionEvent: Hashable, Sendable, Identifiable {
 
     public static func failureDescription(for error: any Error) -> String {
         switch error {
-        case let ActionError.unreachable(detail), let ActionError.permissionDenied(detail), let ActionError.unsupported(detail): detail
+        case let ActionError.unreachable(detail), let ActionError.permissionDenied(detail), let ActionError.unsupported(detail),
+             let ActionError.localCredentialUnavailable(detail): detail
         case ActionError.timeout: "No respondió a tiempo."
         case ActionError.hostKeyChanged, is HostKeyMismatchError: "La llave del servidor cambió."
         default: "Sin conexión."
@@ -64,12 +65,22 @@ public actor ConnectionJournal {
         if let count = events[server.id]?.count, count > capacity {
             events[server.id]?.removeFirst(count - capacity)
         }
+        write(kind.text, at: event.date, for: server)
+    }
+
+    public func recordPoll(_ sections: Set<MetricSection>, duration: Duration, for server: ServerConfig) {
+        let list = MetricSection.allCases.filter(sections.contains).map(\.rawValue).joined(separator: ",")
+        let milliseconds = Int((duration / .milliseconds(1)).rounded())
+        write("Poll \(list): \(milliseconds) ms", at: now(), for: server)
+    }
+
+    private func write(_ text: String, at date: Date, for server: ServerConfig) {
         guard let fileURL else { return }
         let fields = [
-            event.date.formatted(.iso8601),
+            date.formatted(.iso8601),
             server.name,
             "\(server.username)@\(server.host):\(server.port)",
-            kind.text,
+            text,
         ]
         let line = fields.map(Self.singleLine).joined(separator: " ") + "\n"
         do {

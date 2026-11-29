@@ -91,4 +91,19 @@ struct ConnectionJournalTests {
         #expect(ConnectionEvent.failureDescription(for: ActionError.timeout) == "No respondió a tiempo.")
         #expect(ConnectionEvent.failureDescription(for: CancellationError()) == "Sin conexión.")
     }
+
+    @Test func describeLaCredencialLocalIlegible() {
+        #expect(ConnectionEvent.failureDescription(for: ActionError.localCredentialUnavailable("No se pudo leer el Llavero."))
+                == "No se pudo leer el Llavero.")
+    }
+
+    @Test func registraLaDuracionDeCadaPollConSusSeccionesSoloEnElArchivo() async throws {
+        defer { cleanUp() }
+        let journal = journal()
+
+        await journal.recordPoll([.docker, .core, .stats], duration: .milliseconds(312.4), for: servidor)
+
+        #expect(try lines() == ["2027-01-15T08:00:00Z smx deploy@203.0.113.20:22432 Poll core,docker,stats: 312 ms"])
+        #expect(await journal.events(for: servidor.id).isEmpty)
+    }
 }
