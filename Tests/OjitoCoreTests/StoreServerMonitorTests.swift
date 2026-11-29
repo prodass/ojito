@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import OjitoCore
 
@@ -325,6 +326,73 @@ struct ServerMonitorTests {
         #expect(provider.recorded.contains("powerOn:77"))
         try await waitUntil("refresca el proveedor") { monitor.providerStates[db.id]?.power == .starting }
         #expect(!monitor.canPowerOn(db.id))
+    }
+
+    @Test func cargarElTokenDespuesSeAplicaSinReiniciar() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let provider = FakeProvider(power: .off)
+        let token = Mutex<Bool>(false)
+        let monitor = makeMonitor(source, intervals: sleepy) { server in
+            server.provider != nil && token.withLock { $0 } ? provider : nil
+        }
+        monitor.setServers([db])
+        monitor.start()
+        try await waitUntil("primer poll") { await source.isParked(db.id) }
+        #expect(monitor.providerStates[db.id] == nil)
+
+        token.withLock { $0 = true }
+        monitor.refreshProvider(db.id)
+
+        try await waitUntil("estado con el token nuevo") { monitor.providerStates[db.id]?.power == .off }
+    }
+
+    @Test func rotarOBorrarElTokenLlegaAlPoller() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let viejo = FakeProvider(power: .off)
+        let nuevo = FakeProvider(power: .running)
+        let actual = Mutex<FakeProvider?>(viejo)
+        let monitor = makeMonitor(source, intervals: sleepy) { _ in actual.withLock { $0 } }
+        monitor.setServers([db])
+        monitor.start()
+        try await waitUntil("estado con el token viejo") { monitor.providerStates[db.id]?.power == .off }
+
+        actual.withLock { $0 = nuevo }
+        monitor.refreshProvider(db.id)
+        try await waitUntil("estado con el token rotado") { monitor.providerStates[db.id]?.power == .running }
+
+        actual.withLock { $0 = nil }
+        monitor.refreshProvider(db.id)
+        try await waitUntil("sin token no hay estado") { monitor.providerStates[db.id] == nil }
+        #expect(viejo.recorded == ["state:77"])
+    }
+
+    @Test func elPollerDelProveedorReleeElTokenEnCadaVuelta() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let viejo = FakeProvider(power: .off)
+        let nuevo = FakeProvider(power: .running)
+        let actual = Mutex<FakeProvider>(viejo)
+        let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .seconds(3_600), slow: .seconds(3_600), provider: .milliseconds(20))) { _ in
+            actual.withLock { $0 }
+        }
+        monitor.setServers([db])
+        monitor.start()
+        try await waitUntil("estado con el token viejo") { monitor.providerStates[db.id]?.power == .off }
+
+        actual.withLock { $0 = nuevo }
+
+        try await waitUntil("estado con el token nuevo") { monitor.providerStates[db.id]?.power == .running }
+    }
+
+    @Test func encenderConElMonitorDetenidoNoLevantaElPollerDelProveedor() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let provider = FakeProvider(power: .off)
+        let monitor = makeMonitor(source, intervals: ServerMonitor.Intervals(fast: .seconds(3_600), slow: .seconds(3_600), provider: .milliseconds(20))) { _ in provider }
+        monitor.setServers([db])
+
+        try await monitor.powerOn(db.id)
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(provider.recorded == ["powerOn:77"])
     }
 
     @Test func encenderSinProveedorFalla() async throws {
