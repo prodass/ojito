@@ -53,25 +53,31 @@ private struct DetailBottomSections: View {
 
     var body: some View {
         let snapshot = store.snapshots[server.id]
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Theme.Metrics.cardGap) {
-                containers(snapshot).frame(minWidth: 600)
-                services(snapshot).frame(minWidth: 280, maxWidth: 360)
+        VStack(spacing: Theme.Metrics.cardGap) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Theme.Metrics.cardGap) {
+                    containers(snapshot).frame(minWidth: 600)
+                    services(snapshot).frame(minWidth: 280, maxWidth: 360)
+                }
+                VStack(spacing: Theme.Metrics.cardGap) {
+                    containers(snapshot)
+                    services(snapshot)
+                    ProcessesSection(processes: snapshot?.processes)
+                }
             }
-            VStack(spacing: Theme.Metrics.cardGap) {
-                containers(snapshot)
-                services(snapshot)
-                ProcessesSection(processes: snapshot?.processes)
-            }
+            TrafficSection(server: server, traffic: snapshot?.traffic)
         }
     }
 
     private func containers(_ snapshot: MetricsSnapshot?) -> some View {
-        ContainersSection(server: server, containers: snapshot?.containers, actions: store.actions)
+        ContainersSection(
+            server: server, containers: snapshot?.containers, actions: store.actions, logs: store.logs,
+            onVisibleChange: { store.setVisibleContainers($0, on: server.id) },
+            onInspect: { store.setInspectedContainer($0, on: server.id) })
     }
 
     private func services(_ snapshot: MetricsSnapshot?) -> some View {
-        ServicesSection(server: server, services: snapshot?.services ?? [], disks: snapshot?.disks ?? [], actions: store.actions)
+        ServicesSection(server: server, services: snapshot?.services ?? [], disks: snapshot?.disks ?? [], actions: store.actions, logs: store.logs)
     }
 }
 

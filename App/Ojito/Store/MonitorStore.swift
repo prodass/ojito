@@ -8,6 +8,7 @@ import OjitoCore
 final class MonitorStore {
     private(set) var monitor: ServerMonitor
     private(set) var actions: any ServerActions
+    private(set) var logs: any LogStreaming
     private(set) var isDemo: Bool
     private(set) var persistenceError: String?
 
@@ -18,6 +19,10 @@ final class MonitorStore {
     @ObservationIgnored private let notifiesInDemo: Bool
     private(set) var configured: [ServerConfig]
     @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
+    @ObservationIgnored private var statsSource: SSHMetricsSource?
+    @ObservationIgnored private var visibleContainers: [UUID: Set<String>] = [:]
+    @ObservationIgnored private var inspectedContainers: [UUID: String] = [:]
+    @ObservationIgnored private var statsPush: Task<Void, Never>?
 
     private init(
         repository: ServerRepository?,
@@ -38,6 +43,7 @@ final class MonitorStore {
         let demo = Self.demo()
         monitor = demo.monitor
         actions = demo.actions
+        logs = demo.logs
         isDemo = true
         if let defaults { apply(MonitorPreferences.load(from: defaults)) }
         if !forcedDemo, !configured.isEmpty { switchToLive() }
@@ -233,9 +239,12 @@ final class MonitorStore {
     private func switchToLive() {
         do {
             let pool = SSHConnectionPool(credentials: credentials, knownHosts: try KnownHostsStore.inApplicationSupport())
+            let source = SSHMetricsSource(pool: pool)
             replaceMonitor(
-                ServerMonitor(source: SSHMetricsSource(pool: pool), providers: ServerMonitor.credentialProviders(credentials)),
+                ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials)),
                 actions: SSHActions(pool: pool, credentials: credentials),
+                logs: SSHLogStream(pool: pool),
+                statsSource: source,
                 servers: configured,
                 isDemo: false)
         } catch {
@@ -245,17 +254,24 @@ final class MonitorStore {
 
     private func switchToDemo() {
         let demo = Self.demo()
-        replaceMonitor(demo.monitor, actions: demo.actions, servers: MockMetricsSource.servers, isDemo: true)
+        replaceMonitor(demo.monitor, actions: demo.actions, logs: demo.logs, statsSource: nil, servers: MockMetricsSource.servers, isDemo: true)
     }
 
-    private static func demo() -> (monitor: ServerMonitor, actions: any ServerActions) {
+    private static func demo() -> (monitor: ServerMonitor, actions: any ServerActions, logs: any LogStreaming) {
         let mock = MockMetricsSource()
         let monitor = ServerMonitor(source: mock)
         monitor.setServers(MockMetricsSource.servers)
-        return (monitor, mock)
+        return (monitor, mock, MockLogStream())
     }
 
-    private func replaceMonitor(_ next: ServerMonitor, actions: any ServerActions, servers: [ServerConfig], isDemo: Bool) {
+    private func replaceMonitor(
+        _ next: ServerMonitor,
+        actions: any ServerActions,
+        logs: any LogStreaming,
+        statsSource: SSHMetricsSource?,
+        servers: [ServerConfig],
+        isDemo: Bool
+    ) {
         let previous = monitor
         let wasRunning = previous.isRunning
         previous.stop()
@@ -265,9 +281,36 @@ final class MonitorStore {
         next.setServers(servers)
         monitor = next
         self.actions = actions
+        self.logs = logs
+        self.statsSource = statsSource
         self.isDemo = isDemo
+        visibleContainers = [:]
+        inspectedContainers = [:]
         wireNotifications()
         if wasRunning { next.start() }
+    }
+
+    func setVisibleContainers(_ ids: Set<String>, on serverID: UUID) {
+        guard visibleContainers[serverID, default: []] != ids else { return }
+        visibleContainers[serverID] = ids.isEmpty ? nil : ids
+        pushStatsTargets(for: serverID)
+    }
+
+    func setInspectedContainer(_ id: String?, on serverID: UUID) {
+        guard inspectedContainers[serverID] != id else { return }
+        inspectedContainers[serverID] = id
+        pushStatsTargets(for: serverID)
+    }
+
+    private func pushStatsTargets(for serverID: UUID) {
+        guard let statsSource else { return }
+        var targets = visibleContainers[serverID] ?? []
+        if let inspected = inspectedContainers[serverID] { targets.insert(inspected) }
+        let previous = statsPush
+        statsPush = Task {
+            await previous?.value
+            await statsSource.setStatsTargets(targets, for: serverID)
+        }
     }
 
     private func wireNotifications() {

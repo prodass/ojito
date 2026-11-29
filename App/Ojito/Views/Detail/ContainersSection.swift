@@ -5,8 +5,12 @@ struct ContainersSection: View {
     let server: ServerConfig
     let containers: [ContainerInfo]?
     let actions: any ServerActions
+    let logs: any LogStreaming
+    var onVisibleChange: (Set<String>) -> Void = { _ in }
+    var onInspect: (String?) -> Void = { _ in }
 
-    @State private var logsTarget: ContainerInfo?
+    @State private var inspected: ContainerInfo?
+    @State private var visible: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -26,8 +30,14 @@ struct ContainersSection: View {
         .padding(Theme.Metrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
-        .sheet(item: $logsTarget) { container in
-            LogsSheet(container: container, server: server, actions: actions)
+        .sheet(item: $inspected) { container in
+            ContainerInsightsSheet(server: server, containerID: container.id, logs: logs)
+        }
+        .onChange(of: inspected?.id) { onInspect(inspected?.id) }
+        .onChange(of: visible) { onVisibleChange(visible) }
+        .onDisappear {
+            onVisibleChange([])
+            onInspect(nil)
         }
     }
 
@@ -39,13 +49,15 @@ struct ContainersSection: View {
         case let list? where list.isEmpty:
             emptyMessage("Sin contenedores.", systemImage: "tray")
         case let list?:
-            VStack(spacing: 2) {
+            LazyVStack(spacing: 2) {
                 ContainerColumnsHeader()
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, container in
                     ContainerRow(container: container, server: server, actions: actions) {
-                        logsTarget = container
+                        inspected = container
                     }
                     .staggeredAppearance(index: index)
+                    .onAppear { visible.insert(container.id) }
+                    .onDisappear { visible.remove(container.id) }
                 }
             }
         }
@@ -133,7 +145,7 @@ private struct ContainerRow: View {
                 .frame(width: ContainerColumns.memory, alignment: .trailing)
             HStack(spacing: 6) {
                 Button(action: showLogs) {
-                    Label("Logs", systemImage: "text.alignleft")
+                    Label("Detalle", systemImage: "waveform.path.ecg.text")
                 }
                 .buttonStyle(RowActionButtonStyle())
                 ConfirmedActionButton(
@@ -202,7 +214,7 @@ private struct ContainerStateLabel: View {
 }
 
 #Preview {
-    ContainersSection(server: PreviewData.server, containers: PreviewData.snapshot.containers, actions: MockMetricsSource())
+    ContainersSection(server: PreviewData.server, containers: PreviewData.snapshot.containers, actions: MockMetricsSource(), logs: MockLogStream())
         .environment(\.locale, Format.locale)
         .padding(24)
         .frame(width: 820)
