@@ -47,12 +47,13 @@ public struct ContainerHistory: Hashable, Sendable {
 }
 
 public enum HistoryRange: Sendable, CaseIterable {
-    case minutes15, hour1, hours24
+    case minutes15, hour1, hours6, hours24
 
     public var duration: TimeInterval {
         switch self {
         case .minutes15: 15 * 60
         case .hour1: 60 * 60
+        case .hours6: 6 * 60 * 60
         case .hours24: 24 * 60 * 60
         }
     }

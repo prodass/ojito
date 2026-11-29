@@ -89,6 +89,18 @@ struct HistoryMetricsHistoryTests {
         #expect(day.count == 90)
     }
 
+    @Test func seisHorasRecortaMinutosFueraDeRango() async {
+        let history = MetricsHistory()
+        for minute in 0..<500 {
+            await history.record(snapshot(at: start + Double(minute * 60), cpu: Double(minute)))
+        }
+        let now = start + 499 * 60
+        let six = await history.series(.cpu, server: server, range: .hours6, now: now)
+
+        #expect(HistoryRange.hours6.duration == 6 * 60 * 60)
+        #expect(six.map(\.value) == (140..<500).map(Double.init))
+    }
+
     @Test func veinticuatroHorasNoPasaDe1440Puntos() async {
         let history = MetricsHistory()
         for minute in 0..<1500 {
