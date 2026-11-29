@@ -41,14 +41,15 @@ struct DashboardView: View {
                 ToolbarItem(placement: .primaryAction) {
                     RefreshButton(isRefreshing: store.isRefreshingAny, help: "Actualizar todos los servidores", action: store.refreshAll)
                 }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                SettingsLink {
-                    Label("Agregar servidor", systemImage: "plus")
-                        .labelStyle(.titleAndIcon)
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+                ToolbarItem(placement: .primaryAction) {
+                    SettingsLink {
+                        Label("Agregar servidor", systemImage: "plus")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .help("Agregar un servidor en Preferencias")
                 }
-                .buttonStyle(.glassProminent)
-                .help("Agregar un servidor en Preferencias")
             }
         }
         .frame(minWidth: 900, minHeight: 560)

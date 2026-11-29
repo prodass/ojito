@@ -128,19 +128,20 @@ struct DetailToolbar: ToolbarContent {
     let toggleImmersive: () -> Void
 
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItem(placement: .primaryAction) {
             RefreshButton(isRefreshing: isRefreshing, help: "Actualizar \(server.name) ahora", action: refresh)
+        }
 
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+
+        ToolbarItem(placement: .primaryAction) {
             TerminalToggleButton(isImmersive: isImmersive, toggle: toggleImmersive)
                 .labelStyle(.titleAndIcon)
+        }
 
-            Button {
-            } label: {
-                Label("Snapshot", systemImage: "camera.aperture")
-            }
-            .disabled(true)
-            .help("Snapshot: próximamente")
+        ToolbarSpacer(.fixed, placement: .primaryAction)
 
+        ToolbarItem(placement: .primaryAction) {
             ConfirmedActionButton(
                 title: "Reboot",
                 systemImage: "power",
