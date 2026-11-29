@@ -60,7 +60,8 @@ public struct RecorderLine: Equatable, Sendable {
     }
 
     private init(reading text: String) throws {
-        guard !text.contains(where: \.isNewline), let timestamp = Self.timestamp(in: text) else { throw Invalid.line }
+        guard !text.contains(where: \.isNewline), !text.utf8.contains(0),
+              let timestamp = Self.timestamp(in: text) else { throw Invalid.line }
         self.text = text
         self.timestamp = timestamp
         var records = text.split(separator: "\t", omittingEmptySubsequences: false).makeIterator()

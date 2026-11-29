@@ -53,6 +53,7 @@ public actor HistoryStore {
     private static let heartbeat = SeriesKey(kind: .load)
     private static let stepSeconds: Int64 = 120
     private static let tenMinuteSeconds: Int64 = 600
+    private static let recorderLast = "recorderLast"
     private let fileURL: URL?
     private let now: @Sendable () -> Date
     private var database: SQLiteDatabase?
@@ -88,6 +89,11 @@ public actor HistoryStore {
         guard !forgotten.contains(server), status == .ready,
               let time = Self.seconds(snapshot.timestamp) else { return }
         defer { maintainIfDue() }
+        if let latest = recorderCursor(server: server), time <= latest + Self.tenMinuteSeconds {
+            servers[server]?.bucket = nil
+            servers[server]?.open.removeAll(keepingCapacity: true)
+            return
+        }
         let bucket = time / Self.stepSeconds
         if let previous = servers[server]?.bucket, bucket != previous {
             guard bucket > previous, close(server, bucket: previous) else { return }
@@ -100,6 +106,54 @@ public actor HistoryStore {
                 servers[server]?.open[key]?.add(value, at: time)
             }
         }
+    }
+
+    public func recorderCursor(server: UUID) -> Int64? {
+        guard !forgotten.contains(server) else { return nil }
+        return access { database in
+            try Self.readRecorderLast(server, in: database).flatMap(RecorderLine.timestamp(in:))
+        } ?? nil
+    }
+
+    public func recordRecorder(_ lines: [RecorderLine], server: UUID) {
+        guard !lines.isEmpty, !forgotten.contains(server), status == .ready else { return }
+        defer { maintainIfDue() }
+        var didImport = false
+        let imported: Void? = access { database in
+            try database.transaction {
+                var previous = try Self.readRecorderLast(server, in: database).flatMap(RecorderLine.parse)
+                var ids: [SeriesKey: Int64] = [:]
+                var firstChanged: Int64?
+                var lastChanged: Int64?
+                for line in lines.sorted(by: { $0.timestamp < $1.timestamp }) {
+                    guard previous.map({ line.timestamp > $0.timestamp }) ?? true else { continue }
+                    let bucket = line.timestamp / Self.stepSeconds
+                    if let old = previous {
+                        try Self.recordRecorderGap(from: old, to: line, server: server, in: database)
+                        for (key, value) in RecorderSeries.samples(from: old, to: line, server: server) {
+                            guard let encoded = key.kind.encode(value) else { continue }
+                            let id = try ids[key] ?? Self.cursor(for: key, server: server, in: database).id
+                            ids[key] = id
+                            try Self.writeStep(series: id, bucket: bucket, avg: encoded, peak: encoded, source: 1, in: database)
+                            firstChanged = firstChanged ?? bucket
+                            lastChanged = bucket
+                        }
+                    }
+                    try Self.writeProcesses(line.processes, server: server, bucket: bucket, in: database)
+                    previous = line
+                    didImport = true
+                }
+                guard didImport, let latest = previous else { return }
+                try database.write("""
+                    INSERT INTO cursor (server, name, value) VALUES (?1, ?2, ?3)
+                    ON CONFLICT (server, name) DO UPDATE SET value = excluded.value
+                    """, [.text(server.uuidString), .text(Self.recorderLast), .text(latest.text)])
+                if let firstChanged, let lastChanged {
+                    try Self.refreshCompactedWindows(server, from: firstChanged, through: lastChanged, at: now(), in: database)
+                }
+            }
+        }
+        if imported != nil, didImport { servers[server]?.closed.removeAll(keepingCapacity: true) }
     }
 
     public func noteUnreachable(server: UUID, at date: Date) {
@@ -174,6 +228,8 @@ public actor HistoryStore {
                 try database.write("DELETE FROM step WHERE series IN (SELECT id FROM series WHERE server = ?1)", server)
                 try database.write("DELETE FROM tenMinute WHERE series IN (SELECT id FROM series WHERE server = ?1)", server)
                 try database.write("DELETE FROM gap WHERE server = ?1", server)
+                try database.write("DELETE FROM processSample WHERE server = ?1", server)
+                try database.write("DELETE FROM cursor WHERE server = ?1", server)
                 try database.write("DELETE FROM series WHERE server = ?1", server)
             }
         }) != nil {
@@ -196,8 +252,7 @@ public actor HistoryStore {
                                                until: aggregate.first, failures: buffer.failures, in: database)
                         }
                     }
-                    try database.write("INSERT INTO step (series, bucket, avg, peak, source) VALUES (?1, ?2, ?3, ?4, ?5)",
-                                       [.integer(cursor.id), .integer(bucket), .integer(average), .integer(peak), .integer(0)])
+                    try Self.writeStep(series: cursor.id, bucket: bucket, avg: average, peak: peak, source: 0, in: database)
                     cursor.bucket = bucket
                     cursor.date = aggregate.last
                     buffer.closed[key] = cursor
@@ -229,16 +284,59 @@ public actor HistoryStore {
         return SeriesCursor(id: id)
     }
 
+    private static func writeStep(series: Int64, bucket: Int64, avg: Int64, peak: Int64, source: Int64,
+                                  in database: SQLiteDatabase) throws {
+        try database.write("""
+            INSERT INTO step (series, bucket, avg, peak, source) VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT (series, bucket) DO UPDATE SET avg = excluded.avg, peak = excluded.peak, source = excluded.source
+            WHERE excluded.source >= step.source
+            """, [.integer(series), .integer(bucket), .integer(avg), .integer(peak), .integer(source)])
+    }
+
+    private static func readRecorderLast(_ server: UUID, in database: SQLiteDatabase) throws -> String? {
+        try database.rows("SELECT value FROM cursor WHERE server = ?1 AND name = ?2",
+                          [.text(server.uuidString), .text(recorderLast)]) { text($0, at: 0) }.first
+    }
+
+    private static func writeProcesses(_ processes: [RecorderLine.Process], server: UUID, bucket: Int64,
+                                       in database: SQLiteDatabase) throws {
+        let key: [SQLiteDatabase.Value] = [.text(server.uuidString), .integer(bucket)]
+        try database.write("DELETE FROM processSample WHERE server = ?1 AND bucket = ?2", key)
+        for (rank, process) in processes.enumerated() {
+            guard let cpu = process.cpu.flatMap(Int64.init(exactly:)),
+                  let memory = process.memory.flatMap(Int64.init(exactly:)) else { continue }
+            try database.write("""
+                INSERT INTO processSample (server, bucket, rank, cpu, memory, user, command)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                """, key + [.integer(Int64(rank)), .integer(cpu), .integer(memory), .text(process.user), .text(process.command)])
+        }
+    }
+
+    private static func recordRecorderGap(from old: RecorderLine, to new: RecorderLine, server: UUID,
+                                          in database: SQLiteDatabase) throws {
+        let oldBucket = old.timestamp / stepSeconds
+        let bucket = new.timestamp / stepSeconds
+        if bucket - oldBucket > 2 {
+            try writeGap(server: server, start: (oldBucket + 1) * stepSeconds, end: bucket * stepSeconds,
+                         reason: .recorderStopped, in: database)
+        } else if let boot = old.bootTime, let nextBoot = new.bootTime, boot != nextBoot {
+            try writeGap(server: server, start: old.timestamp, end: new.timestamp, reason: .recorderStopped, in: database)
+        }
+    }
+
     private static func insertGap(server: UUID, previous: Int64, bucket: Int64, since: Int64?,
                                   until: Int64, failures: [Int64], in database: SQLiteDatabase) throws {
         let previousSample = since ?? previous * stepSeconds
         let unreachable = failures.contains { previousSample < $0 && $0 < until }
         let reason: Gap.Reason = unreachable ? .unreachable : .notMonitored
+        try writeGap(server: server, start: (previous + 1) * stepSeconds, end: bucket * stepSeconds, reason: reason, in: database)
+    }
+
+    private static func writeGap(server: UUID, start: Int64, end: Int64, reason: Gap.Reason, in database: SQLiteDatabase) throws {
         try database.write("""
             INSERT INTO gap (server, start, end, reason) VALUES (?1, ?2, ?3, ?4)
             ON CONFLICT (server, start) DO UPDATE SET end = MAX(end, excluded.end), reason = MAX(reason, excluded.reason)
-            """, [.text(server.uuidString), .integer((previous + 1) * stepSeconds), .integer(bucket * stepSeconds),
-                  .integer(reason.rawValue)])
+            """, [.text(server.uuidString), .integer(start), .integer(end), .integer(reason.rawValue)])
     }
 
     private func access<T>(_ operation: (SQLiteDatabase) throws -> T) -> T? {
@@ -287,13 +385,12 @@ public actor HistoryStore {
               let oldestStep = firstBucket(date - Range.days30.duration, width: stepSeconds),
               let oldestFullWindow = firstBucket(date - Range.days30.duration, width: tenMinuteSeconds),
               let oldestRollup = firstBucket(date - Range.year1.duration, width: tenMinuteSeconds),
-              let oldestGap = firstBucket(date - Range.year1.duration, width: 1) else { return }
+              let oldestGap = firstBucket(date - Range.year1.duration, width: 1),
+              let oldestCursor = firstBucket(date - Range.days30.duration, width: 1) else { return }
         let stepsPerWindow = tenMinuteSeconds / stepSeconds
         try database.transaction {
             try database.write("""
-                INSERT OR REPLACE INTO tenMinute (series, bucket, avg, peak, source)
-                SELECT data.series, data.bucket / ?1, CAST(ROUND(AVG(data.avg)) AS INTEGER), MAX(data.peak), ?5
-                FROM series AS catalog CROSS JOIN step AS data
+                \(rollupSelection)
                 WHERE data.series = catalog.id
                   AND data.bucket >= COALESCE((SELECT MAX(bucket) FROM tenMinute WHERE series = catalog.id) * ?1, ?2)
                   AND data.bucket < ?3
@@ -302,15 +399,48 @@ public actor HistoryStore {
                   ))
                 GROUP BY data.series, data.bucket / ?1
                 """, [.integer(stepsPerWindow), .integer(.min), .integer(lastOpen * stepsPerWindow),
-                      .integer(oldestFullWindow * stepsPerWindow), .integer(0)])
+                      .integer(oldestFullWindow * stepsPerWindow)])
             let series = try database.rows("SELECT id FROM series") { sqlite3_column_int64($0, 0) }
             for id in series {
                 try database.write("DELETE FROM step WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestStep)])
                 try database.write("DELETE FROM tenMinute WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestRollup)])
             }
             try database.write("DELETE FROM gap WHERE end < ?1", [.integer(oldestGap)])
+            try database.write("""
+                DELETE FROM processSample WHERE server IN (SELECT DISTINCT server FROM processSample) AND bucket < ?1
+                """, [.integer(oldestStep)])
+            let recorders = try database.rows("SELECT server, value FROM cursor WHERE name = ?1", [.text(recorderLast)]) {
+                (text($0, at: 0), RecorderLine.timestamp(in: text($0, at: 1)))
+            }
+            for (server, time) in recorders where (time ?? .min) < oldestCursor {
+                try database.write("DELETE FROM cursor WHERE server = ?1 AND name = ?2", [.text(server), .text(recorderLast)])
+            }
         }
         try database.exec("PRAGMA incremental_vacuum")
+    }
+
+    private static let rollupSelection = """
+        INSERT OR REPLACE INTO tenMinute (series, bucket, avg, peak, source)
+        SELECT data.series, data.bucket / ?1,
+               CAST(ROUND(COALESCE(AVG(data.avg) FILTER (WHERE data.source = 1), AVG(data.avg))) AS INTEGER),
+               COALESCE(MAX(data.peak) FILTER (WHERE data.source = 1), MAX(data.peak)), MAX(data.source)
+        FROM series AS catalog CROSS JOIN step AS data
+        """
+
+    private static func refreshCompactedWindows(_ server: UUID, from first: Int64, through last: Int64, at date: Date,
+                                                in database: SQLiteDatabase) throws {
+        guard let oldestFullWindow = firstBucket(date - Range.days30.duration, width: tenMinuteSeconds) else { return }
+        let width = tenMinuteSeconds / stepSeconds
+        let lower = max(oldestFullWindow, first / width) * width
+        let upper = (last / width + 1) * width
+        guard lower < upper else { return }
+        try database.write("""
+            \(rollupSelection)
+            WHERE data.series = catalog.id AND catalog.server = ?2
+              AND data.bucket >= ?3 AND data.bucket < ?4
+              AND data.bucket / ?1 <= (SELECT MAX(bucket) FROM tenMinute WHERE series = catalog.id)
+            GROUP BY data.series, data.bucket / ?1
+            """, [.integer(width), .text(server.uuidString), .integer(lower), .integer(upper)])
     }
 
     private func openIfNeeded() {
@@ -319,7 +449,7 @@ public actor HistoryStore {
             try Self.prepareFile(at: fileURL)
             let database = try SQLiteDatabase(path: fileURL.path(percentEncoded: false))
             let version = try database.rows("PRAGMA user_version") { sqlite3_column_int64($0, 0) }.first ?? 0
-            guard (0...1).contains(version) else {
+            guard (0...2).contains(version) else {
                 disabled = .unsupportedVersion(version)
                 return
             }
