@@ -57,6 +57,13 @@ public actor MetricsHistory {
         return points.filter { $0.date > cutoff }
     }
 
+    public func cpuSparkline(server: UUID, now: Date) -> [HistoryPoint] {
+        let fine = series(.cpu, server: server, range: .minutes15, now: now)
+        let coarse = series(.cpu, server: server, range: .hours24, now: now)
+        guard let firstFine = fine.first?.date else { return coarse }
+        return coarse.filter { $0.date.addingTimeInterval(60) <= firstFine } + fine
+    }
+
     public func forget(_ id: UUID) {
         tracks[id] = nil
     }

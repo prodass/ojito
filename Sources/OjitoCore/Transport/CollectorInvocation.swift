@@ -13,8 +13,10 @@ public enum CollectorInvocation {
         return "sh -s -- " + ShellQuote.join([modeArgument] + services)
     }
 
+    private static let loadedScript = Result { try String(contentsOf: scriptURL(), encoding: .utf8) }
+
     public static func script() throws -> String {
-        try String(contentsOf: scriptURL(), encoding: .utf8)
+        try loadedScript.get()
     }
 
     static func scriptURL() throws -> URL {
