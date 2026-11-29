@@ -242,6 +242,18 @@ struct TransportPoolTests {
         #expect(resultado == propio)
     }
 
+    @Test func elTopeDelServidorEnSegundosEnterosEsElMismoQueUsaParaReconocerElCorte() async throws {
+        let reloj = self.reloj
+        let sesion = FakeSession(.responde(CommandResult(stdout: "", stderr: "", exitCode: 124)),
+                                 alCorrer: { reloj.avanzar(.milliseconds(1_100)) })
+        conector.encolar(.sesion(sesion))
+
+        await #expect(throws: ActionError.timeout) {
+            try await pool().run("docker logs web", stdin: nil, on: servidor, timeout: .milliseconds(2_800))
+        }
+        #expect(sesion.topes == [.seconds(1)])
+    }
+
     @Test func timeoutConLaConexionColgadaDescartaLaSesionYReconecta() async throws {
         conector.encolar(.sesion(FakeSession(.seCuelga)))
         let pool = pool()

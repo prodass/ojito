@@ -55,7 +55,7 @@ public actor SSHConnectionPool {
         ignoringBackoff: Bool = false
     ) async throws -> CommandResult {
         let session = try await session(for: server, ignoringBackoff: ignoringBackoff)
-        let remoteLimit = max(timeout - .seconds(1), .seconds(1))
+        let remoteLimit = Duration.seconds(max(1, (timeout - .seconds(1)).components.seconds))
         let startedAt = now()
         let result: CommandResult
         do {
