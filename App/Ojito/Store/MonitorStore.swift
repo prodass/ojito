@@ -96,6 +96,7 @@ final class MonitorStore {
         return store
     }
 
+    var isDemoForced: Bool { forcedDemo }
     var servers: [ServerConfig] { monitor.servers }
     var activeAlerts: [ActiveAlert] { monitor.activeAlerts }
     var newAlertCount: Int { monitor.newAlertCount }

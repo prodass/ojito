@@ -13,6 +13,9 @@ struct ServersSettings: View {
                 PersistenceWarning(message: error)
                     .stateTransition()
             }
+            if store.isDemoForced {
+                PersistenceWarning(message: "Ojito se abrió con --mock: se ven los datos de demo y tus servidores no se conectan. Abrilo sin --mock para monitorearlos.")
+            }
             if store.configured.isEmpty {
                 EmptyState(
                     title: "Todavía no hay servidores",
