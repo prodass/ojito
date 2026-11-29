@@ -18,12 +18,12 @@ struct TransportCommandTests {
 
     @Test func conTopeElComandoCorreBajoTimeoutSiElServidorLoTiene() {
         #expect(RemoteCommand.line(for: "uptime", stdin: nil, remoteLimit: .seconds(9))
-                == "if timeout -k 2 1 true 2>/dev/null; then set -- timeout -k 2 9; fi\nexec \"$@\" sh -c '{\nuptime\n} </dev/null'")
+                == "if timeout -k 2 1 true 2>/dev/null; then exec timeout -k 2 9 /bin/sh -c '{\nuptime\n} </dev/null'; fi\n{\nuptime\n} </dev/null")
     }
 
     @Test func elTopeSeRedondeaASegundosEnterosYNuncaBajaDeUno() {
-        #expect(RemoteCommand.line(for: "x", stdin: nil, remoteLimit: .milliseconds(4_900)).contains("timeout -k 2 4;"))
-        #expect(RemoteCommand.line(for: "x", stdin: nil, remoteLimit: .milliseconds(300)).contains("timeout -k 2 1;"))
+        #expect(RemoteCommand.line(for: "x", stdin: nil, remoteLimit: .milliseconds(4_900)).contains("timeout -k 2 4 /bin/sh"))
+        #expect(RemoteCommand.line(for: "x", stdin: nil, remoteLimit: .milliseconds(300)).contains("timeout -k 2 1 /bin/sh"))
     }
 
     @Test func conTopeUnComandoColgadoTerminaConCodigo124() throws {
@@ -31,7 +31,7 @@ struct TransportCommandTests {
         let corrida = try ejecutar(RemoteCommand.line(for: "sleep 30", stdin: nil, remoteLimit: .seconds(1)))
 
         #expect(corrida.codigo == 124)
-        #expect(ContinuousClock.now - inicio < .seconds(5))
+        #expect(ContinuousClock.now - inicio < .seconds(3))
     }
 
     @Test func conTopeElComandoRecibeSuSalidaYSuStdin() throws {
@@ -41,11 +41,11 @@ struct TransportCommandTests {
         #expect(corrida.codigo == 0)
     }
 
-    @Test func sinTimeoutEnElServidorElComandoCorreIgualQueSinTope() throws {
+    @Test func sinTimeoutEnElServidorLaLineaCorreEnElMismoShellComoSinTope() throws {
         let bin = FileManager.default.temporaryDirectory.appending(path: "ojito-tests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: bin) }
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        for herramienta in ["/bin/sh", "/bin/cat", "/bin/echo", "/usr/bin/head"] {
+        for herramienta in ["/bin/cat", "/usr/bin/head"] {
             try FileManager.default.createSymbolicLink(at: bin.appending(path: URL(filePath: herramienta).lastPathComponent),
                                                        withDestinationURL: URL(filePath: herramienta))
         }

@@ -217,7 +217,9 @@ struct TransportPoolTests {
     }
 
     @Test func unTopeVencidoEnElServidorEsTimeoutYConservaLaConexion() async throws {
-        let sesion = FakeSession(.responde(CommandResult(stdout: "parcial", stderr: "", exitCode: 124)))
+        let reloj = self.reloj
+        let sesion = FakeSession(.responde(CommandResult(stdout: "parcial", stderr: "", exitCode: 124)),
+                                 alCorrer: { reloj.avanzar(.seconds(9)) })
         conector.encolar(.sesion(sesion))
         let pool = pool()
 
@@ -228,6 +230,16 @@ struct TransportPoolTests {
         #expect(!sesion.cerrada)
         _ = try? await pool.run("uptime", stdin: nil, on: servidor)
         #expect(conector.intentos == 1)
+    }
+
+    @Test func unCodigo124AntesDelTopeEsDelComandoYSeDevuelveTalCual() async throws {
+        let propio = CommandResult(stdout: "payload", stderr: "diagnostico", exitCode: 124)
+        let reloj = self.reloj
+        conector.encolar(.sesion(FakeSession(.responde(propio), alCorrer: { reloj.avanzar(.milliseconds(8_900)) })))
+
+        let resultado = try await pool().run("docker logs web", stdin: nil, on: servidor, timeout: .seconds(10))
+
+        #expect(resultado == propio)
     }
 
     @Test func timeoutConLaConexionColgadaDescartaLaSesionYReconecta() async throws {

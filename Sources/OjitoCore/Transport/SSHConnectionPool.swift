@@ -56,6 +56,7 @@ public actor SSHConnectionPool {
     ) async throws -> CommandResult {
         let session = try await session(for: server, ignoringBackoff: ignoringBackoff)
         let remoteLimit = max(timeout - .seconds(1), .seconds(1))
+        let startedAt = now()
         let result: CommandResult
         do {
             result = try await withDeadline(timeout) {
@@ -72,7 +73,7 @@ public actor SSHConnectionPool {
             await checkLiveness(of: session, server: server.id)
             throw ActionError.notConnected
         }
-        guard result.exitCode != Self.remoteTimeoutExitCode else {
+        guard result.exitCode != Self.remoteTimeoutExitCode || now() - startedAt < remoteLimit else {
             Self.logger.notice("El servidor cortó un comando por tope en \(server.name, privacy: .private)")
             throw ActionError.timeout
         }

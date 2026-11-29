@@ -26,9 +26,11 @@ final class FakeSession: SSHSession {
     private let pty: FakePTY
     private let compuertaPTY: Compuerta?
     private let fallaDelPTY: (any Error & Sendable)?
+    private let alCorrer: @Sendable () -> Void
 
     init(
         _ comportamiento: Comportamiento = .responde(CommandResult(stdout: "ok", stderr: "", exitCode: 0)),
+        alCorrer: @escaping @Sendable () -> Void = {},
         pty: FakePTY = FakePTY(),
         compuertaPTY: Compuerta? = nil,
         fallaDelPTY: (any Error & Sendable)? = nil
@@ -37,6 +39,7 @@ final class FakeSession: SSHSession {
         self.pty = pty
         self.compuertaPTY = compuertaPTY
         self.fallaDelPTY = fallaDelPTY
+        self.alCorrer = alCorrer
     }
 
     var isConnected: Bool { estado.withLock { $0.conectada && !$0.cerrada } }
@@ -52,6 +55,7 @@ final class FakeSession: SSHSession {
             $0.comandos.append((command, stdin))
             $0.topes.append(remoteLimit)
         }
+        alCorrer()
         switch comportamiento {
         case .responde(let resultado):
             return resultado

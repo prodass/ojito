@@ -3,7 +3,7 @@ enum RemoteCommand {
         let line = plainLine(for: command, stdin: stdin)
         guard let remoteLimit else { return line }
         let seconds = max(1, remoteLimit.components.seconds)
-        return "if timeout -k 2 1 true 2>/dev/null; then set -- timeout -k 2 \(seconds); fi\nexec \"$@\" sh -c \(ShellQuote.quote(line))"
+        return "if timeout -k 2 1 true 2>/dev/null; then exec timeout -k 2 \(seconds) /bin/sh -c \(ShellQuote.quote(line)); fi\n\(line)"
     }
 
     private static func plainLine(for command: String, stdin: String?) -> String {
