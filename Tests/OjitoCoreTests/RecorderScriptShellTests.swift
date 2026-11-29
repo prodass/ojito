@@ -45,6 +45,41 @@ struct RecorderScriptShellTests {
         #expect(events.count <= 300)
     }
 
+    @Test func unUsuarioInvalidoLlamadoAcceptedNoEntraEnLaClaseProtegida() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        let forged = (1...230).map {
+            "1795981300.\(String(format: "%06d", $0)) host sshd[\(1000 + $0)]: Invalid user Accepted publickey for root from 203.0.113.\($0 % 250) port \(40000 + $0)"
+        }
+        try run.journal(forged + [Self.accepted])
+
+        #expect(try await run.execute().status == 0)
+
+        let events = try run.events()
+        #expect(events.contains { $0.contains("Accepted publickey for deploy") })
+        #expect(events.filter { $0.contains("Invalid user Accepted") }.count == 50)
+        #expect(events.contains { $0.hasSuffix("\to\tjournal sshd 180") })
+        #expect(!events.contains { $0.contains("\to\tjournal auth ") })
+    }
+
+    @Test func lasLineasDeContinuacionDeSudoSeDescartan() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        try run.journal([
+            Self.sudo,
+            "1795981302.000002 host sudo[2001]:   deploy : (command continued) -e DB_PASSWORD=S3cr3tPassw0rd -e MODE=prod",
+            "1795981302.000003 host sudo[2002]:   deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/echo (command continued) x",
+        ])
+
+        #expect(try await run.execute().status == 0)
+
+        let events = try run.events()
+        #expect(events.count == 2)
+        #expect(events.contains { $0.contains("sudo[2002]") && $0.hasSuffix("COMMAND=/usr/bin/echo") })
+        #expect(!events.joined().contains("command continued"))
+        #expect(!events.joined().contains("S3cr3t"))
+    }
+
     @Test func losErroresDelKernelNoTapanElIngreso() async throws {
         let run = try RecorderRun()
         defer { run.remove() }
@@ -177,6 +212,42 @@ struct RecorderScriptShellTests {
         #expect(try run.text("full") == "m\n")
     }
 
+    @Test func elDiaDeEventosAlTopeSobreviveComprimidoAlCambiarElDia() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        for index in 1...6 { try run.filler("e-2020010\(index).gz", bytes: 150_000) }
+        try run.sparse("e-" + run.previousDay, megabytes: 10)
+        try "e\n".write(to: run.data.appending(path: "full"), atomically: true, encoding: .utf8)
+        try run.journal([Self.accepted])
+
+        #expect(try await run.execute().status == 0)
+
+        #expect(run.exists("e-" + run.previousDay + ".gz"))
+        #expect(!run.exists("e-" + run.previousDay))
+        #expect(try run.events().count == 1)
+        #expect(!run.exists("full"))
+    }
+
+    @Test func elArchivoMasNuevoDeCadaClaseAnteriorAHoyNoSeBorraPorPresupuesto() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        try run.sparse("e-20200101.gz", megabytes: 1)
+        try run.sparse("e-" + run.previousDay + ".gz", megabytes: 11)
+        try run.sparse("m-20200101.gz", megabytes: 1)
+        try run.sparse("m-" + run.previousDay + ".gz", megabytes: 41)
+        try run.journal([Self.accepted])
+
+        #expect(try await run.execute().status == 0)
+
+        #expect(!run.exists("e-20200101.gz"))
+        #expect(!run.exists("m-20200101.gz"))
+        #expect(run.exists("e-" + run.previousDay + ".gz"))
+        #expect(run.exists("m-" + run.previousDay + ".gz"))
+        #expect(try run.events().count == 1)
+        #expect(try run.metrics().count == 1)
+        #expect(!run.exists("full"))
+    }
+
     @Test func cambiarAuthorizedKeysYRestaurarLaFechaSeDetecta() async throws {
         let run = try RecorderRun()
         defer { run.remove() }
@@ -257,6 +328,7 @@ struct RecorderRun {
 
     let root: URL
     let day: String
+    let previousDay: String
     var home: URL { root.appending(path: "home") }
     var data: URL { home.appending(path: ".local/share/ojito/data") }
     var bin: URL { root.appending(path: "bin") }
@@ -268,7 +340,9 @@ struct RecorderRun {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyyMMdd"
-        day = formatter.string(from: .now)
+        let now = Date.now
+        day = formatter.string(from: now)
+        previousDay = formatter.string(from: now - 86_400)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let text = try RecorderScript.load().text
@@ -365,6 +439,11 @@ struct RecorderRun {
         let handle = try FileHandle(forWritingTo: url)
         try handle.truncate(atOffset: megabytes << 20)
         try handle.close()
+    }
+
+    func filler(_ name: String, bytes: Int) throws {
+        let url = data.appending(path: name)
+        try Data((0..<bytes).map { UInt8(truncatingIfNeeded: $0 &* 2_654_435_761 >> 13) }).write(to: url)
     }
 
     func homeFile(_ path: String, _ contents: String) throws -> URL {

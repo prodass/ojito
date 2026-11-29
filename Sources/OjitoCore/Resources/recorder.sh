@@ -42,6 +42,16 @@ day=$2
 first=
 [ -e "$data/m-$day" ] || first=1
 
+rotated=
+if [ "$mode" = record ]; then
+    for file in "$data"/m-* "$data"/e-*; do
+        case $file in
+            *.gz | *-"$day" | *'*') continue ;;
+        esac
+        gzip -f "$file" 2>/dev/null && rotated=1
+    done
+fi
+
 cgroups=
 signature=
 for dir in /sys/fs/cgroup/system.slice/docker-*.scope /sys/fs/cgroup/docker/*; do
@@ -145,12 +155,14 @@ directives=$({
     function event(tag, payload) {
         events = events substr(now "\t" tag "\t" payload, 1, 300) "\n"
     }
-    function budget(class, cap, incoming,   total, oldest, name) {
+    function budget(class, cap, incoming,   total, oldest, newest, name) {
         if (today[class] + incoming > cap) return 1
+        newest = ""
+        for (name in archive) if (substr(name, 1, 1) == class && name > newest) newest = name
         total = used[class] + incoming
         while (total > cap) {
             oldest = ""
-            for (name in archive) if (substr(name, 1, 1) == class && (oldest == "" || name < oldest)) oldest = name
+            for (name in archive) if (substr(name, 1, 1) == class && name != newest && (oldest == "" || name < oldest)) oldest = name
             if (oldest == "") break
             total -= archive[oldest]
             delete archive[oldest]
@@ -415,10 +427,11 @@ if [ "$events_full" = 0 ] && has journalctl; then
                 ident = $3; sub(/\[.*/, "", ident); sub(/:$/, "", ident)
             }
             ident == "sshd" || ident == "sshd-session" {
-                if (/Accepted /) keep("auth", 200, text)
-                else if (/Failed |Invalid user|authentication failure|maximum authentication|Did not receive identification/) keep("sshd", 50, text)
+                if ($4 == "Accepted") keep("auth", 200, text)
+                else if ($4 == "Failed" || $4 == "Invalid" || /authentication failure|maximum authentication|Did not receive identification/) keep("sshd", 50, text)
                 next
             }
+            ident == "sudo" && text ~ /^[^ ]+ +[^ ]+ : \(command continued\)/ { next }
             ident ~ /^(sudo|su|useradd|userdel|usermod|groupadd|groupdel|gpasswd|passwd|chpasswd)$/ {
                 if (ident == "sudo" && (start = index(text, "COMMAND=")) > 0 && (space = index(substr(text, start + 8), " ")) > 0) text = substr(text, 1, start + 6 + space)
                 keep("auth", 200, text)
@@ -442,12 +455,5 @@ else
     fi
 fi
 
-rotated=
-for file in "$data"/m-* "$data"/e-*; do
-    case $file in
-        *.gz | *-"$day" | *'*') continue ;;
-    esac
-    gzip -f "$file" 2>/dev/null && rotated=1
-done
 { [ -n "$rotated" ] || [ -n "$first" ] || [ "$metrics_full$events_full" != 00 ]; } && find "$data" -maxdepth 1 -name '[me]-*.gz' -mtime +30 -delete 2>/dev/null
 [ -z "$failed" ]

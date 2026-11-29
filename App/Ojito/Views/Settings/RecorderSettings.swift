@@ -59,6 +59,8 @@ enum RecorderFailure {
             "No se pudo leer el crontab, no se tocó nada."
         case ActionError.commandFailed(exitCode: 5, stderr: _):
             "El script no corre en este servidor; se dejó el anterior y no se tocó el cron."
+        case ActionError.commandFailed(exitCode: 6, stderr: _):
+            "El script llegó incompleto o alterado; no se activó."
         case is RecorderInstaller.ValidationError:
             "El script no quedó bien instalado."
         default:

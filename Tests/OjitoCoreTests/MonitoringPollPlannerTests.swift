@@ -179,6 +179,31 @@ struct MonitoringPollPlannerTests {
         #expect(planner.everything(for: Self.focused).contains(.os))
     }
 
+    @Test func unPollFallidoConLaBajadaNoLaVuelveAPedirEnLosReintentos() {
+        var planner = PollPlanner()
+        planner.markPolled(planner.due(at: start, for: Self.hidden), at: start, for: Self.hidden)
+        let failed = planner.due(at: start + 120, for: Self.hidden)
+        #expect(failed.contains(.recorder))
+
+        planner.markFailed(failed, at: start + 120, for: Self.hidden)
+
+        let retry = planner.due(at: start + 122, for: Self.hidden)
+        #expect(retry.contains(.os))
+        #expect(!retry.contains(.recorder))
+        #expect(!planner.due(at: start + 124, for: Self.hidden).contains(.recorder))
+        #expect(planner.due(at: start + 240, for: Self.hidden).contains(.recorder))
+    }
+
+    @Test func unPollFallidoSinLaBajadaSoloReiniciaLaConexion() {
+        var planner = PollPlanner()
+        planner.markPolled(planner.due(at: start, for: Self.hidden), at: start, for: Self.hidden)
+
+        planner.markFailed([.core], at: start + 60, for: Self.hidden)
+
+        #expect(planner.due(at: start + 62, for: Self.hidden) == [.core, .os])
+        #expect(planner.due(at: start + 120, for: Self.hidden).contains(.recorder))
+    }
+
     @Test func losReiniciosSeAdelantanAlProximoPollDeDocker() {
         var planner = PollPlanner()
         planner.markPolled(planner.due(at: start, for: Self.focused), at: start, for: Self.focused)
