@@ -24,6 +24,8 @@ public enum AttentionReason: Hashable, Sendable {
     case serviceFailed(String)
     case containerUnhealthy(name: String, state: ContainerInfo.State)
     case containerRestartLoop(name: String, restarts: Int)
+    case containerHealthCheckFailed(name: String)
+    case serverErrorsHigh(percent: Double)
 }
 
 public struct Thresholds: Hashable, Codable, Sendable {
@@ -80,8 +82,12 @@ public enum StatusEvaluator {
         for svc in s.services where svc.state == .failed {
             reasons.append(.serviceFailed(svc.name))
         }
-        for c in s.containers ?? [] where c.state == .restarting || c.state == .dead {
-            reasons.append(.containerUnhealthy(name: c.name, state: c.state))
+        for c in s.containers ?? [] {
+            if c.state == .restarting || c.state == .dead {
+                reasons.append(.containerUnhealthy(name: c.name, state: c.state))
+            } else if c.health == .unhealthy {
+                reasons.append(.containerHealthCheckFailed(name: c.name))
+            }
         }
         return reasons.isEmpty ? .online : .attention(reasons)
     }
