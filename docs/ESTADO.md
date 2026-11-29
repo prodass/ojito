@@ -77,9 +77,9 @@ La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la ún
 
 Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
 
-Para analizar aparte (Engram `ojito/historial-persistente`): historial persistente, local en SQLite por 30 días o grabado en cada servidor con un `crontab` del usuario SSH y descargado al conectar.
+Historial persistente, incidentes y seguridad: plan en `docs/planes/plan-03-historial-persistente.md` (grabador propio opt-in cada 2 min en el servidor, SQLite local de 30 días a 2 min y 1 año a 10 min, eventos, seguridad e incidentes). Aprobado (v4); en curso en `feat/historial-persistente`.
 
-Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
+Idea anotada para un plan posterior: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
 ## Pendiente
 
