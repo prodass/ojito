@@ -106,7 +106,7 @@ public actor AgentRunner {
         mutating func handle(_ line: Data) throws -> String? {
             switch AgentEventParser.parse(line) {
             case .initialized(let config):
-                if let violation = config.violation { throw violation }
+                if let violation = config.violation(for: .analyst) { throw violation }
                 initialized = true
                 return nil
             case .rateLimit(let status):

@@ -8,7 +8,7 @@ struct AgentsEventParserTests {
         let line = try #require(try AgentFixture.lines("success").first)
 
         #expect(AgentEventParser.parse(line) == .initialized(AgentInit(
-            tools: [], mcpServerCount: 0, permissionMode: "default", apiKeySource: "none"
+            tools: [], mcpServers: [], permissionMode: "default", apiKeySource: "none"
         )))
     }
 
@@ -53,7 +53,7 @@ struct AgentsEventParserTests {
         let line = try #require(try AgentFixture.lines("inherited").first)
 
         #expect(AgentEventParser.parse(line) == .initialized(AgentInit(
-            tools: ["Bash", "mcp__claude_ai_Gmail__authenticate"], mcpServerCount: 1,
+            tools: ["Bash", "mcp__claude_ai_Gmail__authenticate"], mcpServers: ["claude.ai Gmail"],
             permissionMode: "bypassPermissions", apiKeySource: "none"
         )))
     }
@@ -61,23 +61,23 @@ struct AgentsEventParserTests {
     @Test func unInitSinCamposQuedaIncompleto() {
         let event = AgentEventParser.parse(Data(#"{"type":"system","subtype":"init"}"#.utf8))
 
-        #expect(event == .initialized(AgentInit(tools: nil, mcpServerCount: nil, permissionMode: nil, apiKeySource: nil)))
+        #expect(event == .initialized(AgentInit(tools: nil, mcpServers: nil, permissionMode: nil, apiKeySource: nil)))
     }
 }
 
 @Suite("AgentInit falla cerrado")
 struct AgentsInitIsolationTests {
-    private let isolated = AgentInit(tools: [], mcpServerCount: 0, permissionMode: "default", apiKeySource: "none")
+    private let isolated = AgentInit(tools: [], mcpServers: [], permissionMode: "default", apiKeySource: "none")
 
     @Test func elInitAisladoPasa() {
-        #expect(isolated.violation == nil)
+        #expect(isolated.violation(for: .analyst) == nil)
     }
 
     @Test func unaAPIKeyFrena() {
         var config = isolated
         config.apiKeySource = "ANTHROPIC_API_KEY"
 
-        #expect(config.violation == .apiKeyDetected)
+        #expect(config.violation(for: .analyst) == .apiKeyDetected)
         #expect(AgentFailure.apiKeyDetected.errorDescription == "Detecté una API key; Ojito solo usa tu suscripción de Claude Code.")
     }
 
@@ -85,19 +85,65 @@ struct AgentsInitIsolationTests {
         var withTools = isolated
         withTools.tools = ["Bash"]
         var withMCP = isolated
-        withMCP.mcpServerCount = 2
+        withMCP.mcpServers = ["a", "b"]
         var bypass = isolated
         bypass.permissionMode = "bypassPermissions"
 
-        #expect(withTools.violation == .notIsolated("tiene herramientas"))
-        #expect(withMCP.violation == .notIsolated("tiene servidores MCP"))
-        #expect(bypass.violation == .notIsolated("modo de permisos bypassPermissions"))
+        #expect(withTools.violation(for: .analyst) == .notIsolated("tiene herramientas"))
+        #expect(withMCP.violation(for: .analyst) == .notIsolated("tiene servidores MCP"))
+        #expect(bypass.violation(for: .analyst) == .notIsolated("modo de permisos bypassPermissions"))
     }
 
     @Test func camposFaltantesFrenan() {
-        #expect(AgentInit(tools: nil, mcpServerCount: 0, permissionMode: "default", apiKeySource: "none").violation != nil)
-        #expect(AgentInit(tools: [], mcpServerCount: nil, permissionMode: "default", apiKeySource: "none").violation != nil)
-        #expect(AgentInit(tools: [], mcpServerCount: 0, permissionMode: nil, apiKeySource: "none").violation != nil)
-        #expect(AgentInit(tools: [], mcpServerCount: 0, permissionMode: "default", apiKeySource: nil).violation != nil)
+        #expect(AgentInit(tools: nil, mcpServers: [], permissionMode: "default", apiKeySource: "none").violation(for: .analyst) != nil)
+        #expect(AgentInit(tools: [], mcpServers: nil, permissionMode: "default", apiKeySource: "none").violation(for: .analyst) != nil)
+        #expect(AgentInit(tools: [], mcpServers: [], permissionMode: nil, apiKeySource: "none").violation(for: .analyst) != nil)
+        #expect(AgentInit(tools: [], mcpServers: [], permissionMode: "default", apiKeySource: nil).violation(for: .analyst) != nil)
+    }
+}
+
+@Suite("AgentInit del operador falla cerrado")
+struct AgentsOperatorInitTests {
+    private let isolated = AgentInit(tools: ["mcp__ojito__get_snapshot", "mcp__ojito__run_command"], mcpServers: ["ojito"],
+                                     permissionMode: "default", apiKeySource: "none")
+
+    @Test func soloHerramientasDeOjitoPasa() {
+        #expect(isolated.violation(for: .operator) == nil)
+    }
+
+    @Test func unaHerramientaAjenaFrena() {
+        var config = isolated
+        config.tools = ["mcp__ojito__run_command", "Bash"]
+
+        #expect(config.violation(for: .operator) == .notIsolated("tiene herramientas fuera de Ojito"))
+    }
+
+    @Test func otroServidorMCPFrena() {
+        var other = isolated
+        other.mcpServers = ["ojito", "claude.ai Gmail"]
+        var none = isolated
+        none.mcpServers = []
+
+        #expect(other.violation(for: .operator) == .notIsolated("tiene servidores MCP ajenos"))
+        #expect(none.violation(for: .operator) == .notIsolated("tiene servidores MCP ajenos"))
+    }
+
+    @Test func otroModoDePermisosFrena() {
+        var config = isolated
+        config.permissionMode = "bypassPermissions"
+
+        #expect(config.violation(for: .operator) == .notIsolated("modo de permisos bypassPermissions"))
+    }
+
+    @Test func elAnalistaSigueSinAceptarHerramientasDeOjito() {
+        #expect(isolated.violation(for: .analyst) != nil)
+    }
+
+    @Test func leeLosNombresDeLosServidoresMCP() {
+        let line = Data(#"{"type":"system","subtype":"init","apiKeySource":"none","permissionMode":"default","tools":["mcp__ojito__run_command"],"mcp_servers":[{"name":"ojito","status":"connected"}]}"#.utf8)
+
+        #expect(AgentEventParser.parse(line) == .initialized(AgentInit(
+            tools: ["mcp__ojito__run_command"], mcpServers: ["ojito"], permissionMode: "default", apiKeySource: "none"
+        )))
     }
 }

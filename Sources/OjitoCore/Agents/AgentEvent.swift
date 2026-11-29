@@ -1,27 +1,41 @@
 import Foundation
 
+public enum AgentMode: Sendable, Equatable {
+    case analyst
+    case `operator`
+}
+
 public struct AgentInit: Equatable, Sendable {
+    public static let operatorServer = "ojito"
+    public static let operatorToolPrefix = "mcp__ojito__"
+
     public var tools: [String]?
-    public var mcpServerCount: Int?
+    public var mcpServers: [String]?
     public var permissionMode: String?
     public var apiKeySource: String?
 
-    public init(tools: [String]?, mcpServerCount: Int?, permissionMode: String?, apiKeySource: String?) {
+    public init(tools: [String]?, mcpServers: [String]?, permissionMode: String?, apiKeySource: String?) {
         self.tools = tools
-        self.mcpServerCount = mcpServerCount
+        self.mcpServers = mcpServers
         self.permissionMode = permissionMode
         self.apiKeySource = apiKeySource
     }
 
-    public var violation: AgentFailure? {
+    public func violation(for mode: AgentMode) -> AgentFailure? {
         guard let apiKeySource else { return .notIsolated("no informó el origen de la credencial") }
         guard apiKeySource == "none" else { return .apiKeyDetected }
         guard let permissionMode else { return .notIsolated("no informó el modo de permisos") }
         guard permissionMode == "default" else { return .notIsolated("modo de permisos \(permissionMode)") }
         guard let tools else { return .notIsolated("no informó sus herramientas") }
-        guard tools.isEmpty else { return .notIsolated("tiene herramientas") }
-        guard let mcpServerCount else { return .notIsolated("no informó sus servidores MCP") }
-        guard mcpServerCount == 0 else { return .notIsolated("tiene servidores MCP") }
+        guard let mcpServers else { return .notIsolated("no informó sus servidores MCP") }
+        switch mode {
+        case .analyst:
+            guard tools.isEmpty else { return .notIsolated("tiene herramientas") }
+            guard mcpServers.isEmpty else { return .notIsolated("tiene servidores MCP") }
+        case .operator:
+            guard tools.allSatisfy({ $0.hasPrefix(Self.operatorToolPrefix) }) else { return .notIsolated("tiene herramientas fuera de Ojito") }
+            guard mcpServers == [Self.operatorServer] else { return .notIsolated("tiene servidores MCP ajenos") }
+        }
         return nil
     }
 }
@@ -57,7 +71,7 @@ public enum AgentEventParser {
         case ("system", "init"):
             return .initialized(AgentInit(
                 tools: object["tools"] as? [String],
-                mcpServerCount: (object["mcp_servers"] as? [Any])?.count,
+                mcpServers: (object["mcp_servers"] as? [Any]).map { $0.map { ($0 as? [String: Any])?["name"] as? String ?? "" } },
                 permissionMode: object["permissionMode"] as? String,
                 apiKeySource: object["apiKeySource"] as? String
             ))
