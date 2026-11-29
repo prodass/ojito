@@ -8,6 +8,7 @@ struct OjitoApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuBarView()
+                .reportsWindowVisibility { store.setSurface(.menuBar, isVisible: $0) }
                 .environment(store)
         } label: {
             MenuBarIcon(worst: store.worstStatus, newAlertCount: store.newAlertCount)
@@ -22,6 +23,7 @@ struct OjitoApp: App {
                     }
                 }
                 .animation(Theme.Motion.state, value: store.isDemo)
+                .reportsWindowVisibility { store.setSurface(.dashboard, isVisible: $0) }
                 .environment(store)
                 .preferredColorScheme(.dark)
         }

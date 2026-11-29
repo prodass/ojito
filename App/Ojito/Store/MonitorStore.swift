@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import OjitoCore
+import os
 
 @MainActor
 @Observable
@@ -23,6 +24,8 @@ final class MonitorStore {
     private(set) var configured: [ServerConfig]
     @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
     @ObservationIgnored private var liveStates: [UUID: ServerLiveState] = [:]
+    @ObservationIgnored private var visibleSurfaces: Set<AppSurface> = []
+    private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "interest")
     private(set) var latestUpdate: Date?
 
     private init(
@@ -86,6 +89,7 @@ final class MonitorStore {
                                  journal: try? ConnectionJournal.inApplicationSupport(), configured: configured,
                                  forcedDemo: forcedDemo, notifiesInDemo: forcedDemo, persistenceError: error)
         store.observePowerChanges()
+        store.applyAppVisibility()
         return store
     }
 
@@ -165,6 +169,22 @@ final class MonitorStore {
 
     func retry(_ id: UUID) {
         monitor.pollNow(id)
+    }
+
+    func setSurface(_ surface: AppSurface, isVisible: Bool) {
+        let changed = isVisible ? visibleSurfaces.insert(surface).inserted : visibleSurfaces.remove(surface) != nil
+        guard changed else { return }
+        applyAppVisibility()
+    }
+
+    private func applyAppVisibility() {
+        let isVisible = !visibleSurfaces.isEmpty
+        guard monitor.interest.isAppVisible != isVisible else { return }
+        var next = monitor.interest
+        next.isAppVisible = isVisible
+        monitor.setInterest(next)
+        let level: InterestLevel = isVisible ? .visible : .hidden
+        Self.logger.info("App visible: \(isVisible, privacy: .public) · core cada \(Int(self.monitor.cadences.core(for: level).timeInterval), privacy: .public) s")
     }
 
     func series(_ metric: HistoryMetric, for id: UUID, range: OjitoCore.HistoryRange) async -> [HistoryPoint] {
@@ -319,7 +339,10 @@ final class MonitorStore {
         liveStates = liveStates.filter { ids.contains($0.key) }
         for id in ids { live(id).sync(from: source) }
         let latest = source.lastUpdate.values.max()
-        if latestUpdate != latest { latestUpdate = latest }
+        if latestUpdate != latest {
+            latestUpdate = latest
+            Self.logger.debug("Datos nuevos · app visible: \(source.interest.isAppVisible, privacy: .public)")
+        }
         withObservationTracking {
             _ = source.servers
             _ = source.statuses
