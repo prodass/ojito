@@ -130,6 +130,16 @@ struct TransportPoolTests {
         #expect(conector.intentos == 1)
     }
 
+    @Test func unaCredencialLocalIlegibleNoSeReintentaDuranteElBackoff() async throws {
+        let local = ActionError.localCredentialUnavailable("No se pudo leer el Llavero.")
+        let conector = FakeConnector([.error(local), .error(local)])
+        let pool = pool(conector)
+
+        await #expect(throws: local) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: local) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(conector.intentos == 1)
+    }
+
     @Test func laCausaDeUnaConexionFallidaSigueVisibleDuranteElBackoff() async throws {
         let inalcanzable = ActionError.unreachable("El servidor rechazó la conexión en el puerto 22.")
         let conector = FakeConnector([.error(inalcanzable)])

@@ -15,7 +15,7 @@ enum SSHCredentialResolver {
             do {
                 return try store.get(CredentialKey(serverID: server.id, kind: kind))
             } catch {
-                throw ActionError.permissionDenied("No se pudo leer el Llavero.")
+                throw ActionError.localCredentialUnavailable("No se pudo leer el Llavero.")
             }
         }
 
@@ -24,12 +24,12 @@ enum SSHCredentialResolver {
             throw ActionError.unsupported("El agente SSH todavía no está soportado. Usá una llave privada o una contraseña.")
         case .password:
             guard let password = try secret(.password) else {
-                throw ActionError.permissionDenied("Falta la contraseña en el Llavero.")
+                throw ActionError.localCredentialUnavailable("Falta la contraseña en el Llavero.")
             }
             return .password(password)
         case .privateKeyInKeychain:
             guard let key = try secret(.privateKey) else {
-                throw ActionError.permissionDenied("Falta la llave privada en el Llavero.")
+                throw ActionError.localCredentialUnavailable("Falta la llave privada en el Llavero.")
             }
             return .privateKey(key, passphrase: try secret(.passphrase))
         case .privateKeyFile(let path):
@@ -38,7 +38,7 @@ enum SSHCredentialResolver {
             do {
                 key = try readFile(expanded)
             } catch {
-                throw ActionError.permissionDenied("No se pudo leer la llave privada en \(expanded).")
+                throw ActionError.localCredentialUnavailable("No se pudo leer la llave privada \((expanded as NSString).lastPathComponent).")
             }
             return .privateKey(key, passphrase: try secret(.passphrase))
         }

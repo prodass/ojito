@@ -28,8 +28,8 @@ struct TransportAuthTests {
         #expect(credencial == .password("s3creta"))
     }
 
-    @Test func contrasenaFaltanteEsPermisoDenegado() {
-        #expect(throws: ActionError.permissionDenied("Falta la contraseña en el Llavero.")) {
+    @Test func contrasenaFaltanteEsCredencialLocal() {
+        #expect(throws: ActionError.localCredentialUnavailable("Falta la contraseña en el Llavero.")) {
             try SSHCredentialResolver.resolve(servidor(.password), store: store([:]))
         }
     }
@@ -46,7 +46,7 @@ struct TransportAuthTests {
     }
 
     @Test func llaveEnKeychainFaltante() {
-        #expect(throws: ActionError.permissionDenied("Falta la llave privada en el Llavero.")) {
+        #expect(throws: ActionError.localCredentialUnavailable("Falta la llave privada en el Llavero.")) {
             try SSHCredentialResolver.resolve(servidor(.privateKeyInKeychain), store: store([:]))
         }
     }
@@ -62,21 +62,18 @@ struct TransportAuthTests {
         #expect(credencial == .privateKey("PEM:\(NSHomeDirectory())/.ssh/id_ed25519", passphrase: "frase"))
     }
 
-    @Test func llaveEnArchivoIlegible() {
-        #expect {
+    @Test func llaveEnArchivoIlegibleNombraSoloElArchivo() {
+        #expect(throws: ActionError.localCredentialUnavailable("No se pudo leer la llave privada id_ed25519.")) {
             try SSHCredentialResolver.resolve(
-                servidor(.privateKeyFile(path: "/no/existe")),
+                servidor(.privateKeyFile(path: "\(NSHomeDirectory())/.ssh/id_ed25519")),
                 store: store([:]),
                 readFile: { _ in throw CocoaError(.fileNoSuchFile) }
             )
-        } throws: { error in
-            guard case ActionError.permissionDenied(let mensaje) = error else { return false }
-            return mensaje.contains("/no/existe")
         }
     }
 
-    @Test func unErrorDelLlaveroSeInformaComoPermisoDenegado() {
-        #expect(throws: ActionError.permissionDenied("No se pudo leer el Llavero.")) {
+    @Test func unErrorDelLlaveroEsCredencialLocal() {
+        #expect(throws: ActionError.localCredentialUnavailable("No se pudo leer el Llavero.")) {
             try SSHCredentialResolver.resolve(servidor(.password), store: StoreRoto())
         }
     }
@@ -96,9 +93,9 @@ struct TransportPrivateKeyTests {
         _ = try SSHKeyParser.authenticationMethod(username: "root", privateKey: llave.pem, passphrase: "frase de prueba")
     }
 
-    @Test func passphraseIncorrectaEsPermisoDenegado() throws {
+    @Test func passphraseIncorrectaEsCredencialLocal() throws {
         let llave = try LlaveTemporal(tipo: "ed25519", passphrase: "correcta")
-        #expect(throws: ActionError.permissionDenied("No se pudo abrir la llave privada. Revisá la passphrase.")) {
+        #expect(throws: ActionError.localCredentialUnavailable("No se pudo abrir la llave privada. Revisá la passphrase.")) {
             try SSHKeyParser.authenticationMethod(username: "root", privateKey: llave.pem, passphrase: "otra")
         }
     }
@@ -126,11 +123,11 @@ struct TransportPrivateKeyTests {
         #expect(conContrasena == "El servidor rechazó la autenticación.")
     }
 
-    @Test func formatoDesconocidoEsPermisoDenegado() {
+    @Test func formatoDesconocidoEsCredencialLocal() {
         #expect {
             try SSHKeyParser.authenticationMethod(username: "root", privateKey: "-----BEGIN RSA PRIVATE KEY-----\nxx", passphrase: nil)
         } throws: { error in
-            guard case ActionError.permissionDenied(let mensaje) = error else { return false }
+            guard case ActionError.localCredentialUnavailable(let mensaje) = error else { return false }
             return mensaje.contains("OpenSSH") && mensaje.contains("ed25519") && !mensaje.contains("RSA")
         }
     }

@@ -25,7 +25,7 @@ enum SSHKeyParser {
         do {
             type = try SSHKeyDetection.detectPrivateKeyType(from: pem)
         } catch {
-            throw ActionError.permissionDenied(
+            throw ActionError.localCredentialUnavailable(
                 "La llave privada no está en formato OpenSSH. Generá una nueva con `ssh-keygen -t ed25519`."
             )
         }
@@ -42,7 +42,7 @@ enum SSHKeyParser {
         } catch let error as ActionError {
             throw error
         } catch {
-            throw ActionError.permissionDenied("No se pudo abrir la llave privada. Revisá la passphrase.")
+            throw ActionError.localCredentialUnavailable("No se pudo abrir la llave privada. Revisá la passphrase.")
         }
     }
 }

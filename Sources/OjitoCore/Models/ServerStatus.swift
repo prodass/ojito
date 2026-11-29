@@ -32,6 +32,7 @@ public enum AttentionReason: Hashable, Sendable {
 public enum ConnectionRejection: Hashable, Sendable {
     case hostKeyChanged(expected: String, actual: String)
     case permissionDenied(String)
+    case localCredential(String)
     case unsupported(String)
 
     public init?(_ error: any Error) {
@@ -39,6 +40,7 @@ public enum ConnectionRejection: Hashable, Sendable {
         case ActionError.hostKeyChanged(_, let expected, let actual): self = .hostKeyChanged(expected: expected, actual: actual)
         case let mismatch as HostKeyMismatchError: self = .hostKeyChanged(expected: mismatch.expected, actual: mismatch.actual)
         case ActionError.permissionDenied(let message): self = .permissionDenied(message)
+        case ActionError.localCredentialUnavailable(let message): self = .localCredential(message)
         case ActionError.unsupported(let message): self = .unsupported(message)
         default: return nil
         }
@@ -47,7 +49,7 @@ public enum ConnectionRejection: Hashable, Sendable {
     public var message: String {
         switch self {
         case .hostKeyChanged: "La llave del servidor cambió: verificalo antes de volver a confiar"
-        case .permissionDenied(let message), .unsupported(let message): message
+        case .permissionDenied(let message), .localCredential(let message), .unsupported(let message): message
         }
     }
 }

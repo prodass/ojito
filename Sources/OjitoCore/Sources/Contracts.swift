@@ -26,6 +26,7 @@ public enum ActionError: Error, Sendable, Equatable {
     case timeout
     case commandFailed(exitCode: Int, stderr: String)
     case permissionDenied(String)
+    case localCredentialUnavailable(String)
     case unsupported(String)
     case hostKeyChanged(host: String, expected: String, actual: String)
 }
