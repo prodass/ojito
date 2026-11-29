@@ -32,6 +32,18 @@ struct RecorderParserTests {
         #expect(line.processes == [.init(cpu: 6, memory: 498716, user: "999", command: "mysqld")])
     }
 
+    @Test func recuerdaElMayorInstanteDeLasLineasRecibidasAunqueSeanInvalidasODeOtraVersion() throws {
+        let good = try fixture()
+        let hash = String(repeating: "a", count: 64)
+        let batch = try #require(RecorderBatch.parse([
+            "H \(hash) 1 0 0", "2 1900000000 formato futuro", good, "1 1850000000 truncada", "x sin instante", "R 4",
+        ]))
+        #expect(batch.lines.count == 1)
+        #expect(batch.discardedCount == 3)
+        #expect(batch.latestTimestamp == 1_900_000_000)
+        #expect(RecorderBatch.parse(["H \(hash) 1 0 0", "x", "R 1"])?.latestTimestamp == nil)
+    }
+
     @Test func conservaAusenciasYCuentaLasLineasInvalidasSinCortarElLote() throws {
         let good = try fixture()
         let optional = "1 1795976877 - - c - - - - - - - - m - - - - n - - l - - - p - - - - - -\td - - - /\tk - - - - - - - - - - web\tt - - app job"

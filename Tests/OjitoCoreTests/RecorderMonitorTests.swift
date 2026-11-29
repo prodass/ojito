@@ -59,6 +59,52 @@ struct RecorderMonitorTests {
         #expect(requests.allSatisfy { $0.stdin == collector })
     }
 
+    @Test func setecientasVeinteLineasInvalidasSeguidasDeUnaValidaHacenAvanzarLaBajada() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let start = time - 751 * 120
+        let history = HistoryStore(fileURL: file.url, now: { [time] in Date(timeIntervalSince1970: Double(time)) })
+        let hash = try RecorderScript.load().hash
+        func invalid(_ range: Range<Int64>) -> [String] { range.map { "1 \(start + $0 * 120) truncada" } }
+        let session = RecorderSSHFixture([
+            output(hash: hash, raw: invalid(0..<30), matched: 751, hasCore: true),
+            output(hash: hash, raw: invalid(30..<750), matched: 721),
+            output(hash: hash, raw: [line(at: start + 750 * 120)], matched: 1),
+        ])
+        let monitor = makeMonitor(session, history: history)
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("la válida entra") { await history.recorderCursor(server: server.id) == start + 750 * 120 }
+        let requests = await session.requests
+        #expect(requests.count == 3)
+        #expect(requests[0].command.contains("'OJITO_RECORDER_SINCE=0'"))
+        #expect(requests[1].command.contains("'OJITO_RECORDER_SINCE=\(start + 29 * 120)'"))
+        #expect(requests[2].command.contains("'OJITO_RECORDER_SINCE=\(start + 749 * 120)'"))
+    }
+
+    @Test func unaLineaDeVersionDesconocidaSeDescartaYNoSeVuelveAPedir() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let history = HistoryStore(fileURL: file.url, now: { [time] in Date(timeIntervalSince1970: Double(time)) })
+        let hash = try RecorderScript.load().hash
+        let session = RecorderSSHFixture([
+            output(hash: hash, raw: [line(at: time - 240), "2 \(time - 120) formato futuro"], matched: 2, hasCore: true),
+            output(hash: hash, raw: [], matched: 0, hasCore: true),
+        ])
+        let monitor = makeMonitor(session, history: history)
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("primer lote") { await history.recorderCursor(server: server.id) == time - 240 }
+        try await waitUntil("estado") { monitor.recorderStatuses[server.id] != nil }
+        monitor.pollNow(server.id)
+        try await waitUntil("segundo poll") { await session.requests.count == 2 }
+        let requests = await session.requests
+        #expect(requests[1].command.contains("'OJITO_RECORDER_SINCE=\(time - 120)'"))
+        #expect(await history.recorderCursor(server: server.id) == time - 240)
+    }
+
     @Test(arguments: [false, true])
     func unaFuenteVivaLeeEstadoConLimiteCeroSinAlmacenUtil(deshabilitado: Bool) async throws {
         let file = ArchivoDeHistorial()
@@ -166,7 +212,11 @@ struct RecorderMonitorTests {
     }
 
     private func output(hash: String, times: [Int64], matched: Int, hasCore: Bool = false) -> CommandResult {
-        let section = ["===RECORDER===", "H \(hash) 1 0 25"] + times.map(line(at:)) + ["R \(matched)", "===END===", ""]
+        output(hash: hash, raw: times.map(line(at:)), matched: matched, hasCore: hasCore)
+    }
+
+    private func output(hash: String, raw: [String], matched: Int, hasCore: Bool = false) -> CommandResult {
+        let section = ["===RECORDER===", "H \(hash) 1 0 25"] + raw + ["R \(matched)", "===END===", ""]
         return RecorderSSHFixture.output((hasCore ? core : "") + section.joined(separator: "\n"))
     }
 

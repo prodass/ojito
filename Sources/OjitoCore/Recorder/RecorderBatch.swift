@@ -23,6 +23,7 @@ public struct RecorderBatch: Equatable, Sendable {
     public let lines: [RecorderLine]
     public let receivedCount: Int
     public let matchedCount: Int
+    public let latestTimestamp: Int64?
 
     public var discardedCount: Int { receivedCount - lines.count }
 
@@ -30,10 +31,16 @@ public struct RecorderBatch: Equatable, Sendable {
         guard let first = output.first, let header = RecorderHeader.parse(first) else { return nil }
         if header == .absent {
             guard output.count == 1 else { return nil }
-            return Self(header: header, lines: [], receivedCount: 0, matchedCount: 0)
+            return Self(header: header, lines: [], receivedCount: 0, matchedCount: 0, latestTimestamp: nil)
         }
         guard output.count >= 2, let last = output.last, let matched = RecorderHeader.matchedCount(last) else { return nil }
         let samples = output.dropFirst().dropLast()
-        return Self(header: header, lines: samples.compactMap(RecorderLine.parse), receivedCount: samples.count, matchedCount: matched)
+        return Self(header: header, lines: samples.compactMap(RecorderLine.parse), receivedCount: samples.count,
+                    matchedCount: matched, latestTimestamp: samples.compactMap(timestamp(in:)).max())
+    }
+
+    private static func timestamp(in line: String) -> Int64? {
+        let fields = line.split(separator: " ", maxSplits: 2)
+        return fields.count >= 2 ? Int64(fields[1]) : nil
     }
 }

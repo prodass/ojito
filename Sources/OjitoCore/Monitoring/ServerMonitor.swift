@@ -61,6 +61,7 @@ public final class ServerMonitor {
     @ObservationIgnored private var retiring: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var recorderCatchUps: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var recorderPresence: [UUID: RecorderPresence] = [:]
+    @ObservationIgnored private var recorderSeen: [UUID: Int64] = [:]
     @ObservationIgnored private var naps: [UUID: Task<Void, any Error>] = [:]
     @ObservationIgnored private var ticking: Set<UUID> = []
     @ObservationIgnored private var providerPollers: [UUID: Task<Void, Never>] = [:]
@@ -264,6 +265,7 @@ public final class ServerMonitor {
         statuses[id] = nil
         recorderStatuses[id] = nil
         recorderPresence[id] = nil
+        recorderSeen[id] = nil
         lastUpdate[id] = nil
         providerStates[id] = nil
         eventLogs[id] = nil
@@ -383,16 +385,23 @@ public final class ServerMonitor {
 
     private func recorderQuery(for id: UUID) async -> RecorderQuery {
         guard let persistence, await persistence.status == .ready else { return RecorderQuery(limit: 0) }
-        return RecorderQuery(since: await persistence.recorderCursor(server: id) ?? 0, limit: RecorderQuery.pollLimit)
+        let cursor = await persistence.recorderCursor(server: id) ?? 0
+        return RecorderQuery(since: max(cursor, recorderSeen[id] ?? 0), limit: RecorderQuery.pollLimit)
     }
 
     private func acceptRecorderBatch(_ batch: RecorderBatch, query: RecorderQuery, for id: UUID, at date: Date) async -> Int64 {
         var cursor = query.since
         if query.limit > 0, let persistence {
             await persistence.recordRecorder(batch.lines, server: id)
-            cursor = await persistence.recorderCursor(server: id) ?? cursor
+            let stored = await persistence.recorderCursor(server: id)
+            cursor = stored ?? cursor
+            let tookValidLines = batch.lines.map(\.timestamp).max().map { (stored ?? 0) >= $0 } ?? true
+            if tookValidLines, let latest = batch.latestTimestamp, latest > recorderSeen[id] ?? 0 {
+                recorderSeen[id] = latest
+            }
         }
-        guard !Task.isCancelled else { return cursor }
+        let next = max(cursor, recorderSeen[id] ?? 0)
+        guard !Task.isCancelled else { return next }
 
         if case let .installed(hash, _, _, _) = batch.header {
             if recorderPresence[id]?.hash != hash { recorderPresence[id] = RecorderPresence(hash: hash, firstSeen: date) }
@@ -405,7 +414,7 @@ public final class ServerMonitor {
             lastSample: timestamp > 0 ? Date(timeIntervalSince1970: Double(timestamp)) : nil,
             observedSince: query.limit > 0 ? recorderPresence[id]?.firstSeen : nil, at: date)
         if recorderStatuses[id] != status { recorderStatuses[id] = status }
-        return cursor
+        return next
     }
 
     private func startRecorderCatchUp(_ server: ServerConfig, since: Int64) {
