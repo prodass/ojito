@@ -26,12 +26,16 @@ struct OjitoApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1180, height: 820)
+        .defaultWindowPlacement { _, _ in WindowPlacement(.center) }
+        .restorationBehavior(.disabled)
 
         Settings {
             SettingsView()
                 .environment(store)
                 .preferredColorScheme(.dark)
         }
+        .defaultWindowPlacement { _, _ in WindowPlacement(.center) }
+        .restorationBehavior(.disabled)
     }
 }
 
