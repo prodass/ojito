@@ -150,6 +150,7 @@ struct ServerMonitorTests {
         monitor.start()
         await source.enqueue([.ok], for: web.id)
         try await waitUntil("online") { monitor.status(of: web.id) == .online }
+        try await waitUntil("segundo poll en curso") { await source.isParked(web.id, afterFetches: 2) }
 
         monitor.pause()
         try await waitUntil("poll cancelado") { await !source.isParked(web.id) }
