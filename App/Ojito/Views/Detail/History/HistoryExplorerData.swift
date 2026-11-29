@@ -53,20 +53,24 @@ struct HistoryExplorerData: Equatable {
         }
         let now = Date.now
         let window = now.addingTimeInterval(-period.duration)...now
+        let gaps = await store.storedGaps(for: serverID, within: window)
+        let breaks = gaps.map(\.end).sorted()
         var series: [HistorySeries] = []
         if metric == .disk {
             let history = await store.diskHistory(of: serverID)
             if let mount, let points = history[mount] {
-                series.append(build(id: mount, name: mount, color: Theme.Colors.disk, raw: points, baseline: points, window: window, period: period))
+                series.append(build(id: mount, name: mount, color: Theme.Colors.disk, raw: points, baseline: points, window: window,
+                                    period: period, breaks: breaks))
             }
         } else {
             for entry in metric.coreMetrics {
                 let baseline = await store.series(entry.metric, for: serverID, range: .hours24)
                 let raw = period == .minutes15 ? await store.series(entry.metric, for: serverID, range: .minutes15) : baseline
-                series.append(build(id: entry.name, name: entry.name, color: entry.color, raw: raw, baseline: baseline, window: window, period: period))
+                series.append(build(id: entry.name, name: entry.name, color: entry.color, raw: raw, baseline: baseline, window: window,
+                                    period: period, breaks: breaks))
             }
         }
-        return HistoryExplorerData(series: series, window: window, metric: metric, period: period)
+        return HistoryExplorerData(series: series, window: window, metric: metric, period: period, gaps: gaps)
     }
 
     @MainActor
@@ -92,10 +96,10 @@ struct HistoryExplorerData: Equatable {
     }
 
     private static func build(id: String, name: String, color: Color, raw: [HistoryPoint], baseline: [HistoryPoint],
-                              window: ClosedRange<Date>, period: HistoryPeriod) -> HistorySeries {
+                              window: ClosedRange<Date>, period: HistoryPeriod, breaks: [Date]) -> HistorySeries {
         let visible = raw.filter { $0.date >= window.lowerBound }
         let points = ChartPoint.downsampled(visible.map(ChartPoint.init), window: period.duration, maxPoints: maxPoints)
         return HistorySeries(id: id, name: name, color: color, points: points, stats: HistoryStats(visible.map(\.value)),
-                             normal: VitalBaseline.normal(of: baseline))
+                             normal: VitalBaseline.normal(of: baseline), breaks: breaks)
     }
 }

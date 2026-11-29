@@ -31,7 +31,7 @@ struct HistoryExplorerSheet: View {
             controls
             content
             HistoryStatsRow(series: current?.series ?? [], scale: metric.scale, latestTitle: period.storedRange == nil ? "Ahora" : "Último")
-            Text(period.storedRange == nil ? "Ojito guarda el historial mientras está abierto, hasta 24 h."
+            Text(period.storedRange == nil ? "Historial guardado en esta Mac, con detalle por minuto. Las franjas marcan los momentos sin datos."
                                           : "Promedios del historial guardado en esta Mac. Las franjas marcan los momentos sin datos.")
                 .font(Theme.Fonts.small)
                 .foregroundStyle(Theme.Colors.textTertiary)
