@@ -31,6 +31,7 @@ final class MonitorStore {
     @ObservationIgnored private var declaredInterest = MonitorInterest.default
     private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "interest")
     private(set) var latestUpdate: Date?
+    private(set) var recorderRuns: Set<UUID> = []
 
     private init(
         repository: ServerRepository?,
@@ -323,6 +324,27 @@ final class MonitorStore {
         Task { [historyStore] in await historyStore.forget(id) }
         applyConfigured()
         try credentials.deleteSecrets(of: id)
+    }
+
+    var canManageRecorder: Bool { isLive }
+
+    func recorderStatus(of id: UUID) -> RecorderStatus? {
+        isLive ? monitor.recorderStatuses[id] : nil
+    }
+
+    func recorderPlan(_ action: RecorderInstaller.Action) throws -> RecorderInstaller.Plan {
+        guard let livePool else { throw ActionError.unsupported("En modo demo no hay grabador que gestionar.") }
+        return try RecorderInstaller(pool: livePool).plan(for: action)
+    }
+
+    func runRecorder(_ plan: RecorderInstaller.Plan, on server: ServerConfig) async throws {
+        guard let livePool else { throw ActionError.unsupported("En modo demo no hay grabador que gestionar.") }
+        guard recorderRuns.insert(server.id).inserted else { return }
+        defer {
+            recorderRuns.remove(server.id)
+            monitor.pollNow(server.id)
+        }
+        try await RecorderInstaller(pool: livePool).execute(plan, on: server)
     }
 
     private func writableRepository() throws -> ServerRepository {
