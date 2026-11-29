@@ -26,11 +26,11 @@ struct LiveIntegrationTests {
         defer { try? FileManager.default.removeItem(at: knownHosts) }
         let fuente = SSHMetricsSource(pool: pool)
 
-        let primero = try await fuente.fetch(servidor, mode: .full)
+        let primero = try await fuente.fetch(servidor, sections: Set(MetricSection.allCases), userInitiated: false)
         try await Task.sleep(for: .seconds(1))
-        let segundo = try await fuente.fetch(servidor, mode: .light)
+        let segundo = try await fuente.fetch(servidor, sections: [.core], userInitiated: false)
         await fuente.forget(servidor.id)
-        let tercero = try await fuente.fetch(servidor, mode: .light)
+        let tercero = try await fuente.fetch(servidor, sections: [.core], userInitiated: false)
 
         #expect(primero.cpuPercent == nil)
         #expect(primero.memory.totalBytes > 0)

@@ -23,7 +23,7 @@ struct LiveSSHMetricsSourceTests {
         let sesion = SesionGuionada(salidas: [try LiveFixture.texto("debian12-light")])
         let fuente = fuente(ConectorGuionado([.sesion(sesion)]))
 
-        let snapshot = try await fuente.fetch(servidor, mode: .light)
+        let snapshot = try await fuente.fetch(servidor)
 
         #expect(snapshot == MetricsSnapshot(
             serverID: servidor.id,
@@ -42,15 +42,52 @@ struct LiveSSHMetricsSourceTests {
             sections: [.core, .disk, .os, .docker, .stats, .services]))
     }
 
-    @Test(arguments: [(PollMode.light, "light"), (PollMode.full, "full")])
-    func mandaElCollectorPorStdinConElModoYLosServicios(_ modo: PollMode, _ argumento: String) async throws {
+    @Test func mandaElCollectorPorStdinConLasSeccionesYLosServicios() async throws {
         let sesion = SesionGuionada(salidas: [try LiveFixture.texto("debian12-light")])
         let fuente = fuente(ConectorGuionado([.sesion(sesion)]))
 
-        _ = try await fuente.fetch(servidor, mode: modo)
+        _ = try await fuente.fetch(servidor, sections: [.processes, .core], userInitiated: false)
 
-        #expect(sesion.comandos == ["sh -s -- '\(argumento)' 'docker' 'ssh' 'fail2ban' 'ufw'"])
+        #expect(sesion.comandos == ["env 'OJITO_SECTIONS=core,processes' sh -s -- 'docker' 'ssh' 'fail2ban' 'ufw'"])
         #expect(sesion.entradas == [try CollectorInvocation.script()])
+    }
+
+    @Test func lasSeccionesLentasTienenMasMargen() {
+        #expect(SSHMetricsSource.timeout(for: [.core, .docker, .restarts, .services]) == .seconds(5))
+        #expect(SSHMetricsSource.timeout(for: [.core, .stats]) == .seconds(15))
+        #expect(SSHMetricsSource.timeout(for: [.nginx]) == .seconds(15))
+        #expect(SSHMetricsSource.timeout(for: [.processes]) == .seconds(15))
+    }
+
+    @Test func registraLaDuracionDelExecConSusSecciones() async throws {
+        let carpeta = FileManager.default.temporaryDirectory.appending(path: "ojito-poll-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: carpeta) }
+        let archivo = carpeta.appending(path: "connections.log")
+        let journal = ConnectionJournal(fileURL: archivo)
+        let sesion = SesionGuionada(salidas: [try LiveFixture.texto("debian12-light")])
+        let fuente = SSHMetricsSource(pool: ConectorGuionado([.sesion(sesion)]).pool(), journal: journal, now: { reloj.ahora() })
+
+        _ = try await fuente.fetch(servidor, sections: [.core, .docker], userInitiated: false)
+
+        let lineas = try String(contentsOf: archivo, encoding: .utf8).split(separator: "\n")
+        #expect(lineas.count == 1)
+        #expect(lineas.first?.contains(" Poll core,docker: ") == true)
+        #expect(lineas.first?.hasSuffix(" ms") == true)
+        #expect(await journal.events(for: servidor.id).isEmpty)
+    }
+
+    @Test func conBackoffActivoSoloElPedidoDelUsuarioReintentaLaConexion() async throws {
+        let sesion = SesionGuionada(salidas: [try LiveFixture.texto("debian12-light")])
+        let conector = ConectorGuionado([.error(FallaDeTransporte()), .sesion(sesion)])
+        let fuente = fuente(conector)
+        await #expect(throws: ActionError.notConnected) { try await fuente.fetch(servidor) }
+        #expect(conector.intentos == 1)
+
+        await #expect(throws: ActionError.notConnected) { try await fuente.fetch(servidor) }
+        #expect(conector.intentos == 1)
+
+        _ = try await fuente.fetch(servidor, sections: CollectorInvocation.defaultSections, userInitiated: true)
+        #expect(conector.intentos == 2)
     }
 
     @Test func elSegundoPollCalculaCPUYRedPorDelta() async throws {
@@ -58,9 +95,9 @@ struct LiveSSHMetricsSourceTests {
         let sesion = SesionGuionada(salidas: [primera, avanzada(primera)])
         let fuente = fuente(ConectorGuionado([.sesion(sesion)]))
 
-        _ = try await fuente.fetch(servidor, mode: .light)
+        _ = try await fuente.fetch(servidor)
         reloj.avanzar(10)
-        let segundo = try await fuente.fetch(servidor, mode: .light)
+        let segundo = try await fuente.fetch(servidor)
 
         #expect(segundo.cpuPercent == 25)
         #expect(segundo.network == NetworkRate(rxBytesPerSecond: 1000, txBytesPerSecond: 500))
@@ -74,10 +111,10 @@ struct LiveSSHMetricsSourceTests {
         let conector = ConectorGuionado([.sesion(vieja), .sesion(nueva)])
         let fuente = fuente(conector)
 
-        _ = try await fuente.fetch(servidor, mode: .light)
+        _ = try await fuente.fetch(servidor)
         await fuente.forget(servidor.id)
         reloj.avanzar(10)
-        let despues = try await fuente.fetch(servidor, mode: .light)
+        let despues = try await fuente.fetch(servidor)
 
         #expect(vieja.cerrada)
         #expect(conector.intentos == 2)
@@ -90,7 +127,7 @@ struct LiveSSHMetricsSourceTests {
         let fuente = fuente(ConectorGuionado([.sesion(sesion)]))
 
         await #expect(throws: ActionError.commandFailed(exitCode: 2, stderr: "sh: falló")) {
-            try await fuente.fetch(servidor, mode: .light)
+            try await fuente.fetch(servidor)
         }
     }
 
@@ -98,7 +135,7 @@ struct LiveSSHMetricsSourceTests {
         let sesion = SesionGuionada(salidas: ["===STAT===\ncpu  1 2 3 4\n"])
         let fuente = fuente(ConectorGuionado([.sesion(sesion)]))
 
-        await #expect(throws: ParseError.truncated) { try await fuente.fetch(servidor, mode: .light) }
+        await #expect(throws: ParseError.truncated) { try await fuente.fetch(servidor) }
     }
 
     @Test func unCambioDeHostKeySeInformaComoActionError() async throws {
@@ -106,13 +143,19 @@ struct LiveSSHMetricsSourceTests {
         let fuente = fuente(ConectorGuionado([.error(cambio)]))
 
         await #expect(throws: ActionError.hostKeyChanged(host: servidor.host, expected: "SHA256:viejo", actual: "SHA256:nuevo")) {
-            try await fuente.fetch(servidor, mode: .light)
+            try await fuente.fetch(servidor)
         }
     }
 
     @Test func sinConexionPropagaNotConnected() async throws {
         let fuente = fuente(ConectorGuionado([.error(FallaDeTransporte())]))
 
-        await #expect(throws: ActionError.notConnected) { try await fuente.fetch(servidor, mode: .light) }
+        await #expect(throws: ActionError.notConnected) { try await fuente.fetch(servidor) }
+    }
+}
+
+private extension SSHMetricsSource {
+    func fetch(_ server: ServerConfig) async throws -> MetricsSnapshot {
+        try await fetch(server, sections: CollectorInvocation.defaultSections, userInitiated: false)
     }
 }

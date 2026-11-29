@@ -22,11 +22,6 @@ final class MonitorStore {
     @ObservationIgnored private let notifiesInDemo: Bool
     private(set) var configured: [ServerConfig]
     @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
-    @ObservationIgnored private var statsSource: SSHMetricsSource?
-    @ObservationIgnored private var visibleContainers: [UUID: Set<String>] = [:]
-    @ObservationIgnored private var inspectedContainers: [UUID: String] = [:]
-    @ObservationIgnored private var statsPush: Task<Void, Never>?
-    @ObservationIgnored private var staleStatsTargets: Set<UUID> = []
     @ObservationIgnored private var liveStates: [UUID: ServerLiveState] = [:]
     private(set) var latestUpdate: Date?
 
@@ -99,9 +94,9 @@ final class MonitorStore {
     var newAlertCount: Int { monitor.newAlertCount }
     var worstStatus: ServerStatus { monitor.worstStatus }
 
-    var focusedServerID: UUID? {
-        get { monitor.focusedServerID }
-        set { monitor.focusedServerID = newValue }
+    var interest: MonitorInterest {
+        get { monitor.interest }
+        set { monitor.setInterest(newValue) }
     }
 
     var thresholds: Thresholds {
@@ -110,20 +105,15 @@ final class MonitorStore {
     }
 
     var fastInterval: Duration {
-        get { monitor.intervals.fast }
-        set { update { $0.fastSeconds = Int(newValue.components.seconds) } }
+        monitor.cadences.core(for: monitor.interest.isAppVisible ? .focused : .hidden)
     }
 
     var slowInterval: Duration {
-        get { monitor.intervals.slow }
-        set { update { $0.slowSeconds = Int(newValue.components.seconds) } }
+        monitor.cadences.core(for: monitor.interest.isAppVisible ? .visible : .hidden)
     }
 
     var preferences: MonitorPreferences {
-        MonitorPreferences(
-            fastSeconds: Int(monitor.intervals.fast.components.seconds),
-            slowSeconds: Int(monitor.intervals.slow.components.seconds),
-            thresholds: monitor.thresholds)
+        MonitorPreferences(thresholds: monitor.thresholds)
     }
 
     private func update(_ change: (inout MonitorPreferences) -> Void) {
@@ -148,8 +138,6 @@ final class MonitorStore {
     }
 
     private func apply(_ preferences: MonitorPreferences) {
-        monitor.intervals.fast = .seconds(max(preferences.fastSeconds, 1))
-        monitor.intervals.slow = .seconds(max(preferences.slowSeconds, 1))
         if monitor.thresholds != preferences.thresholds { monitor.thresholds = preferences.thresholds }
     }
 
@@ -200,7 +188,6 @@ final class MonitorStore {
         }
         var updated = configured
         if let index = updated.firstIndex(where: { $0.id == server.id }) {
-            if updated[index] != server { staleStatsTargets.insert(server.id) }
             updated[index] = server
         } else {
             updated.append(server)
@@ -276,12 +263,11 @@ final class MonitorStore {
     private func switchToLive() {
         do {
             let pool = SSHConnectionPool(credentials: credentials, knownHosts: try KnownHostsStore.inApplicationSupport(), journal: journal)
-            let source = SSHMetricsSource(pool: pool)
+            let source = SSHMetricsSource(pool: pool, journal: journal)
             replaceMonitor(
                 ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials)),
                 actions: SSHActions(pool: pool, credentials: credentials),
                 logs: SSHLogStream(pool: pool),
-                statsSource: source,
                 servers: configured,
                 isDemo: false)
             terminalPool = pool
@@ -292,7 +278,7 @@ final class MonitorStore {
 
     private func switchToSample() {
         let sample = Self.sample(showingDemo: wantsDemo)
-        replaceMonitor(sample.monitor, actions: sample.actions, logs: sample.logs, statsSource: nil,
+        replaceMonitor(sample.monitor, actions: sample.actions, logs: sample.logs,
                        servers: sample.monitor.servers, isDemo: wantsDemo)
         terminalPool = nil
     }
@@ -308,7 +294,6 @@ final class MonitorStore {
         _ next: ServerMonitor,
         actions: any ServerActions,
         logs: any LogStreaming,
-        statsSource: SSHMetricsSource?,
         servers: [ServerConfig],
         isDemo: Bool
     ) {
@@ -317,51 +302,22 @@ final class MonitorStore {
         previous.stop()
         previous.onAlertEvents = { _ in }
         next.thresholds = previous.thresholds
-        next.intervals = previous.intervals
+        next.setInterest(previous.interest)
         next.setServers(servers)
         monitor = next
         self.actions = actions
         self.logs = logs
-        self.statsSource = statsSource
         self.isDemo = isDemo
-        visibleContainers = [:]
-        inspectedContainers = [:]
         wireNotifications()
         syncLive(from: next)
         if wasRunning { next.start() }
-    }
-
-    func setVisibleContainers(_ ids: Set<String>, on serverID: UUID) {
-        guard visibleContainers[serverID, default: []] != ids else { return }
-        visibleContainers[serverID] = ids.isEmpty ? nil : ids
-        pushStatsTargets(for: serverID)
-    }
-
-    func setInspectedContainer(_ id: String?, on serverID: UUID) {
-        guard inspectedContainers[serverID] != id else { return }
-        inspectedContainers[serverID] = id
-        pushStatsTargets(for: serverID)
-    }
-
-    private func pushStatsTargets(for serverID: UUID) {
-        guard let statsSource else { return }
-        var targets = visibleContainers[serverID] ?? []
-        if let inspected = inspectedContainers[serverID] { targets.insert(inspected) }
-        let previous = statsPush
-        statsPush = Task {
-            await previous?.value
-            await statsSource.setStatsTargets(targets, for: serverID)
-        }
     }
 
     private func syncLive(from source: ServerMonitor) {
         guard source === monitor else { return }
         let ids = Set(source.servers.map(\.id))
         liveStates = liveStates.filter { ids.contains($0.key) }
-        for id in ids where live(id).sync(from: source) && staleStatsTargets.remove(id) != nil {
-            pushStatsTargets(for: id)
-        }
-        staleStatsTargets.formIntersection(ids)
+        for id in ids { live(id).sync(from: source) }
         let latest = source.lastUpdate.values.max()
         if latestUpdate != latest { latestUpdate = latest }
         withObservationTracking {

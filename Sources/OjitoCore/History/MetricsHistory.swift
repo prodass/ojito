@@ -54,10 +54,6 @@ public actor MetricsHistory {
         tracks[server]?[metric]?.series(range, now: now) ?? []
     }
 
-    public func cpuSparkline(server: UUID, now: Date) -> [HistoryPoint] {
-        tracks[server]?[.cpu]?.sparkline(now: now) ?? []
-    }
-
     public func forget(_ id: UUID) {
         tracks[id] = nil
     }

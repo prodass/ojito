@@ -38,8 +38,8 @@ struct DetailView: View {
         .environment(\.locale, Format.locale)
         .background { TerminalShortcut(isOpen: $isTerminalOpen) }
         .onChange(of: serverID) { isTerminalOpen = false }
-        .onAppear { store.focusedServerID = serverID }
-        .onDisappear { if store.focusedServerID == serverID { store.focusedServerID = nil } }
+        .onAppear { store.interest = store.interest.focusing(serverID, visibleSections: [.processes, .nginx]) }
+        .onDisappear { if store.interest.focusedServerID == serverID { store.interest = store.interest.focusing(nil) } }
     }
 }
 
@@ -76,9 +76,7 @@ private struct DetailBottomSections: View {
 
     private func containers(_ snapshot: MetricsSnapshot?) -> some View {
         ContainersSection(
-            server: server, containers: snapshot?.containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false, actions: store.actions, logs: store.logs,
-            onVisibleChange: { store.setVisibleContainers($0, on: server.id) },
-            onInspect: { store.setInspectedContainer($0, on: server.id) })
+            server: server, containers: snapshot?.containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false, actions: store.actions, logs: store.logs)
     }
 
     private func services(_ snapshot: MetricsSnapshot?) -> some View {

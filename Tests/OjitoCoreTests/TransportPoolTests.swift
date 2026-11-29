@@ -374,10 +374,10 @@ struct TransportPoolTests {
         var servidor = servidor
         servidor.monitoredServices = ["docker", "nginx"]
 
-        _ = try await pool().runCollector(.full, on: servidor)
+        _ = try await pool().runCollector([.core, .processes], on: servidor)
 
         let comando = try #require(conector.sesiones.first?.comandos.first)
-        #expect(comando.0 == "sh -s -- 'full' 'docker' 'nginx'")
+        #expect(comando.0 == "env 'OJITO_SECTIONS=core,processes' sh -s -- 'docker' 'nginx'")
         #expect(comando.1 == (try CollectorInvocation.script()))
     }
 

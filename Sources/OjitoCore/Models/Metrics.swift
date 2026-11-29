@@ -152,11 +152,6 @@ public struct ProcessUsage: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
-/// `.light` omite `docker stats` (lento). `.full` lo incluye.
-public enum PollMode: Sendable {
-    case light, full
-}
-
 public enum MetricSection: String, CaseIterable, Hashable, Codable, Sendable {
     case core, disk, os, docker, restarts, services, processes, nginx, stats
 }

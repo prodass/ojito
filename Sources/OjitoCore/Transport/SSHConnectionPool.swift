@@ -50,9 +50,10 @@ public actor SSHConnectionPool {
         _ command: String,
         stdin: String? = nil,
         on server: ServerConfig,
-        timeout: Duration = .seconds(5)
+        timeout: Duration = .seconds(5),
+        ignoringBackoff: Bool = false
     ) async throws -> CommandResult {
-        let session = try await session(for: server)
+        let session = try await session(for: server, ignoringBackoff: ignoringBackoff)
         do {
             return try await withDeadline(timeout) {
                 try await session.run(command, stdin: stdin)

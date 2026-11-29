@@ -56,7 +56,7 @@ struct TransportIntegrationTests {
     @Test func correElCollectorPorStdin() async throws {
         defer { try? FileManager.default.removeItem(at: knownHosts) }
 
-        let salida = try await pool.runCollector(.light, on: servidor)
+        let salida = try await pool.runCollector(on: servidor)
 
         #expect(salida.exitCode == 0)
         #expect(salida.stdout.contains("===END==="))

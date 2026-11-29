@@ -10,8 +10,7 @@ final class ServerLiveState {
     private(set) var snapshot: MetricsSnapshot?
     private(set) var lastUpdate: Date?
     private(set) var providerState: ProviderMachineState?
-    private(set) var cpuHistory: [HistoryPoint] = []
-
+    @ObservationIgnored private weak var monitor: ServerMonitor?
     @ObservationIgnored private var seriesCache: [SeriesKey: [ChartPoint]] = [:]
 
     private struct SeriesKey: Hashable {
@@ -31,13 +30,17 @@ final class ServerLiveState {
     func cpuSeries(range: HistoryRange, maxPoints: Int) -> [ChartPoint] {
         let key = SeriesKey(range: range, maxPoints: maxPoints)
         if let cached = seriesCache[key] { return cached }
-        let series = Self.series(from: cpuHistory, range: range, maxPoints: maxPoints)
+        let series = Self.series(from: monitor?.cpuHistory(of: id) ?? [], range: range, maxPoints: maxPoints)
         seriesCache[key] = series
         return series
     }
 
     @discardableResult
     func sync(from monitor: ServerMonitor) -> Bool {
+        if self.monitor !== monitor {
+            self.monitor = monitor
+            seriesCache = [:]
+        }
         let nextStatus = monitor.status(of: id)
         if status != nextStatus { status = nextStatus }
         let nextProvider = monitor.providerStates[id]
@@ -46,7 +49,6 @@ final class ServerLiveState {
         guard lastUpdate != nextUpdate else { return false }
         lastUpdate = nextUpdate
         snapshot = monitor.snapshots[id]
-        cpuHistory = monitor.cpuHistory[id] ?? []
         seriesCache = [:]
         return true
     }

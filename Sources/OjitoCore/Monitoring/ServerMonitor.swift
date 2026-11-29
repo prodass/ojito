@@ -6,20 +6,6 @@ import Observation
 public final class ServerMonitor {
     public typealias ProviderLookup = @Sendable (ServerConfig) throws -> (any ProviderClient)?
 
-    public struct Intervals: Hashable, Sendable {
-        public var fast: Duration
-        public var slow: Duration
-        public var provider: Duration
-
-        public init(fast: Duration = .seconds(2), slow: Duration = .seconds(10), provider: Duration = .seconds(60)) {
-            self.fast = fast
-            self.slow = slow
-            self.provider = provider
-        }
-
-        public static let `default` = Intervals()
-    }
-
     private enum Release {
         case nothing, connection, everything
     }
@@ -30,24 +16,17 @@ public final class ServerMonitor {
     public private(set) var snapshots: [UUID: MetricsSnapshot] = [:]
     public private(set) var statuses: [UUID: ServerStatus] = [:]
     public private(set) var lastUpdate: [UUID: Date] = [:]
-    public private(set) var cpuHistory: [UUID: [HistoryPoint]] = [:]
     public private(set) var providerStates: [UUID: ProviderMachineState] = [:]
     public private(set) var activeAlerts: [ActiveAlert] = []
     public private(set) var newAlertCount = 0
-
-    public var focusedServerID: UUID? {
-        didSet {
-            guard let focusedServerID, focusedServerID != oldValue else { return }
-            fullRequests.insert(focusedServerID)
-            pollNow(focusedServerID)
-        }
-    }
+    public private(set) var interest = MonitorInterest.default
+    public private(set) var refreshing: Set<UUID> = []
 
     public var thresholds: Thresholds {
         didSet { servers.forEach(publishStatus) }
     }
 
-    public var intervals: Intervals
+    public let cadences: PollCadences
 
     @ObservationIgnored public private(set) var isRunning = false
     @ObservationIgnored public var onAlertEvents: ([AlertEvent]) -> Void = { _ in }
@@ -57,30 +36,31 @@ public final class ServerMonitor {
     @ObservationIgnored private let history: MetricsHistory
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var health: [UUID: ServerHealth] = [:]
+    @ObservationIgnored private var planners: [UUID: PollPlanner] = [:]
+    @ObservationIgnored private var sparklines: [UUID: CPUSparkline] = [:]
     @ObservationIgnored private var alerts = AlertEngine()
     @ObservationIgnored private var isPaused = false
     @ObservationIgnored private var graceUntil = Date.distantPast
     @ObservationIgnored private var pollers: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var retiring: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var naps: [UUID: Task<Void, any Error>] = [:]
-    @ObservationIgnored private var wakeRequests: Set<UUID> = []
-    @ObservationIgnored private var fullRequests: Set<UUID> = []
-    @ObservationIgnored private var lastFull: [UUID: Date] = [:]
+    @ObservationIgnored private var ticking: Set<UUID> = []
     @ObservationIgnored private var providerPollers: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var providerNaps: [UUID: Task<Void, any Error>] = [:]
 
     public init(
         source: any MetricsSource,
         providers: @escaping ProviderLookup = { _ in nil },
         history: MetricsHistory = MetricsHistory(),
         thresholds: Thresholds = .default,
-        intervals: Intervals = .default,
+        cadences: PollCadences = .default,
         now: @escaping () -> Date = { .now }
     ) {
         self.source = source
         self.providers = providers
         self.history = history
         self.thresholds = thresholds
-        self.intervals = intervals
+        self.cadences = cadences
         self.now = now
     }
 
@@ -101,6 +81,24 @@ public final class ServerMonitor {
         await history.series(metric, server: id, range: range, now: now())
     }
 
+    public func cpuHistory(of id: UUID) -> [HistoryPoint] {
+        sparklines[id]?.points() ?? []
+    }
+
+    public func coreCadence(of id: UUID) -> Duration {
+        cadences.core(for: interest.server(id).level)
+    }
+
+    public func setInterest(_ next: MonitorInterest) {
+        guard next != interest else { return }
+        let previous = interest
+        interest = next
+        for server in servers where previous.server(server.id) != next.server(server.id) {
+            naps[server.id]?.cancel()
+            providerNaps[server.id]?.cancel()
+        }
+    }
+
     public func setServers(_ newServers: [ServerConfig]) {
         let previous = Dictionary(servers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let incoming = Dictionary(newServers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -111,6 +109,7 @@ public final class ServerMonitor {
                 clearState(of: id)
             } else if incoming[id] != config {
                 retire(id, release: .connection)
+                planners[id] = nil
             }
         }
         refreshActiveAlerts()
@@ -137,15 +136,17 @@ public final class ServerMonitor {
     public func resume() {
         guard isPaused else { return }
         graceUntil = now() + Self.wakeGrace
+        for id in planners.keys { planners[id]?.resetConnection() }
         start()
     }
 
     public func pollNow(_ id: UUID) {
-        if let nap = naps[id] {
-            nap.cancel()
-        } else if pollers[id] != nil {
-            wakeRequests.insert(id)
-        }
+        guard isRunning, server(id) != nil, !ticking.contains(id), refreshing.insert(id).inserted else { return }
+        naps[id]?.cancel()
+    }
+
+    public func pollNow() {
+        servers.forEach { pollNow($0.id) }
     }
 
     public func powerOn(_ id: UUID) async throws {
@@ -153,14 +154,13 @@ public final class ServerMonitor {
             throw ActionError.unsupported("Este servidor no tiene un proveedor con token configurado.")
         }
         try await client.powerOn(ref)
-        providerPollers.removeValue(forKey: id)?.cancel()
-        spawnProviderPoller(id)
+        refreshProvider(id)
         pollNow(id)
     }
 
     public func refreshProvider(_ id: UUID) {
-        providerPollers.removeValue(forKey: id)?.cancel()
-        spawnProviderPoller(id)
+        planners[id]?.invalidateProvider()
+        providerNaps[id]?.cancel()
     }
 
     private func server(_ id: UUID) -> ServerConfig? {
@@ -173,17 +173,27 @@ public final class ServerMonitor {
         pollers[id] = Task { [weak self] in
             await previous?.value
             while !Task.isCancelled {
-                let started = ContinuousClock.now
-                guard let self, let interval = await self.poll(id) else { return }
-                await self.nap(id, for: interval - (ContinuousClock.now - started))
+                guard let self, let delay = await self.tick(id) else { return }
+                await self.nap(id, for: delay, in: \.naps)
             }
         }
         spawnProviderPoller(id)
     }
 
+    private func spawnProviderPoller(_ id: UUID) {
+        guard isRunning, providerPollers[id] == nil, server(id)?.provider != nil else { return }
+        providerPollers[id] = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let delay = await self.pollProvider(id) else { return }
+                await self.nap(id, for: delay, in: \.providerNaps)
+            }
+        }
+    }
+
     private func retire(_ id: UUID, release: Release) {
         providerPollers.removeValue(forKey: id)?.cancel()
-        wakeRequests.remove(id)
+        refreshing.remove(id)
+        ticking.remove(id)
         let poller = pollers.removeValue(forKey: id)
         poller?.cancel()
         guard poller != nil || release != .nothing else { return }
@@ -198,77 +208,115 @@ public final class ServerMonitor {
 
     private func clearState(of id: UUID) {
         health[id] = nil
+        planners[id] = nil
+        sparklines[id] = nil
         snapshots[id] = nil
         statuses[id] = nil
         lastUpdate[id] = nil
-        cpuHistory[id] = nil
         providerStates[id] = nil
-        lastFull[id] = nil
-        fullRequests.remove(id)
-        if focusedServerID == id { focusedServerID = nil }
+        if interest.focusedServerID == id { interest.focusedServerID = nil }
     }
 
-    private func poll(_ id: UUID) async -> Duration? {
+    private func tick(_ id: UUID) async -> Duration? {
         guard let server = server(id) else { return nil }
-        let mode = pollMode(for: id)
-        wakeRequests.remove(id)
-        let snapshot: MetricsSnapshot?
-        var rejection: ConnectionRejection?
-        do {
-            snapshot = try await source.fetch(server, mode: mode)
-        } catch {
-            snapshot = nil
-            rejection = ConnectionRejection(error)
-        }
-        guard !Task.isCancelled else { return nil }
-
-        guard let snapshot else {
-            let date = now()
-            if let rejection {
-                health[id, default: ServerHealth()].recordRejection(rejection)
-                publishStatus(of: server)
-                return interval(for: id)
-            }
-            if date >= graceUntil { health[id, default: ServerHealth()].recordFailure(at: date) }
-            publishStatus(of: server)
-            let failures = health[id]?.consecutiveFailures ?? 0
-            return failures >= thresholds.failuresUntilDown ? interval(for: id) : intervals.fast
-        }
-
-        await history.record(snapshot)
-        let cpu = await history.cpuSparkline(server: id, now: snapshot.timestamp)
-        guard !Task.isCancelled else { return nil }
-        health[id, default: ServerHealth()].recordSuccess(snapshot, thresholds: thresholds)
-        snapshots[id] = mode == .full ? snapshot : snapshot.keepingFullDetail(of: snapshots[id])
-        lastUpdate[id] = snapshot.timestamp
-        cpuHistory[id] = cpu
-        publishStatus(of: server)
-        return interval(for: id)
-    }
-
-    private func pollMode(for id: UUID) -> PollMode {
-        guard focusedServerID == id else { return .light }
+        ticking.insert(id)
+        defer { ticking.remove(id) }
         let date = now()
-        let due = lastFull[id].map { date.timeIntervalSince($0) >= intervals.slow / .seconds(1) } ?? true
-        guard fullRequests.remove(id) != nil || due else { return .light }
-        lastFull[id] = date
-        return .full
+        let interest = interest.server(id)
+        let planner = planners[id] ?? PollPlanner(cadences: cadences)
+        planners[id] = planner
+        let manual = refreshing.contains(id)
+        let sections = manual ? planner.everything(for: interest) : planner.due(at: date, for: interest)
+        var retry: Duration?
+        if !sections.isEmpty {
+            retry = await poll(server, sections: sections, at: date, for: interest, userInitiated: manual)
+            guard !Task.isCancelled else { return nil }
+        }
+        if manual { refreshing.remove(id) }
+        return retry ?? delayUntilNextDue(id)
     }
 
-    private func interval(for id: UUID) -> Duration {
-        focusedServerID == id ? intervals.fast : intervals.slow
+    private func poll(_ server: ServerConfig, sections: Set<MetricSection>, at date: Date, for interest: ServerInterest,
+                      userInitiated: Bool) async -> Duration? {
+        let id = server.id
+        let update: MetricsSnapshot
+        do {
+            update = try await source.fetch(server, sections: sections, userInitiated: userInitiated)
+        } catch {
+            guard !Task.isCancelled else { return nil }
+            return recordFailure(error, of: server, at: now(), for: interest)
+        }
+        guard !Task.isCancelled else { return nil }
+        if update.sectionDates[.core] != nil {
+            await history.record(update)
+            guard !Task.isCancelled else { return nil }
+            if let cpu = update.cpuPercent { sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: update.timestamp, value: cpu)) }
+        }
+        let previous = snapshots[id]
+        let merged = previous?.merging(update) ?? update
+        planners[id, default: PollPlanner(cadences: cadences)].markPolled(sections, at: date, for: interest)
+        if !sections.contains(.restarts), Self.containerStatesChanged(from: previous, to: update) {
+            planners[id]?.pullRestartsForward(for: interest)
+        }
+        health[id, default: ServerHealth()].recordSuccess(merged, thresholds: thresholds)
+        snapshots[id] = merged
+        lastUpdate[id] = merged.timestamp
+        publishStatus(of: server)
+        return nil
     }
 
-    private func nap(_ id: UUID, for interval: Duration) async {
-        guard !Task.isCancelled, wakeRequests.remove(id) == nil, interval > .zero else { return }
+    private func recordFailure(_ error: any Error, of server: ServerConfig, at date: Date, for interest: ServerInterest) -> Duration {
+        planners[server.id]?.resetConnection()
+        let core = cadences.core(for: interest.level)
+        if let rejection = ConnectionRejection(error) {
+            health[server.id, default: ServerHealth()].recordRejection(rejection)
+            publishStatus(of: server)
+            return core
+        }
+        if date >= graceUntil { health[server.id, default: ServerHealth()].recordFailure(at: date) }
+        publishStatus(of: server)
+        let failures = health[server.id]?.consecutiveFailures ?? 0
+        return failures >= thresholds.failuresUntilDown ? core : cadences.retry
+    }
+
+    private func delayUntilNextDue(_ id: UUID) -> Duration {
+        let interest = interest.server(id)
+        guard let next = planners[id]?.nextDue(for: interest, includingProvider: false) else {
+            return cadences.core(for: interest.level)
+        }
+        return .seconds(max(0, next.timeIntervalSince(now())))
+    }
+
+    private static func containerStatesChanged(from previous: MetricsSnapshot?, to update: MetricsSnapshot) -> Bool {
+        guard update.sectionDates[.docker] != nil, let before = previous?.containers, let after = update.containers else { return false }
+        let states = Dictionary(before.map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
+        return after.contains { container in states[container.id].map { $0 != container.state } ?? false }
+    }
+
+    private func nap(_ id: UUID, for interval: Duration, in slot: ReferenceWritableKeyPath<ServerMonitor, [UUID: Task<Void, any Error>]>) async {
+        guard !Task.isCancelled, slot != \.naps || !refreshing.contains(id), interval > .zero else { return }
         let nap = Task { try await Task.sleep(for: interval) }
-        naps[id] = nap
+        self[keyPath: slot][id] = nap
         await withTaskCancellationHandler {
             _ = try? await nap.value
         } onCancel: {
             nap.cancel()
         }
-        if naps[id] == nap { naps[id] = nil }
+        if self[keyPath: slot][id] == nap { self[keyPath: slot][id] = nil }
+    }
+
+    private func pollProvider(_ id: UUID) async -> Duration? {
+        guard let server = server(id), let ref = server.provider else { return nil }
+        let level = interest.server(id).level
+        let date = now()
+        if planners[id, default: PollPlanner(cadences: cadences)].isProviderDue(at: date, for: level) {
+            planners[id]?.markProviderPolled(at: date)
+            let state = try? await (try? providers(server))?.machineState(ref)
+            guard !Task.isCancelled else { return nil }
+            if providerStates[id] != state { providerStates[id] = state }
+        }
+        guard let next = planners[id]?.nextProviderDue(for: interest.server(id).level) else { return nil }
+        return .seconds(max(0, next.timeIntervalSince(now())))
     }
 
     private func publishStatus(of server: ServerConfig) {
@@ -287,24 +335,6 @@ public final class ServerMonitor {
         let current = alerts.activeAlerts.filter { ids.contains($0.server.id) }
         if current != activeAlerts { activeAlerts = current }
     }
-
-    private func spawnProviderPoller(_ id: UUID) {
-        guard isRunning, providerPollers[id] == nil, server(id)?.provider != nil else { return }
-        providerPollers[id] = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let target = self?.providerTarget(id) else { return }
-                let state = try? await target.client?.machineState(target.ref)
-                guard !Task.isCancelled, let self else { return }
-                if self.providerStates[id] != state { self.providerStates[id] = state }
-                try? await Task.sleep(for: self.intervals.provider)
-            }
-        }
-    }
-
-    private func providerTarget(_ id: UUID) -> (client: (any ProviderClient)?, ref: ProviderRef)? {
-        guard let server = server(id), let ref = server.provider else { return nil }
-        return (try? providers(server), ref)
-    }
 }
 
 private extension AlertEvent {
@@ -313,23 +343,5 @@ private extension AlertEvent {
         case .raised, .serverDown: true
         case .resolved, .serverRecovered: false
         }
-    }
-}
-
-private extension MetricsSnapshot {
-    func keepingFullDetail(of previous: MetricsSnapshot?) -> MetricsSnapshot {
-        guard let previous else { return self }
-        var merged = self
-        merged.processes = processes ?? previous.processes
-        merged.traffic = traffic ?? previous.traffic
-        let previousStats = Dictionary((previous.containers ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        merged.containers = containers?.map { container in
-            guard let before = previousStats[container.id] else { return container }
-            var kept = container
-            kept.cpuPercent = container.cpuPercent ?? before.cpuPercent
-            kept.memoryBytes = container.memoryBytes ?? before.memoryBytes
-            return kept
-        }
-        return merged
     }
 }

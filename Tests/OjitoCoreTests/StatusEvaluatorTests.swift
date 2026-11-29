@@ -64,10 +64,10 @@ struct StatusEvaluatorTests {
     @Test func mockDevuelveDatosYStagingFalla() async throws {
         let mock = MockMetricsSource()
         let web = MockMetricsSource.servers[0]
-        let snap = try await mock.fetch(web, mode: .full)
+        let snap = try await mock.fetch(web, sections: Set(MetricSection.allCases), userInitiated: false)
         #expect(snap.serverID == web.id)
         await #expect(throws: MockMetricsSource.MockError.self) {
-            _ = try await mock.fetch(MockMetricsSource.servers[3], mode: .light)
+            _ = try await mock.fetch(MockMetricsSource.servers[3], sections: CollectorInvocation.defaultSections, userInitiated: false)
         }
     }
 }

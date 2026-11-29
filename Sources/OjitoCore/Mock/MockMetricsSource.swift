@@ -28,7 +28,7 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
         "db-01": Base(cpu: 22, ramPct: 81, ramGB: 4, diskPct: 91, diskGB: 80, rx: 0.6, tx: 0.4, uptimeDays: 118),
     ]
 
-    public func fetch(_ server: ServerConfig, mode: PollMode) async throws -> MetricsSnapshot {
+    public func fetch(_ server: ServerConfig, sections: Set<MetricSection>, userInitiated: Bool) async throws -> MetricsSnapshot {
         try await Task.sleep(for: .milliseconds(Int.random(in: 40...160)))
         guard let b = Self.bases[server.name] else { throw MockError() } // staging-01: caído
         let gb: Double = 1_073_741_824
@@ -61,8 +61,9 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
                 ServiceInfo(name: "fail2ban", state: .active),
                 ServiceInfo(name: "ufw", state: .active),
             ] + (server.name == "web-prod-01" ? [ServiceInfo(name: "backup.timer", state: .failed)] : []),
-            processes: mode == .full ? Self.processes(jitter: jitter) : nil,
-            traffic: mode == .full && server.name == "web-prod-01" ? Self.traffic() : nil
+            processes: sections.contains(.processes) ? Self.processes(jitter: jitter) : nil,
+            traffic: sections.contains(.nginx) && server.name == "web-prod-01" ? Self.traffic() : nil,
+            sections: sections
         )
     }
 

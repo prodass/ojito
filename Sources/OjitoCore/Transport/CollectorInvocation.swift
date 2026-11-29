@@ -5,12 +5,11 @@ public enum CollectorInvocation {
         case missingResource
     }
 
-    public static func command(mode: PollMode, services: [String]) -> String {
-        let modeArgument = switch mode {
-        case .light: "light"
-        case .full: "full"
-        }
-        return "sh -s -- " + ShellQuote.join([modeArgument] + services)
+    public static let defaultSections: Set<MetricSection> = [.core, .disk, .os, .docker, .restarts, .services]
+
+    public static func command(sections: Set<MetricSection>, services: [String]) -> String {
+        let list = MetricSection.allCases.filter(sections.contains).map(\.rawValue).joined(separator: ",")
+        return "env " + ShellQuote.quote("OJITO_SECTIONS=" + list) + " sh -s --" + services.map { " " + ShellQuote.quote($0) }.joined()
     }
 
     private static let loadedScript = Result { try String(contentsOf: scriptURL(), encoding: .utf8) }
@@ -28,12 +27,18 @@ public enum CollectorInvocation {
 }
 
 extension SSHConnectionPool {
-    public func runCollector(_ mode: PollMode, on server: ServerConfig, timeout: Duration = .seconds(5)) async throws -> CommandResult {
+    public func runCollector(
+        _ sections: Set<MetricSection> = CollectorInvocation.defaultSections,
+        on server: ServerConfig,
+        timeout: Duration = .seconds(5),
+        ignoringBackoff: Bool = false
+    ) async throws -> CommandResult {
         try await run(
-            CollectorInvocation.command(mode: mode, services: server.monitoredServices),
+            CollectorInvocation.command(sections: sections, services: server.monitoredServices),
             stdin: try CollectorInvocation.script(),
             on: server,
-            timeout: timeout
+            timeout: timeout,
+            ignoringBackoff: ignoringBackoff
         )
     }
 }

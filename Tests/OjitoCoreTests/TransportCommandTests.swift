@@ -15,12 +15,18 @@ struct TransportCommandTests {
         #expect(RemoteCommand.line(for: "cat", stdin: "") == "head -c 0 | {\ncat\n}")
     }
 
-    @Test func collectorLight() {
-        #expect(CollectorInvocation.command(mode: .light, services: ["docker", "ssh"]) == "sh -s -- 'light' 'docker' 'ssh'")
+    @Test func collectorConLasSeccionesEnOrdenFijo() {
+        #expect(CollectorInvocation.command(sections: [.services, .core, .docker], services: ["docker", "ssh"])
+                == "env 'OJITO_SECTIONS=core,docker,services' sh -s -- 'docker' 'ssh'")
     }
 
-    @Test func collectorFullEscapaLosServicios() {
-        #expect(CollectorInvocation.command(mode: .full, services: ["x; reboot"]) == "sh -s -- 'full' 'x; reboot'")
+    @Test func collectorEscapaLosServicios() {
+        #expect(CollectorInvocation.command(sections: [.core], services: ["x; reboot", "it's"])
+                == "env 'OJITO_SECTIONS=core' sh -s -- 'x; reboot' 'it'\\''s'")
+    }
+
+    @Test func collectorSinServicios() {
+        #expect(CollectorInvocation.command(sections: [.nginx], services: []) == "env 'OJITO_SECTIONS=nginx' sh -s --")
     }
 
     @Test func elScriptDelCollectorVieneDelBundle() throws {

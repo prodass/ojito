@@ -15,7 +15,7 @@ actor ScriptedMetricsSource: MetricsSource {
 
     private var queues: [UUID: [Step]] = [:]
     private var parked: [UUID: CheckedContinuation<Step?, Never>] = [:]
-    private(set) var fetches: [(id: UUID, mode: PollMode)] = []
+    private(set) var fetches: [(id: UUID, sections: Set<MetricSection>, userInitiated: Bool)] = []
     private(set) var forgotten: [UUID] = []
     private(set) var inFlight: [UUID: Int] = [:]
     private(set) var maxInFlight = 0
@@ -48,8 +48,8 @@ actor ScriptedMetricsSource: MetricsSource {
         fetches.count { $0.id == id }
     }
 
-    func fetch(_ server: ServerConfig, mode: PollMode) async throws -> MetricsSnapshot {
-        fetches.append((server.id, mode))
+    func fetch(_ server: ServerConfig, sections: Set<MetricSection>, userInitiated: Bool) async throws -> MetricsSnapshot {
+        fetches.append((server.id, sections, userInitiated))
         inFlight[server.id, default: 0] += 1
         maxInFlight = max(maxInFlight, inFlight[server.id, default: 0])
         defer { inFlight[server.id, default: 0] -= 1 }
@@ -61,7 +61,10 @@ actor ScriptedMetricsSource: MetricsSource {
             step = await park(server.id)
         }
         switch step {
-        case .ok(let cpu): return .sample(server.id, at: clock.now, cpu: cpu)
+        case .ok(let cpu):
+            var snapshot = MetricsSnapshot.sample(server.id, at: clock.now, cpu: cpu)
+            snapshot.sectionDates = Dictionary(uniqueKeysWithValues: sections.map { ($0, clock.now) })
+            return snapshot
         case .fail: throw ActionError.timeout
         case .error(let error): throw error
         case .snapshot(let snapshot): return snapshot
@@ -89,6 +92,16 @@ actor ScriptedMetricsSource: MetricsSource {
 
     private func unpark(_ id: UUID) {
         parked.removeValue(forKey: id)?.resume(returning: nil)
+    }
+}
+
+extension PollCadences {
+    static func uniform(_ every: Duration, retry: Duration? = nil, provider: Duration = .seconds(3_600)) -> PollCadences {
+        let cadence = Cadence(focused: every, visible: every, hidden: every)
+        return PollCadences(
+            sections: Dictionary(uniqueKeysWithValues: MetricSection.allCases.map { ($0, cadence) }),
+            provider: Cadence(focused: provider, visible: provider, hidden: provider),
+            retry: retry ?? every)
     }
 }
 

@@ -4,8 +4,10 @@ import Foundation
 // proponer el cambio en el PR (ver CLAUDE.md).
 
 /// Origen de métricas. v1: `SSHMetricsSource`. Futuro: `AgentMetricsSource`.
+/// Devuelve solo las secciones pedidas; `sectionDates` dice cuáles trae.
+/// `userInitiated` saltea el backoff de reconexión.
 public protocol MetricsSource: Sendable {
-    func fetch(_ server: ServerConfig, mode: PollMode) async throws -> MetricsSnapshot
+    func fetch(_ server: ServerConfig, sections: Set<MetricSection>, userInitiated: Bool) async throws -> MetricsSnapshot
     /// Libera recursos del servidor (conexiones, deltas) al borrarlo o pausarlo.
     func forget(_ serverID: UUID) async
 }

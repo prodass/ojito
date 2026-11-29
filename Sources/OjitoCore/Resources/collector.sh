@@ -1,6 +1,13 @@
 #!/bin/sh
-mode=${1:-light}
-[ $# -gt 0 ] && shift
+sections=",${OJITO_SECTIONS:-core,disk,os,docker,restarts,services},"
+docker_format='{"ID":{{json .ID}},"Names":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Status":{{json .Status}},"Ports":{{json .Ports}}}'
+
+wants() {
+    case $sections in
+        *",$1,"*) return 0 ;;
+    esac
+    return 1
+}
 
 section() {
     printf '===%s===\n' "$1"
@@ -32,58 +39,97 @@ limit() {
     return $outcome
 }
 
-section STAT
-grep '^cpu ' /proc/stat 2>/dev/null
+if wants core; then
+    section STAT
+    grep '^cpu ' /proc/stat 2>/dev/null
 
-section LOADAVG
-cat /proc/loadavg 2>/dev/null
+    section LOADAVG
+    cat /proc/loadavg 2>/dev/null
 
-section MEMINFO
-cat /proc/meminfo 2>/dev/null
+    section MEMINFO
+    cat /proc/meminfo 2>/dev/null
 
-section DF
-limit 2 df -P -B1 -x tmpfs -x devtmpfs -x overlay 2>/dev/null || limit 2 df -Pk 2>/dev/null
+    section NETDEV
+    cat /proc/net/dev 2>/dev/null
 
-section NETDEV
-cat /proc/net/dev 2>/dev/null
+    section UPTIME
+    cat /proc/uptime 2>/dev/null
+fi
 
-section UPTIME
-cat /proc/uptime 2>/dev/null
+if wants disk; then
+    section DF
+    limit 2 df -P -B1 -x tmpfs -x devtmpfs -x overlay 2>/dev/null || limit 2 df -Pk 2>/dev/null
+fi
 
-section OS
-grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
+if wants os; then
+    section OS
+    grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
+fi
 
-section DOCKER
 docker_ok=false
-if has docker; then
-    containers=$(limit 2 docker ps -a --format '{{json .}}' 2>/dev/null)
-    case $? in
-        0)
-            docker_ok=true
-            echo available
-            [ -n "$containers" ] && printf '%s\n' "$containers"
+containers=
+if wants docker; then
+    section DOCKER
+    if has docker; then
+        containers=$(limit 2 docker ps -a --format "$docker_format" 2>/dev/null)
+        status=$?
+        case $status in
+            0 | 124 | 137 | 143) ;;
+            *)
+                containers=$(limit 2 docker ps -a --format '{{json .}}' 2>/dev/null)
+                status=$?
+                ;;
+        esac
+        case $status in
+            0)
+                docker_ok=true
+                echo available
+                [ -n "$containers" ] && printf '%s\n' "$containers"
+                ;;
+            124 | 137 | 143) echo timeout ;;
+        esac
+    fi
+fi
+
+if wants stats; then
+    section DOCKERSTATS
+    case $containers in
+        *'"State":"running"'*)
+            [ "$docker_ok" = true ] && limit 6 docker stats --no-stream --format '{{json .}}' 2>/dev/null
             ;;
-        124 | 137 | 143) echo timeout ;;
     esac
 fi
 
-section DOCKERSTATS
-if [ "$mode" = full ] && [ "$docker_ok" = true ] && [ -n "${OJITO_STATS:-}" ]; then
-    limit 6 docker stats --no-stream --format '{{json .}}' $OJITO_STATS 2>/dev/null
+if wants restarts; then
+    section DOCKERRESTARTS
+    if [ "$docker_ok" = true ] && [ -n "$containers" ]; then
+        ids=$(printf '%s\n' "$containers" | sed -n 's/.*"ID":"\([0-9a-f]*\)".*/\1/p')
+        # shellcheck disable=SC2086
+        [ -n "$ids" ] && limit 2 docker inspect --format '{{.Id}} {{.RestartCount}} {{.State.StartedAt}}' $ids 2>/dev/null
+    fi
 fi
 
-section DOCKERRESTARTS
-if [ "$docker_ok" = true ] && [ -n "$containers" ]; then
-    ids=$(printf '%s\n' "$containers" | sed -n 's/.*"ID":"\([0-9a-f]*\)".*/\1/p')
-    [ -n "$ids" ] && limit 2 docker inspect --format '{{.Id}} {{.RestartCount}} {{.State.StartedAt}}' $ids 2>/dev/null
+if wants services; then
+    section SYSTEMD
+    if has systemctl; then
+        if [ $# -gt 0 ]; then
+            systemctl is-active "$@" 2>/dev/null | {
+                for svc in "$@"; do
+                    IFS= read -r state || state=
+                    printf '%s %s\n' "$svc" "${state:-unknown}"
+                done
+            }
+        fi
+        systemctl --failed --plain --no-legend 2>/dev/null
+    fi
 fi
 
-if [ "$mode" = full ]; then
+if wants processes; then
     section PROCESSES
     ps -eo pid=,pcpu=,pmem=,comm= --sort=-pcpu,-pmem 2>/dev/null | head -n 10
 fi
 
-if [ "$mode" = full ]; then
+if wants nginx; then
     section NGINX
     nginx_log=/var/log/nginx/access.log
     if [ -f "$nginx_log" ] && [ -r "$nginx_log" ]; then
@@ -121,15 +167,6 @@ if [ "$mode" = full ]; then
     elif [ -f "$nginx_log" ] || { [ -d /var/log/nginx ] && [ ! -x /var/log/nginx ]; }; then
         echo denied
     fi
-fi
-
-section SYSTEMD
-if has systemctl; then
-    for svc in "$@"; do
-        state=$(systemctl is-active "$svc" 2>/dev/null)
-        printf '%s %s\n' "$svc" "${state:-unknown}"
-    done
-    systemctl --failed --plain --no-legend 2>/dev/null
 fi
 
 section END
