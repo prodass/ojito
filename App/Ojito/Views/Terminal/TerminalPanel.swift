@@ -8,6 +8,7 @@ struct TerminalPanel: View {
     let togglePanel: () -> Void
     let exit: () -> Void
 
+    @Environment(AgentStore.self) private var agent: AgentStore?
     @State private var launchFailure: String?
 
     var body: some View {
@@ -45,7 +46,7 @@ struct TerminalPanel: View {
             Button("Cerrar", systemImage: "xmark", action: close)
                 .help("Cerrar la sesión de terminal")
             Button(isPanelOpen ? "Ocultar panel" : "Mostrar panel", systemImage: "sidebar.trailing", action: togglePanel)
-                .help(isPanelOpen ? "Ocultar el panel de estadísticas" : "Mostrar el panel de estadísticas")
+                .help(isPanelOpen ? "Ocultar el panel lateral" : "Mostrar el panel de estadísticas y el agente")
             Button("Estadísticas", systemImage: "arrow.down.right.and.arrow.up.left", action: exit)
                 .labelStyle(.titleAndIcon)
                 .help("Volver a las estadísticas (⌘T)")
@@ -91,6 +92,7 @@ struct TerminalPanel: View {
     private func close() {
         exit()
         sessions.close(server.id)
+        agent?.endConversation(server.id)
     }
 
     private var isShowingLaunchFailure: Binding<Bool> {

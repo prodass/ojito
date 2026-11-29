@@ -15,7 +15,7 @@ struct ImmersiveTerminal: View {
             TerminalPanel(server: facts.server, sessions: sessions, isPanelOpen: isPanelOpen, togglePanel: togglePanel, exit: exit)
                 .equatable()
             if isPanelOpen {
-                TerminalSidePanel(facts: facts, rings: rings)
+                TerminalSidePanel(facts: facts, sessions: sessions, rings: rings)
                     .frame(width: ImmersiveMetrics.panelWidth)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             }

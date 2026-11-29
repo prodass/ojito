@@ -13,7 +13,7 @@ struct AgentDisclosureSheet: View {
                 Text("Esto sale hacia Anthropic")
                     .font(Theme.Fonts.headline)
                     .foregroundStyle(Theme.Colors.textPrimary)
-                Text("Ojito le manda a Claude Code este resumen de «\(disclosure.server.name)», tal cual. No incluye host, IP, puerto, usuario, llaves ni nada del Llavero. Solo se envía cuando tocás «Analizar», «Investigar» o «Preguntar al agente».\n\nAl investigar, el agente también puede pedir logs (si los permitís en Ajustes) y comandos en el servidor: cada pedido te muestra el comando exacto y no corre hasta que tocás «Permitir una vez». Su salida viaja a Anthropic con el mismo filtro de host, IP y usuario.")
+                Text(explanation)
                     .font(Theme.Fonts.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -31,7 +31,16 @@ struct AgentDisclosureSheet: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(Theme.Colors.hairline, lineWidth: 1)
             }
-            Text("Lo aceptás una sola vez. Usa tu suscripción de Claude Code: Ojito nunca toca tus credenciales.")
+            if includesTerminal {
+                Label("Incluye las últimas \(TerminalTranscript.lineLimit) líneas de la terminal, filtradas. Revisá que no haya nada que no quieras compartir.",
+                      systemImage: "terminal")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.warnText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(includesTerminal
+                 ? "Con la salida de la terminal te lo muestro cada vez antes de enviarlo. Usa tu suscripción de Claude Code: Ojito nunca toca tus credenciales."
+                 : "Lo aceptás una sola vez. Usa tu suscripción de Claude Code: Ojito nunca toca tus credenciales.")
                 .font(Theme.Fonts.caption)
                 .foregroundStyle(Theme.Colors.textTertiary)
             HStack {
@@ -44,5 +53,20 @@ struct AgentDisclosureSheet: View {
         }
         .padding(Theme.Spacing.column)
         .frame(width: 620, height: 600)
+    }
+
+    private var includesTerminal: Bool {
+        guard case .chat(_, let includesTerminal) = disclosure.purpose else { return false }
+        return includesTerminal
+    }
+
+    private var explanation: String {
+        let summary = "Ojito le manda a Claude Code este texto sobre «\(disclosure.server.name)», tal cual. No incluye host, IP, puerto, usuario, llaves ni nada del Llavero."
+        switch disclosure.purpose {
+        case .analysis:
+            return summary + " Solo se envía cuando tocás «Analizar», «Investigar» o «Preguntar al agente».\n\nAl investigar, el agente también puede pedir logs (si los permitís en Ajustes) y comandos en el servidor: cada pedido te muestra el comando exacto y no corre hasta que tocás «Permitir una vez». Su salida viaja a Anthropic con el mismo filtro de host, IP y usuario."
+        case .chat:
+            return summary + " Lleva el estado del servidor, las preguntas y respuestas anteriores de este panel y tu pregunta. Solo se envía cuando mandás una pregunta.\n\nLos comandos que proponga no corren solos: los insertás sin Enter o los ejecutás después de aprobarlos."
+        }
     }
 }

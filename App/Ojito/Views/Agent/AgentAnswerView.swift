@@ -57,7 +57,7 @@ private struct AgentStepsView: View {
     }
 }
 
-private struct AgentStepRow: View {
+struct AgentStepRow: View {
     let step: OperatorStep
 
     var body: some View {
@@ -87,7 +87,7 @@ private struct AgentStepRow: View {
     }
 }
 
-private struct AgentFindingRow: View {
+struct AgentFindingRow: View {
     let finding: AgentFinding
 
     var body: some View {

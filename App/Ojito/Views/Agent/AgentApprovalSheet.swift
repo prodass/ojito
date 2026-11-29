@@ -17,7 +17,7 @@ struct AgentApprovalSheet: View {
                     .foregroundStyle(Theme.Colors.accent)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.Spacing.hairline) {
-                    Text("El agente pide permiso")
+                    Text(approval.requestedByUser ? "¿Ejecutar este comando?" : "El agente pide permiso")
                         .font(Theme.Fonts.headline)
                         .foregroundStyle(Theme.Colors.textPrimary)
                     Text("\(approval.title) en «\(approval.serverName)».")
@@ -44,9 +44,7 @@ struct AgentApprovalSheet: View {
                 .font(Theme.Fonts.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .monospacedDigit()
-            Text(approval.request.isLogs
-                 ? "Las líneas viajan a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
-                 : "Se ejecuta tal cual por la conexión SSH de Ojito, con 30 s de límite. La salida viaja a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega.")
+            Text(note)
                 .font(Theme.Fonts.caption)
                 .foregroundStyle(Theme.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -66,6 +64,15 @@ struct AgentApprovalSheet: View {
             try? await Task.sleep(for: Self.allowDelay)
             if !Task.isCancelled { canAllow = true }
         }
+    }
+
+    private var note: String {
+        if approval.requestedByUser {
+            return "Lo propuso el agente. Se ejecuta tal cual por la conexión SSH de Ojito, con 30 s de límite. La salida queda en Ojito: no se le manda al agente."
+        }
+        return approval.request.isLogs
+            ? "Las líneas viajan a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
+            : "Se ejecuta tal cual por la conexión SSH de Ojito, con 30 s de límite. La salida viaja a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
     }
 }
 

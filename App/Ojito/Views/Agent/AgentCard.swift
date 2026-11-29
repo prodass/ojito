@@ -108,7 +108,7 @@ private struct AgentIdleLine: View {
     }
 }
 
-private struct AgentWorkingLine: View {
+struct AgentWorkingLine: View {
     let mode: AgentMode
     let focus: String?
 
@@ -137,7 +137,7 @@ private struct AgentWorkingLine: View {
     }
 }
 
-private struct AgentFailureLine: View {
+struct AgentFailureLine: View {
     let message: String
 
     var body: some View {

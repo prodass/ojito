@@ -3,23 +3,43 @@ import SwiftUI
 
 enum SidePanelTab: Hashable {
     case stats
+    case agent
 }
 
 struct TerminalSidePanel: View {
     let facts: DetailFacts
+    let sessions: TerminalSessions
     let rings: Namespace.ID?
 
+    @Environment(AgentStore.self) private var agent: AgentStore?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: SidePanelTab = .stats
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: Theme.Spacing.group) {
+            if agent != nil {
+                Picker("Panel", selection: $tab) {
+                    Text("Estadísticas").tag(SidePanelTab.stats)
+                    Text("Agente").tag(SidePanelTab.agent)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
             switch tab {
             case .stats:
-                StatsPanel(facts: facts, rings: rings)
+                ScrollView {
+                    StatsPanel(facts: facts, rings: rings)
+                }
+                .scrollIndicators(.never)
+                .scrollClipDisabled()
+                .transition(.opacity)
+            case .agent:
+                AgentChatPanel(server: facts.server, sessions: sessions)
+                    .equatable()
+                    .transition(.opacity)
             }
         }
-        .scrollIndicators(.never)
-        .scrollClipDisabled()
+        .animation(reduceMotion ? nil : Theme.Motion.state, value: tab)
     }
 }
 
