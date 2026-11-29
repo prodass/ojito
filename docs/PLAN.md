@@ -31,6 +31,7 @@ W5 va después de W4 para reusar `App/Views/Components/` (`StatusDot`, `UsageBar
 | W7b | Tráfico de nginx, análisis de contenedores y logs | W6 | ver `docs/tasks/W7b.md` |
 | R1 | Revisión ciega (jueces) de I1a–I1c, W6 y W7 contra SPEC/ARCHITECTURE | I1c, W6, W7a, W7b | ninguno (solo reporta) |
 | V1 | Validación visual contra los mockups e iteración | R1 | `App/` |
+| B1 | Marca: ícono Liquid Glass, glifo de la barra con expresiones, personaje y wordmark | V1 | ver `docs/tasks/B1.md` |
 
 `Core/` = `Sources/OjitoCore/`, `App/` = `App/Ojito/`, `Tests/…/` = `Tests/OjitoCoreTests/`.
 
@@ -60,7 +61,7 @@ Para arrancar en una sesión nueva: «Arrancá la ola 1 de Ojito según `docs/PL
 | W1, W3, W5, I1c, W6, W7b | sonnet | implementación acotada con contratos ya decididos |
 | W2, I1a, W7a | opus | SSH, credenciales, host keys e inyección de comandos |
 | I1b | opus | concurrencia: polling, cancelación, sueño/despertar |
-| W4 | opus | define la identidad visual y el sistema de animación que reusan W5 y V1 |
+| W4, B1 | opus | define la identidad visual y el sistema de animación que reusan W5 y V1 |
 | R1 | opus | jueces |
 | V1 | sonnet | comparación contra mockups y medición con Instruments |
 

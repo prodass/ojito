@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ojito · sistema de marca</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@800;900&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#64A8FF}a:hover{color:#9CC7FF}
+</style>
+</helmet>
+<div style="width: 1600px; height: 1200px; box-sizing: border-box; padding: 56px 64px; background: radial-gradient(110% 80% at 15% 0%, #0F3A3A 0%, #0B0C10 55%); font-family: Inter, -apple-system, system-ui, sans-serif; color: #F5F5F7; display: flex; flex-direction: column; gap: 32px">
+
+<svg aria-hidden="true" width="0" height="0" style="position: absolute">
+<defs>
+<radialGradient id="s-bg-ok" cx="28%" cy="15%" r="100%"><stop offset="0" stop-color="#1F6F78"></stop><stop offset="0.42" stop-color="#0D3640"></stop><stop offset="1" stop-color="#061217"></stop></radialGradient>
+<radialGradient id="s-bg-warn" cx="28%" cy="15%" r="100%"><stop offset="0" stop-color="#7A5514"></stop><stop offset="0.42" stop-color="#3D2A0A"></stop><stop offset="1" stop-color="#140D05"></stop></radialGradient>
+<radialGradient id="s-bg-down" cx="28%" cy="15%" r="100%"><stop offset="0" stop-color="#6E2320"></stop><stop offset="0.42" stop-color="#360F0D"></stop><stop offset="1" stop-color="#130606"></stop></radialGradient>
+<radialGradient id="s-blob" cx="88%" cy="92%" r="62%"><stop offset="0" stop-color="#30D158" stop-opacity="0.3"></stop><stop offset="1" stop-color="#30D158" stop-opacity="0"></stop></radialGradient>
+<linearGradient id="s-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.24"></stop><stop offset="0.42" stop-color="#FFFFFF" stop-opacity="0"></stop></linearGradient>
+<linearGradient id="s-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.06"></stop></linearGradient>
+<symbol id="s-frame" viewBox="0 0 100 100">
+<rect width="100" height="100" rx="22.4" fill="url(#s-gloss)"></rect>
+<rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke="#FFFFFF" stroke-opacity="0.16"></rect>
+<rect x="20" y="14" width="60" height="72" rx="18" fill="url(#s-glass)" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="1.4"></rect>
+<path d="M30 25H46M30 31H40" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="2.6" stroke-linecap="round"></path>
+</symbol>
+<symbol id="s-ok" viewBox="0 0 100 100">
+<rect width="100" height="100" rx="22.4" fill="url(#s-bg-ok)"></rect>
+<rect width="100" height="100" rx="22.4" fill="url(#s-blob)"></rect>
+<use href="#s-frame"></use>
+<rect x="39" y="38" width="22" height="30" rx="11" fill="#F5F5F7"></rect>
+<rect x="48" y="44" width="11" height="17" rx="5.5" fill="#06171D"></rect>
+<circle cx="55" cy="48.5" r="2" fill="#FFFFFF"></circle>
+<circle cx="68" cy="76" r="6" fill="#30D158" fill-opacity="0.25"></circle>
+<circle cx="68" cy="76" r="3" fill="#30D158"></circle>
+</symbol>
+<symbol id="s-warn" viewBox="0 0 100 100">
+<rect width="100" height="100" rx="22.4" fill="url(#s-bg-warn)"></rect>
+<use href="#s-frame"></use>
+<path d="M39 49H61V57A11 11 0 0 1 39 57Z" fill="#F5F5F7"></path>
+<rect x="40.5" y="50" width="11" height="14" rx="5.5" fill="#06171D"></rect>
+<path d="M36.5 49H63.5" stroke="#F5F5F7" stroke-width="3" stroke-linecap="round"></path>
+<path d="M40 42L60 38.5" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="2.6" stroke-linecap="round"></path>
+<circle cx="68" cy="76" r="6" fill="#FF9F0A" fill-opacity="0.3"></circle>
+<circle cx="68" cy="76" r="3" fill="#FF9F0A"></circle>
+</symbol>
+<symbol id="s-down" viewBox="0 0 100 100">
+<rect width="100" height="100" rx="22.4" fill="url(#s-bg-down)"></rect>
+<use href="#s-frame"></use>
+<path d="M39 54Q50 63 61 54" fill="none" stroke="#F5F5F7" stroke-width="3.4" stroke-linecap="round"></path>
+<path d="M63 37H69L63 44H69" fill="none" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+<circle cx="68" cy="76" r="6" fill="#FF453A" fill-opacity="0.3"></circle>
+<circle cx="68" cy="76" r="3" fill="#FF453A"></circle>
+</symbol>
+<symbol id="s-g-body" viewBox="0 0 24 24">
+<rect x="5.25" y="2.75" width="13.5" height="18.5" rx="4.75" fill="none" stroke="currentColor" stroke-width="1.75"></rect>
+<path d="M8.5 6.5H11.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
+<circle cx="15" cy="17.5" r="1.1" fill="currentColor"></circle>
+</symbol>
+<symbol id="s-g-ok" viewBox="0 0 24 24">
+<use href="#s-g-body"></use>
+<rect x="9.5" y="8.75" width="5" height="7.5" rx="2.5" fill="currentColor"></rect>
+</symbol>
+<symbol id="s-g-warn" viewBox="0 0 24 24">
+<use href="#s-g-body"></use>
+<path d="M9.5 12H14.5V13.75A2.5 2.5 0 0 1 9.5 13.75Z" fill="currentColor"></path>
+<path d="M9.25 10.25L14.75 9.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+</symbol>
+<symbol id="s-g-down" viewBox="0 0 24 24">
+<use href="#s-g-body"></use>
+<path d="M9.25 12.5Q12 15 14.75 12.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
+</symbol>
+<symbol id="s-g-wait" viewBox="0 0 24 24">
+<use href="#s-g-body"></use>
+<rect x="9.5" y="11" width="5" height="2.5" rx="1.25" fill="currentColor"></rect>
+</symbol>
+</defs>
+</svg>
+
+<div style="display: flex; gap: 32px; align-items: stretch">
+<div style="flex: 1 1 0; display: flex; align-items: center; gap: 44px; padding: 36px 48px; border-radius: 28px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.07)">
+<svg role="img" aria-label="Ícono de Ojito: un servidor con un ojo" width="196" height="196" viewBox="0 0 100 100" style="flex: none; filter: drop-shadow(0 22px 40px rgba(0,0,0,0.5))"><use href="#s-ok"></use></svg>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<span role="img" aria-label="ojito" style="display: inline-flex; align-items: baseline; font: 900 128px/1 Nunito, sans-serif; letter-spacing: -0.02em; color: #F5F5F7">
+<span style="display: inline-block; position: relative; width: 0.54em; height: 0.54em; box-sizing: border-box; border: 0.105em solid currentColor; border-radius: 50%; margin-right: 0.03em">
+<span style="position: absolute; width: 0.15em; height: 0.15em; border-radius: 50%; background: currentColor; right: 0.03em; top: 0.03em"></span>
+</span>j<span style="position: relative">ı<span style="position: absolute; left: 50%; bottom: 0.66em; width: 0.17em; height: 0.17em; margin-left: -0.085em; border-radius: 50%; background: #30D158; box-shadow: 0 0 0.12em rgba(48,209,88,0.8)"></span></span>t<span style="display: inline-block; position: relative; width: 0.54em; height: 0.54em; box-sizing: border-box; border: 0.105em solid currentColor; border-radius: 50%; margin-left: 0.03em">
+<span style="position: absolute; width: 0.15em; height: 0.15em; border-radius: 50%; background: currentColor; left: 0.03em; top: 0.03em"></span>
+</span>
+</span>
+<span style="font-size: 20px; color: #A1A1A6">Te avisa antes que tus clientes.</span>
+</div>
+</div>
+<div style="flex: 0 0 400px; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 36px; border-radius: 28px; background: #F5F5F7; color: #0B0C10">
+<div style="display: flex; align-items: center; gap: 18px">
+<svg role="img" aria-label="Ícono de Ojito sobre fondo claro" width="88" height="88" viewBox="0 0 100 100" style="flex: none; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.18))"><use href="#s-ok"></use></svg>
+<span role="img" aria-label="ojito" style="display: inline-flex; align-items: baseline; font: 900 60px/1 Nunito, sans-serif; letter-spacing: -0.02em; color: #0B0C10">
+<span style="display: inline-block; position: relative; width: 0.54em; height: 0.54em; box-sizing: border-box; border: 0.105em solid currentColor; border-radius: 50%; margin-right: 0.03em"><span style="position: absolute; width: 0.15em; height: 0.15em; border-radius: 50%; background: currentColor; right: 0.03em; top: 0.03em"></span></span>j<span style="position: relative">ı<span style="position: absolute; left: 50%; bottom: 0.66em; width: 0.17em; height: 0.17em; margin-left: -0.085em; border-radius: 50%; background: #1FA845"></span></span>t<span style="display: inline-block; position: relative; width: 0.54em; height: 0.54em; box-sizing: border-box; border: 0.105em solid currentColor; border-radius: 50%; margin-left: 0.03em"><span style="position: absolute; width: 0.15em; height: 0.15em; border-radius: 50%; background: currentColor; left: 0.03em; top: 0.03em"></span></span>
+</span>
+</div>
+<span style="font-size: 13px; line-height: 1.45; color: #48484A">Las dos «o» se miran, y el punto de la i es el LED de estado. La palabra sola ya es el logo.</span>
+</div>
+</div>
+
+<div style="display: flex; gap: 32px; align-items: stretch">
+<section style="flex: 2 1 0; padding: 30px 40px; border-radius: 28px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.07); display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">El ojito pone cara según el estado</h2>
+<span style="font-size: 12px; color: #A1A1A6">Se lee sin color: abierto, entrecerrado, dormido</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px">
+<svg role="img" aria-label="Ojito en calma, ojo abierto" width="150" height="150" viewBox="0 0 100 100" style="filter: drop-shadow(0 16px 28px rgba(0,0,0,0.45))"><use href="#s-ok"></use></svg>
+<span style="font-size: 14px; font-weight: 600">En calma</span>
+<span style="font-size: 12px; color: #A1A1A6">Mira atento</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px">
+<svg role="img" aria-label="Ojito en atención, ojo entrecerrado y ceja levantada" width="150" height="150" viewBox="0 0 100 100" style="filter: drop-shadow(0 16px 28px rgba(0,0,0,0.45))"><use href="#s-warn"></use></svg>
+<span style="font-size: 14px; font-weight: 600">Atención</span>
+<span style="font-size: 12px; color: #A1A1A6">Sospecha de algo</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px">
+<svg role="img" aria-label="Ojito con un servidor caído, ojo cerrado" width="150" height="150" viewBox="0 0 100 100" style="filter: drop-shadow(0 16px 28px rgba(0,0,0,0.45))"><use href="#s-down"></use></svg>
+<span style="font-size: 14px; font-weight: 600">Caído</span>
+<span style="font-size: 12px; color: #A1A1A6">Se le cerró el ojo</span>
+</div>
+</div>
+</section>
+
+<section style="flex: 1 1 0; padding: 30px 32px; border-radius: 28px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.07); display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0 0 8px; font-size: 18px; font-weight: 600">Barra de menú</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{glyphs}}" as="g" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<div style="width: 100%; aspect-ratio: 1; border-radius: 14px; background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; color: #F5F5F7"><svg aria-hidden="true" width="60" height="60" viewBox="0 0 24 24"><use href="{{g.id}}"></use></svg></div>
+<span style="font-size: 11px; color: #A1A1A6">{{g.label}}</span>
+</div>
+</sc-for>
+</div>
+<div style="height: 30px; border-radius: 8px; background: rgba(30,30,32,0.9); display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 0 12px; color: #F5F5F7; font-size: 12px">
+<sc-for list="{{glyphs}}" as="g" hint-placeholder-count="4"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><use href="{{g.id}}"></use></svg></sc-for>
+<span style="color: #C7C7CC">Dom 18:40</span>
+</div>
+<div style="height: 30px; border-radius: 8px; background: #ECECEE; display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 0 12px; color: #1C1C1E; font-size: 12px">
+<sc-for list="{{glyphs}}" as="g" hint-placeholder-count="4"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><use href="{{g.id}}"></use></svg></sc-for>
+<span style="color: #48484A">Dom 18:40</span>
+</div>
+</section>
+</div>
+
+<div style="display: flex; gap: 32px; align-items: stretch">
+<section style="flex: 1 1 0; padding: 30px 32px; border-radius: 28px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.07); display: flex; flex-direction: column; gap: 18px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Notificación</h2>
+<div style="display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: 20px; background: rgba(58,58,62,0.75); border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 12px 30px rgba(0,0,0,0.4)">
+<svg aria-hidden="true" width="40" height="40" viewBox="0 0 100 100" style="flex: none"><use href="#s-warn"></use></svg>
+<div style="flex: 1; min-width: 0">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><strong>Ojito</strong><span style="font-size: 11px; color: #A1A1A6">ahora</span></div>
+<div style="font-size: 13px; color: #E5E5EA; margin-top: 2px">db-01 · Disco al 91 % en /</div>
+</div>
+</div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: 20px; background: rgba(58,58,62,0.75); border: 1px solid rgba(255,255,255,0.1)">
+<svg aria-hidden="true" width="40" height="40" viewBox="0 0 100 100" style="flex: none"><use href="#s-down"></use></svg>
+<div style="flex: 1; min-width: 0">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><strong>Ojito</strong><span style="font-size: 11px; color: #A1A1A6">hace 6 min</span></div>
+<div style="font-size: 13px; color: #E5E5EA; margin-top: 2px">staging-01 no responde</div>
+</div>
+</div>
+</section>
+
+<section style="flex: 1 1 0; padding: 30px 32px; border-radius: 28px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.07); display: flex; align-items: center; gap: 24px">
+<svg aria-hidden="true" width="112" height="112" viewBox="0 0 100 100" style="flex: none; filter: drop-shadow(0 14px 24px rgba(0,0,0,0.45))"><use href="#s-ok"></use></svg>
+<div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-start">
+<span style="font-size: 18px; font-weight: 600">Todavía no estoy mirando nada</span>
+<span style="font-size: 13px; line-height: 1.45; color: #A1A1A6">Agregá un servidor y te aviso si algo se pone feo.</span>
+<button style="margin-top: 6px; height: 34px; padding: 0 16px; border: 0; border-radius: 10px; background: #0A84FF; color: #FFFFFF; font: 600 13px Inter, sans-serif">Agregar servidor</button>
+</div>
+</section>
+
+<section style="flex: 1 1 0; padding: 30px 32px; border-radius: 28px; background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.07); display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Paleta</h2>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 12px">
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #0D3640; border: 1px solid rgba(255,255,255,0.15)"></span><span style="font-size: 12px; line-height: 1.3">Petróleo<br><span style="color: #A1A1A6">#0D3640</span></span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #0B0C10; border: 1px solid rgba(255,255,255,0.15)"></span><span style="font-size: 12px; line-height: 1.3">Noche<br><span style="color: #A1A1A6">#0B0C10</span></span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #F5F5F7"></span><span style="font-size: 12px; line-height: 1.3">Esclera<br><span style="color: #A1A1A6">#F5F5F7</span></span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #30D158"></span><span style="font-size: 12px; line-height: 1.3">LED<br><span style="color: #A1A1A6">#30D158</span></span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #FF9F0A"></span><span style="font-size: 12px; line-height: 1.3">Ámbar<br><span style="color: #A1A1A6">#FF9F0A</span></span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #FF453A"></span><span style="font-size: 12px; line-height: 1.3">Coral<br><span style="color: #A1A1A6">#FF453A</span></span></div>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      glyphs: [
+        { id: '#s-g-ok', label: 'En calma' },
+        { id: '#s-g-warn', label: 'Atención' },
+        { id: '#s-g-down', label: 'Caído' },
+        { id: '#s-g-wait', label: 'Conectando' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
