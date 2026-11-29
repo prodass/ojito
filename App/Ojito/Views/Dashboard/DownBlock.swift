@@ -42,8 +42,8 @@ struct DownBlock: View {
                         ) {
                             try await store.powerOn(server.id)
                         }
-                        .disabled(!store.canPowerOn(server.id))
-                        .help(store.canPowerOn(server.id) ? "Encender la máquina desde el proveedor" : "El proveedor no la reporta apagada")
+                        .disabled(!store.live(server.id).canPowerOn)
+                        .help(store.live(server.id).canPowerOn ? "Encender la máquina desde el proveedor" : "El proveedor no la reporta apagada")
                     }
                     Button {
                         store.retry(server.id)

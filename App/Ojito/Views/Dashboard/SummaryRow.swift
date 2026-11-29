@@ -143,7 +143,7 @@ private struct Summary {
             let status = store.status(of: server.id)
             if status.isAlert { alerts += 1 }
             if status.isDown { down += 1 }
-            guard status.isReachable, let snapshot = store.snapshots[server.id] else { continue }
+            guard status.isReachable, let snapshot = store.live(server.id).snapshot else { continue }
             reachable += 1
             if let cpu = snapshot.cpuPercent { cpuValues.append(cpu) }
             trafficIn += snapshot.network?.rxBytesPerSecond ?? 0

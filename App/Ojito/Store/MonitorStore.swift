@@ -24,6 +24,8 @@ final class MonitorStore {
     @ObservationIgnored private var visibleContainers: [UUID: Set<String>] = [:]
     @ObservationIgnored private var inspectedContainers: [UUID: String] = [:]
     @ObservationIgnored private var statsPush: Task<Void, Never>?
+    @ObservationIgnored private var liveStates: [UUID: ServerLiveState] = [:]
+    private(set) var latestUpdate: Date?
 
     private init(
         repository: ServerRepository?,
@@ -49,6 +51,7 @@ final class MonitorStore {
         if let defaults { apply(MonitorPreferences.load(from: defaults)) }
         if !forcedDemo, !configured.isEmpty { switchToLive() }
         wireNotifications()
+        syncLive(from: monitor)
     }
 
     static func bootstrap(
@@ -83,10 +86,6 @@ final class MonitorStore {
     }
 
     var servers: [ServerConfig] { monitor.servers }
-    var snapshots: [UUID: MetricsSnapshot] { monitor.snapshots }
-    var lastUpdate: [UUID: Date] { monitor.lastUpdate }
-    var cpuHistory: [UUID: [HistoryPoint]] { monitor.cpuHistory }
-    var providerStates: [UUID: ProviderMachineState] { monitor.providerStates }
     var activeAlerts: [ActiveAlert] { monitor.activeAlerts }
     var newAlertCount: Int { monitor.newAlertCount }
     var worstStatus: ServerStatus { monitor.worstStatus }
@@ -132,12 +131,16 @@ final class MonitorStore {
         if monitor.thresholds != preferences.thresholds { monitor.thresholds = preferences.thresholds }
     }
 
-    func status(of id: UUID) -> ServerStatus {
-        monitor.status(of: id)
+    func live(_ id: UUID) -> ServerLiveState {
+        if let state = liveStates[id] { return state }
+        let state = ServerLiveState(id: id)
+        state.sync(from: monitor)
+        liveStates[id] = state
+        return state
     }
 
-    func canPowerOn(_ id: UUID) -> Bool {
-        monitor.canPowerOn(id)
+    func status(of id: UUID) -> ServerStatus {
+        live(id).status
     }
 
     func powerOn(_ id: UUID) async throws {
@@ -290,6 +293,7 @@ final class MonitorStore {
         visibleContainers = [:]
         inspectedContainers = [:]
         wireNotifications()
+        syncLive(from: next)
         if wasRunning { next.start() }
     }
 
@@ -313,6 +317,23 @@ final class MonitorStore {
         statsPush = Task {
             await previous?.value
             await statsSource.setStatsTargets(targets, for: serverID)
+        }
+    }
+
+    private func syncLive(from source: ServerMonitor) {
+        guard source === monitor else { return }
+        let ids = Set(source.servers.map(\.id))
+        liveStates = liveStates.filter { ids.contains($0.key) }
+        for id in ids { live(id).sync(from: source) }
+        let latest = source.lastUpdate.values.max()
+        if latestUpdate != latest { latestUpdate = latest }
+        withObservationTracking {
+            _ = source.servers
+            _ = source.statuses
+            _ = source.lastUpdate
+            _ = source.providerStates
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.syncLive(from: source) }
         }
     }
 

@@ -11,7 +11,7 @@ struct ContainerInsightsSheet: View {
     @State private var history = ContainerUsageHistory()
 
     private var container: ContainerInfo? {
-        store.snapshots[server.id]?.containers?.first { $0.id == containerID }
+        store.live(server.id).snapshot?.containers?.first { $0.id == containerID }
     }
 
     var body: some View {
@@ -30,8 +30,8 @@ struct ContainerInsightsSheet: View {
         .padding(20)
         .frame(minWidth: 820, minHeight: 680)
         .environment(\.locale, Format.locale)
-        .onChange(of: store.snapshots[server.id]?.timestamp, initial: true) {
-            if let container, let date = store.snapshots[server.id]?.timestamp { history.record(container, at: date) }
+        .onChange(of: store.live(server.id).lastUpdate, initial: true) {
+            if let container, let date = store.live(server.id).snapshot?.timestamp { history.record(container, at: date) }
         }
     }
 

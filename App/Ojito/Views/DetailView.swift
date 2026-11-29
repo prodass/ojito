@@ -48,7 +48,7 @@ private struct DetailLiveIndicator: View {
     @Environment(MonitorStore.self) private var store
 
     var body: some View {
-        LiveIndicator(lastUpdate: store.lastUpdate[serverID], interval: store.fastInterval, style: .cadence)
+        LiveIndicator(lastUpdate: store.live(serverID).lastUpdate, interval: store.fastInterval, style: .cadence)
     }
 }
 
@@ -57,7 +57,7 @@ private struct DetailBottomSections: View {
     @Environment(MonitorStore.self) private var store
 
     var body: some View {
-        let snapshot = store.snapshots[server.id]
+        let snapshot = store.live(server.id).snapshot
         VStack(spacing: Theme.Metrics.cardGap) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: Theme.Metrics.cardGap) {

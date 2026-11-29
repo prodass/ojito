@@ -8,8 +8,9 @@ struct DetailHeader: View {
     @Environment(MonitorStore.self) private var store
 
     var body: some View {
-        let status = store.status(of: server.id)
-        let snapshot = store.snapshots[server.id]
+        let state = store.live(server.id)
+        let status = state.status
+        let snapshot = state.snapshot
         VStack(alignment: .leading, spacing: 28) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 16) {

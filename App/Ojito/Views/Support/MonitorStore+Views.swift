@@ -5,20 +5,6 @@ extension MonitorStore {
     func server(_ id: UUID) -> ServerConfig? {
         servers.first { $0.id == id }
     }
-
-    var latestUpdate: Date? {
-        lastUpdate.values.max()
-    }
-
-    func cpuSeries(for id: UUID, range: HistoryRange, maxPoints: Int) -> [ChartPoint] {
-        let history = cpuHistory[id] ?? []
-        guard let newest = history.last?.date else { return [] }
-        let start = newest.addingTimeInterval(-range.duration)
-        let points = history.lazy
-            .filter { $0.date >= start }
-            .map { ChartPoint(date: $0.date, value: $0.value) }
-        return ChartPoint.downsampled(Array(points), window: range.duration, maxPoints: maxPoints)
-    }
 }
 
 enum HistoryRange: CaseIterable, Identifiable, Hashable {
