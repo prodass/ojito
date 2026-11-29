@@ -30,7 +30,7 @@ struct CitadelConnector: Sendable {
             case let error as ActionError:
                 throw error
             case SSHClientError.allAuthenticationOptionsFailed, CitadelError.unauthorized:
-                throw ActionError.permissionDenied("El servidor rechazó la autenticación.")
+                throw ActionError.permissionDenied(SSHKeyParser.rejectionMessage(for: credential))
             default:
                 throw ActionError.notConnected
             }

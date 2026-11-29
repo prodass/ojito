@@ -108,9 +108,22 @@ struct TransportPrivateKeyTests {
         #expect {
             try SSHKeyParser.authenticationMethod(username: "root", privateKey: llave.pem, passphrase: nil)
         } throws: { error in
-            guard case ActionError.unsupported = error else { return false }
-            return true
+            guard case ActionError.unsupported(let mensaje) = error else { return false }
+            return mensaje.contains("Ed25519") && !mensaje.contains("RSA")
         }
+    }
+
+    @Test func unRechazoConLlaveRSASugiereEd25519() throws {
+        let rsa = try LlaveTemporal(tipo: "rsa")
+        let ed25519 = try LlaveTemporal(tipo: "ed25519")
+
+        let conRSA = SSHKeyParser.rejectionMessage(for: .privateKey(rsa.pem, passphrase: nil))
+        let conEd25519 = SSHKeyParser.rejectionMessage(for: .privateKey(ed25519.pem, passphrase: nil))
+        let conContrasena = SSHKeyParser.rejectionMessage(for: .password("x"))
+
+        #expect(conRSA.contains("Ed25519") && conRSA.contains("ssh-rsa"))
+        #expect(conEd25519 == "El servidor rechazó la autenticación.")
+        #expect(conContrasena == "El servidor rechazó la autenticación.")
     }
 
     @Test func formatoDesconocidoEsPermisoDenegado() {
@@ -118,7 +131,7 @@ struct TransportPrivateKeyTests {
             try SSHKeyParser.authenticationMethod(username: "root", privateKey: "-----BEGIN RSA PRIVATE KEY-----\nxx", passphrase: nil)
         } throws: { error in
             guard case ActionError.permissionDenied(let mensaje) = error else { return false }
-            return mensaje.contains("OpenSSH")
+            return mensaje.contains("OpenSSH") && mensaje.contains("ed25519") && !mensaje.contains("RSA")
         }
     }
 }
