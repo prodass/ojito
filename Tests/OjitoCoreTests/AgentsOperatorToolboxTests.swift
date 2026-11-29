@@ -218,6 +218,20 @@ struct AgentsOperatorToolboxTests {
         #expect(approver.requests.first?.detail.contains("web") == true)
     }
 
+    @Test func unComandoConCaracteresInvisiblesSeDeniegaSinPreguntar() async throws {
+        let approver = ScriptedApprover([true, true, true])
+        let box = await toolbox(approver)
+
+        for command in ["ls \u{202E}fdp.exe", "uptime\r rm -rf /", "echo \u{200B}hola", "ls \u{1B}[2K"] {
+            let decision = try await approve(box, tool: "run_command", input: ["command": .string(command)])
+            #expect(decision["behavior"] == .string("deny"), "\(command.debugDescription)")
+        }
+        let multiline = try await approve(box, tool: "run_command", input: ["command": .string("df -h\n\tfree -m")])
+
+        #expect(multiline["behavior"] == .string("allow"))
+        #expect(approver.requests.count == 1)
+    }
+
     @Test func approveDeUnaHerramientaAjenaSeDeniegaSinPreguntar() async throws {
         let approver = ScriptedApprover([true])
         let box = await toolbox(approver)
@@ -287,13 +301,11 @@ struct AgentsOperatorRemoteTests {
         process.arguments = ["-c", script]
         let output = Pipe()
         process.standardOutput = output
+        let exit = exitStatus(of: process)
         try process.run()
         let reader = output.fileHandleForReading
-        let data = await offPool {
-            let data = reader.readDataToEndOfFile()
-            process.waitUntilExit()
-            return data
-        }
+        let data = await offPool { reader.readDataToEndOfFile() }
+        for await _ in exit {}
         return String(decoding: data, as: UTF8.self)
     }
 

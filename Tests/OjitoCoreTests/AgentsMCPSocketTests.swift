@@ -21,6 +21,15 @@ func offPool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
     }
 }
 
+func exitStatus(of process: Process) -> AsyncStream<Int32> {
+    let (stream, continuation) = AsyncStream.makeStream(of: Int32.self, bufferingPolicy: .bufferingNewest(1))
+    process.terminationHandler = { finished in
+        continuation.yield(finished.terminationStatus)
+        continuation.finish()
+    }
+    return stream
+}
+
 final class SocketClient: @unchecked Sendable {
     let fd: Int32
 
@@ -192,6 +201,7 @@ struct AgentsMCPSocketTests {
         let output = Pipe()
         process.standardInput = input
         process.standardOutput = output
+        let exit = exitStatus(of: process)
         try process.run()
         defer { if process.isRunning { process.terminate() } }
 
@@ -207,7 +217,7 @@ struct AgentsMCPSocketTests {
             return received
         }
         try input.fileHandleForWriting.close()
-        await offPool { process.waitUntilExit() }
+        for await _ in exit {}
 
         let lines = String(decoding: received, as: UTF8.self).split(separator: "\n")
         #expect(lines.count == 2, "\(lines)")

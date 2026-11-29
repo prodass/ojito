@@ -48,15 +48,25 @@ public enum OperatorRequest: Equatable, Sendable {
         switch tool {
         case .containerLogs, .serviceLogs:
             guard let target = input["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !target.isEmpty,
-                  target.count <= 200, !target.contains(where: \.isNewline)
+                  target.count <= 200, isVisible(target, allowingLineBreaks: false)
             else { return nil }
             let lines = min(max(input["lines"]?.intValue ?? defaultLogLines, 1), maxLogLines)
             return tool == .containerLogs ? .containerLogs(name: target, lines: lines) : .serviceLogs(name: target, lines: lines)
         case .runCommand:
             guard let command = input["command"]?.stringValue, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  command.count <= maxCommandLength
+                  command.count <= maxCommandLength, isVisible(command, allowingLineBreaks: true)
             else { return nil }
             return .runCommand(command)
+        }
+    }
+}
+
+private func isVisible(_ text: String, allowingLineBreaks: Bool) -> Bool {
+    text.unicodeScalars.allSatisfy { scalar in
+        if allowingLineBreaks, scalar == "\n" || scalar == "\t" { return true }
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return false
+        default: return true
         }
     }
 }
