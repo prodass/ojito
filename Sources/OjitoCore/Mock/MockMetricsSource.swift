@@ -47,9 +47,12 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
             uptime: b.uptimeDays * 86_400,
             osName: "Ubuntu 24.04.1 LTS",
             containers: server.name == "web-prod-01" ? [
-                ContainerInfo(id: "a1", name: "nginx", image: "nginx:1.27-alpine", state: .running, cpuPercent: 2, memoryBytes: 38 << 20),
-                ContainerInfo(id: "a2", name: "app", image: "ghcr.io/simix/app:2.4.1", state: .running, cpuPercent: 24, memoryBytes: 1_288_490_188),
-                ContainerInfo(id: "a3", name: "redis", image: "redis:7.4", state: .running, cpuPercent: 1, memoryBytes: 96 << 20),
+                ContainerInfo(id: "a1", name: "nginx", image: "nginx:1.27-alpine", state: .running, cpuPercent: jitter(2, 1),
+                              memoryBytes: 38 << 20, restartCount: 0, ports: ["80→80/tcp", "443→443/tcp"], startedAt: .now - 3 * 86_400),
+                ContainerInfo(id: "a2", name: "app", image: "ghcr.io/simix/app:2.4.1", state: .running, cpuPercent: jitter(24, 8),
+                              memoryBytes: 1_288_490_188, restartCount: 1, health: .healthy, ports: ["8080/tcp"], startedAt: .now - 26 * 3_600),
+                ContainerInfo(id: "a3", name: "redis", image: "redis:7.4", state: .running, cpuPercent: jitter(1, 0.5),
+                              memoryBytes: 96 << 20, restartCount: 0, health: .healthy, ports: ["6379/tcp"], startedAt: .now - 3 * 86_400),
                 ContainerInfo(id: "a4", name: "worker", image: "ghcr.io/simix/worker:2.4.1", state: .restarting),
             ] : [],
             services: [
@@ -57,11 +60,34 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
                 ServiceInfo(name: "ssh", state: .active),
                 ServiceInfo(name: "fail2ban", state: .active),
                 ServiceInfo(name: "ufw", state: .active),
-            ] + (server.name == "web-prod-01" ? [ServiceInfo(name: "backup.timer", state: .failed)] : [])
+            ] + (server.name == "web-prod-01" ? [ServiceInfo(name: "backup.timer", state: .failed)] : []),
+            traffic: mode == .full && server.name == "web-prod-01" ? Self.traffic() : nil
         )
     }
 
     public func forget(_ serverID: UUID) async {}
+
+    private static func traffic(now: Date = .now) -> TrafficSummary {
+        let currentMinute = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60)
+        let minutes = (0..<30).map { offset in
+            let requests = 380 + Int(120 * sin(Double(offset) / 4)) + Int.random(in: -30...30)
+            return TrafficSummary.Minute(date: currentMinute - Double(29 - offset) * 60, requests: requests,
+                                         serverErrors: offset > 26 ? Int.random(in: 0...6) : Int.random(in: 0...1))
+        }
+        let total = minutes.reduce(0) { $0 + $1.requests }
+        let errors = minutes.reduce(0) { $0 + $1.serverErrors }
+        return TrafficSummary(
+            access: .available,
+            minutes: minutes,
+            statuses: .init(success: total * 86 / 100, redirect: total * 6 / 100, clientError: total * 8 / 100 - errors, serverError: errors),
+            topPaths: [.init(value: "/api/orders", count: total * 41 / 100), .init(value: "/api/users", count: total * 18 / 100),
+                       .init(value: "/health", count: total * 12 / 100), .init(value: "/static/app.js", count: total * 7 / 100),
+                       .init(value: "/login", count: total * 3 / 100)],
+            topClients: [.init(value: "203.0.113.10", count: total * 22 / 100), .init(value: "198.51.100.7", count: total * 11 / 100),
+                         .init(value: "203.0.113.25", count: total * 6 / 100), .init(value: "203.0.113.40", count: total * 4 / 100),
+                         .init(value: "198.51.100.33", count: total * 2 / 100)],
+            bytesServed: UInt64(total) * 14_200)
+    }
 
     // MARK: ServerActions (no-op con demora, para probar la UI)
     public func restartContainer(_ name: String, on server: ServerConfig) async throws { try await Task.sleep(for: .seconds(1)) }
