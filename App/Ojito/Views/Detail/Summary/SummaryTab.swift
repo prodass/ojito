@@ -23,10 +23,10 @@ struct SummaryTab: View {
             StaleDimming(freshness: coreFreshness, captionAlignment: .top) {
                 VitalSignsCard(facts: facts, history: vitals)
             }
-            DetailColumns {
+            if facts.problemCount > 0 || facts.snapshot == nil {
                 StatusCard(facts: facts, open: open)
-                ConsumersCard(snapshot: facts.snapshot, open: open)
             }
+            ConsumersCard(snapshot: facts.snapshot, open: open)
             AgentCard(server: facts.server)
             DetailColumns {
                 DetailCard(title: "Eventos recientes") {

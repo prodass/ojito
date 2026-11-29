@@ -47,7 +47,8 @@ struct DetailHeader: View {
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            ProblemChip(count: facts.problemCount, severity: facts.issues.first?.severity ?? .critical, action: openSummary)
+            ProblemChip(count: facts.problemCount, severity: facts.issues.first?.severity ?? .critical,
+                        isAllClear: facts.snapshot != nil, action: openSummary)
         }
         .fixedSize()
     }
@@ -88,6 +89,7 @@ struct DetailHeader: View {
 private struct ProblemChip: View {
     let count: Int
     let severity: IssueSeverity
+    let isAllClear: Bool
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -113,6 +115,10 @@ private struct ProblemChip: View {
                 .buttonStyle(.plain)
                 .help("Ver los problemas en el Resumen (⌘1)")
                 .transition(.scale.combined(with: .opacity))
+            } else if isAllClear {
+                Label("Todo en orden", systemImage: "checkmark.circle.fill")
+                    .labelStyle(AllClearLabelStyle())
+                    .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : Theme.Motion.state, value: count)
@@ -170,5 +176,17 @@ extension DetailFacts {
         if value >= threshold { return Theme.Colors.dangerText }
         if value >= threshold - DetailFacts.warningMargin { return Theme.Colors.warnText }
         return Theme.Colors.textPrimary
+    }
+}
+
+private struct AllClearLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon
+                .foregroundStyle(Theme.Colors.ok)
+            configuration.title
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+        .font(Theme.Fonts.caption)
     }
 }
