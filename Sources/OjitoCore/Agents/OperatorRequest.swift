@@ -27,6 +27,11 @@ public enum OperatorRequest: Equatable, Sendable {
         tool != .runCommand
     }
 
+    public var sensitivity: SensitiveCommand.Reason? {
+        guard case .runCommand(let command) = self else { return nil }
+        return SensitiveCommand.reason(for: command)
+    }
+
     public var title: String {
         switch self {
         case .containerLogs: "Leer logs de un contenedor"
@@ -94,11 +99,13 @@ public struct OperatorApproval: Identifiable, Equatable, Sendable {
     public let serverName: String
     public let request: OperatorRequest
     public let requestedByUser: Bool
+    public let reason: SensitiveCommand.Reason?
 
-    public init(serverName: String, request: OperatorRequest, requestedByUser: Bool = false) {
+    public init(serverName: String, request: OperatorRequest, requestedByUser: Bool = false, reason: SensitiveCommand.Reason? = nil) {
         self.serverName = serverName
         self.request = request
         self.requestedByUser = requestedByUser
+        self.reason = reason
     }
 
     public var title: String { request.title }

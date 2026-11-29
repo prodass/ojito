@@ -105,11 +105,13 @@ public actor OperatorToolbox: MCPToolProvider {
         if Self.readOnlyTools.contains(tool) { return Self.allow(input) }
         guard let request = OperatorRequest.parse(tool: tool, input: input) else { return Self.deny(Self.foreignTool) }
         if request.isLogs, !allowsLogs { return Self.deny(Self.logsDisabled) }
-        if await autoApproves() {
+        let automatic = await autoApproves()
+        let reason = automatic ? request.sensitivity : nil
+        if automatic, reason == nil {
             approved.append(Grant(request: request, automatic: true))
             return Self.allow(input)
         }
-        switch await ask(OperatorApproval(serverName: server.name, request: request)) {
+        switch await ask(OperatorApproval(serverName: server.name, request: request, reason: reason)) {
         case .allowed:
             approved.append(Grant(request: request, automatic: false))
             return Self.allow(input)
