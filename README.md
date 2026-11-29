@@ -15,7 +15,7 @@ App nativa de macOS para ver en tiempo real el estado de tus VPS y actuar sobre 
 ## Uso
 ```bash
 swift test                                  # tests de OjitoCore
-./scripts/bundle.sh                         # build/Ojito.app
+./scripts/bundle.sh                         # build/Ojito.app (VERSION=0.2.0 para fijar la versión)
 open build/Ojito.app --args --mock          # con datos de ejemplo
 xcodegen generate --spec App/project.yml && open App/Ojito.xcodeproj   # desarrollo en Xcode
 ```

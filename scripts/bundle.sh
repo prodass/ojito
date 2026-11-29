@@ -7,10 +7,22 @@ CONFIGURATION="${CONFIGURATION:-Release}"
 DERIVED="build/DerivedData"
 
 command -v xcodegen >/dev/null || { echo "Falta XcodeGen: brew install xcodegen" >&2; exit 1; }
-xcodebuild -version >/dev/null 2>&1 || { echo "Falta Xcode (las Command Line Tools no alcanzan)" >&2; exit 1; }
+if ! xcodebuild -version >/dev/null 2>&1; then
+  if [ -d /Applications/Xcode.app ]; then
+    echo "Xcode está instalado pero no seleccionado: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" >&2
+  else
+    echo "Falta Xcode (las Command Line Tools no alcanzan)" >&2
+  fi
+  exit 1
+fi
+
+VERSION_SETTINGS=()
+if [ -n "${VERSION:-}" ]; then
+  VERSION_SETTINGS=("MARKETING_VERSION=$VERSION" "CURRENT_PROJECT_VERSION=$VERSION")
+fi
 
 xcodegen generate --spec App/project.yml --quiet
-xcodebuild \
+xcodebuild ${VERSION_SETTINGS[@]+"${VERSION_SETTINGS[@]}"} \
   -project "App/$APP_NAME.xcodeproj" \
   -scheme "$APP_NAME" \
   -configuration "$CONFIGURATION" \
