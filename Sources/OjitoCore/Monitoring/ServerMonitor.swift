@@ -427,6 +427,7 @@ public final class ServerMonitor {
             lastSample: timestamp > 0 ? Date(timeIntervalSince1970: Double(timestamp)) : nil,
             observedSince: query.limit > 0 ? recorderPresence[id]?.firstSeen : nil, at: date)
         if recorderStatuses[id] != status { recorderStatuses[id] = status }
+        if status == .stale { recorderCron[id] = nil }
         return next
     }
 

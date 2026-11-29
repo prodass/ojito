@@ -277,6 +277,30 @@ struct RecorderMonitorTests {
         #expect(requests.allSatisfy { $0.command.contains("OJITO_SECTIONS=") && $0.command.contains("recorder") })
     }
 
+    @Test func sinDatosNuevosVuelveAConsultarElCronParaOfrecerReinstalar() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let now = date(time)
+        let history = HistoryStore(fileURL: file.url, now: { now })
+        let hash = try RecorderScript.load().hash
+        let session = RecorderSSHFixture([
+            output(hash: hash, times: [time - 700], matched: 1, hasCore: true, cron: "1"),
+            output(hash: hash, times: [], matched: 0, hasCore: true, cron: "0"),
+        ])
+        let monitor = makeMonitor(session, history: history)
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("primer poll") { monitor.recorderStatuses[server.id] == .stale }
+        try await waitUntil("poll manual") {
+            if await session.requests.count == 1 { monitor.pollNow(server.id) }
+            return await session.requests.count == 2
+        }
+        try await waitUntil("falta el cron") { monitor.recorderStatuses[server.id] == .cronMissing }
+        let requests = await session.requests
+        #expect(requests.map { $0.command.contains("'OJITO_RECORDER_CRON=1'") } == [true, true])
+    }
+
     @Test func trasUnFalloLaProximaBajadaVuelveAConsultarElCron() async throws {
         let file = ArchivoDeHistorial()
         defer { file.limpiar() }
