@@ -54,9 +54,11 @@ struct HistoryMetricsHistoryTests {
         let now = start + 599
         let points = await history.series(.cpu, server: server, range: .minutes15, now: now)
 
-        #expect(points.count == 450)
-        #expect(points.first?.value == 150)
+        let fine = points.filter { $0.date >= start + 150 }
+        #expect(fine.count == 450)
+        #expect(fine.first?.value == 150)
         #expect(points.last?.value == 599)
+        #expect(points.dropLast(450).allSatisfy { $0.date.addingTimeInterval(60) <= start + 150 })
 
         let later = await history.series(.cpu, server: server, range: .minutes15, now: now + 15 * 60 - 10)
         #expect(later.map(\.value) == (590..<600).map(Double.init))

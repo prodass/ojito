@@ -33,10 +33,44 @@ struct HistoryMetricsPreloadTests {
             .init(date: fecha - 120, value: 30), .init(date: fecha, value: 60), .init(date: fecha + 120, value: 70),
         ])
         #expect(await historial.series(.cpu, server: servidor, range: .hours6, now: fecha + 120) == Array(dia.dropFirst()))
-        #expect(await historial.series(.cpu, server: servidor, range: .minutes15, now: fecha + 120) == Array(dia.suffix(2)))
+        #expect(await historial.series(.cpu, server: servidor, range: .minutes15, now: fecha + 120) == Array(dia.suffix(3)))
         let disco = await historial.diskHistory(server: servidor, now: fecha + 120)
         #expect(disco["/srv"] == [
             .init(date: fecha - 600, value: 20), .init(date: fecha, value: 25), .init(date: fecha + 120, value: 25),
+        ])
+    }
+
+    @Test func losQuinceMinutosCompletanConLoGuardadoLoQueTodaviaNoMidioLaApp() async {
+        let servidor = UUID()
+        let arranque = Date(timeIntervalSince1970: 1_800_000_000)
+        let historial = MetricsHistory()
+        let guardados = stride(from: 16, through: 2, by: -2).map { minutos in
+            HistoryPoint(date: arranque - Double(minutos * 60), value: Double(minutos))
+        }
+        await historial.preload([.init(kind: .cpu): guardados], server: servidor)
+        await historial.record(muestraHistorial(servidor, arranque, cpu: 50), sections: [.core])
+        await historial.record(muestraHistorial(servidor, arranque + 5, cpu: 55), sections: [.core])
+
+        let recientes = await historial.series(.cpu, server: servidor, range: .minutes15, now: arranque + 5)
+
+        #expect(recientes == [
+            .init(date: arranque - 14 * 60, value: 14), .init(date: arranque - 12 * 60, value: 12),
+            .init(date: arranque - 10 * 60, value: 10), .init(date: arranque - 8 * 60, value: 8),
+            .init(date: arranque - 6 * 60, value: 6), .init(date: arranque - 4 * 60, value: 4),
+            .init(date: arranque - 2 * 60, value: 2),
+            .init(date: arranque, value: 50), .init(date: arranque + 5, value: 55),
+        ])
+    }
+
+    @Test func losQuinceMinutosSinNadaGuardadoSiguenSiendoSoloLoMedido() async {
+        let servidor = UUID()
+        let arranque = Date(timeIntervalSince1970: 1_800_000_000)
+        let historial = MetricsHistory()
+        await historial.record(muestraHistorial(servidor, arranque, cpu: 50), sections: [.core])
+        await historial.record(muestraHistorial(servidor, arranque + 5, cpu: 55), sections: [.core])
+
+        #expect(await historial.series(.cpu, server: servidor, range: .minutes15, now: arranque + 5) == [
+            .init(date: arranque, value: 50), .init(date: arranque + 5, value: 55),
         ])
     }
 }
