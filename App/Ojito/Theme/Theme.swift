@@ -1,5 +1,5 @@
 import SwiftUI
-import VPSMonitorCore
+import OjitoCore
 
 /// Tokens de diseño. Fuente: docs/DESIGN.md. No uses hex sueltos en las vistas.
 enum Theme {

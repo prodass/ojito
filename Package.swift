@@ -2,20 +2,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "VPSMonitor",
+    name: "Ojito",
     defaultLocalization: "es",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "VPSMonitor", targets: ["VPSMonitor"]),
-        .library(name: "VPSMonitorCore", targets: ["VPSMonitorCore"]),
+        .library(name: "OjitoCore", targets: ["OjitoCore"]),
     ],
     dependencies: [
-        // F0: verificar la última versión estable de Citadel y fijarla acá.
-        .package(url: "https://github.com/orlandos-nl/Citadel.git", from: "0.9.0"),
+        .package(url: "https://github.com/orlandos-nl/Citadel.git", .upToNextMinor(from: "0.12.1")),
     ],
     targets: [
         .target(
-            name: "VPSMonitorCore",
+            name: "OjitoCore",
             dependencies: [
                 .product(name: "Citadel", package: "Citadel"),
             ],
@@ -23,13 +21,9 @@ let package = Package(
                 .copy("Resources/collector.sh"),
             ]
         ),
-        .executableTarget(
-            name: "VPSMonitor",
-            dependencies: ["VPSMonitorCore"]
-        ),
         .testTarget(
-            name: "VPSMonitorCoreTests",
-            dependencies: ["VPSMonitorCore"],
+            name: "OjitoCoreTests",
+            dependencies: ["OjitoCore"],
             resources: [
                 .copy("Fixtures"),
             ]

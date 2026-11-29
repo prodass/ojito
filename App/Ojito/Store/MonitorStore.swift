@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import VPSMonitorCore
+import OjitoCore
 
 /// Estado de la app. Versión mínima de la fundación: polling simple sobre cualquier
 /// `MetricsSource`. I1 la extiende (MetricsHistory, AlertEngine, persistencia, acciones).

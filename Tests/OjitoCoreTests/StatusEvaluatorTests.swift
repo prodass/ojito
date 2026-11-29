@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import VPSMonitorCore
+@testable import OjitoCore
 
 @Suite("StatusEvaluator")
 struct StatusEvaluatorTests {

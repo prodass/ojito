@@ -1,0 +1,41 @@
+name: Ojito
+options:
+  bundleIdPrefix: com.simix
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  Ojito:
+    path: ..
+targets:
+  Ojito:
+    type: application
+    platform: macOS
+    sources:
+      - path: Ojito
+        excludes:
+          - Info.plist
+    dependencies:
+      - package: Ojito
+        product: OjitoCore
+    settings:
+      base:
+        PRODUCT_NAME: Ojito
+        PRODUCT_BUNDLE_IDENTIFIER: com.simix.ojito
+        INFOPLIST_FILE: Ojito/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: NO
+    scheme:
+      commandLineArguments:
+        "--mock": false

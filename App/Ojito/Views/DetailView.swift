@@ -1,5 +1,5 @@
 import SwiftUI
-import VPSMonitorCore
+import OjitoCore
 
 /// PLACEHOLDER de la fundación. W4 lo reemplaza siguiendo docs/design/mockups/Detalle.dc.html.
 struct DetailView: View {

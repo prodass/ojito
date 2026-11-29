@@ -1,8 +1,8 @@
 import SwiftUI
-import VPSMonitorCore
+import OjitoCore
 
 @main
-struct VPSMonitorApp: App {
+struct OjitoApp: App {
     @State private var store = MonitorStore.bootstrap()
 
     var body: some Scene {

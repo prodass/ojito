@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import VPSMonitorCore
+import OjitoCore
 
 /// PLACEHOLDER de la fundación. W5 lo reemplaza siguiendo docs/design/mockups/MenuBar.dc.html.
 struct MenuBarView: View {
