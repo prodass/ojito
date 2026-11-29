@@ -3,6 +3,7 @@ import OjitoCore
 
 struct DetailHeader: View {
     let server: ServerConfig
+    @Binding var isTerminalOpen: Bool
 
     @Environment(MonitorStore.self) private var store
 
@@ -14,11 +15,11 @@ struct DetailHeader: View {
                 HStack(alignment: .top, spacing: 16) {
                     info(status: status, snapshot: snapshot)
                     Spacer(minLength: 16)
-                    DetailActions(server: server, actions: store.actions)
+                    DetailActions(server: server, actions: store.actions, isTerminalOpen: $isTerminalOpen)
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     info(status: status, snapshot: snapshot)
-                    DetailActions(server: server, actions: store.actions)
+                    DetailActions(server: server, actions: store.actions, isTerminalOpen: $isTerminalOpen)
                 }
             }
             HeaderGauges(snapshot: status.isReachable ? snapshot : nil)
@@ -89,18 +90,13 @@ private struct HeaderGauges: View {
 private struct DetailActions: View {
     let server: ServerConfig
     let actions: any ServerActions
-
-    @State private var terminalFailure: String?
+    @Binding var isTerminalOpen: Bool
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                Button {
-                    openTerminal()
-                } label: {
-                    Label("Terminal SSH", systemImage: "terminal")
-                }
-                .buttonStyle(.glassProminent)
+                TerminalToggleButton(isOpen: $isTerminalOpen)
+                    .buttonStyle(.glassProminent)
 
                 Button {
                 } label: {
@@ -123,30 +119,11 @@ private struct DetailActions: View {
             }
             .controlSize(.large)
         }
-        .alert("No se pudo abrir Terminal", isPresented: isShowingFailure, presenting: terminalFailure) { _ in
-            Button("Aceptar", role: .cancel) {}
-        } message: { message in
-            Text(message)
-        }
-    }
-
-    private var isShowingFailure: Binding<Bool> {
-        Binding(get: { terminalFailure != nil }, set: { if !$0 { terminalFailure = nil } })
-    }
-
-    private func openTerminal() {
-        Task {
-            do {
-                try await TerminalLauncher.openSSH(to: server)
-            } catch {
-                terminalFailure = error.localizedDescription
-            }
-        }
     }
 }
 
 #Preview {
-    DetailHeader(server: PreviewData.server)
+    DetailHeader(server: PreviewData.server, isTerminalOpen: .constant(false))
         .environment(MonitorStore.bootstrap())
         .environment(\.locale, Format.locale)
         .padding(24)
