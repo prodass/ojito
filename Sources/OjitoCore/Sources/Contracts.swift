@@ -26,6 +26,7 @@ public enum ActionError: Error, Sendable, Equatable {
     case commandFailed(exitCode: Int, stderr: String)
     case permissionDenied(String)
     case unsupported(String)
+    case hostKeyChanged(host: String, expected: String, actual: String)
 }
 
 /// API del proveedor de cloud.
