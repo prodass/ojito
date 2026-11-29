@@ -9,28 +9,31 @@ struct MenuBarIcon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Image(nsImage: StatusIconImage.make(expression: MascotExpression(worst), led: ledColor))
+        Image(nsImage: StatusIconImage.make(expression: MascotExpression(worst), dot: NSColor(Theme.statusColor(worst))))
             .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : newAlertCount)
             .accessibilityLabel("\(AppIdentity.name): \(Theme.statusLabel(worst))")
-    }
-
-    private var ledColor: NSColor? {
-        switch MascotExpression(worst) {
-        case .atencion, .caido: NSColor(Theme.statusColor(worst))
-        case .calma, .conectando: nil
-        }
     }
 }
 
 enum StatusIconImage {
-    private static let side: CGFloat = 18
+    private static let glyphSide: CGFloat = 18
+    private static let canvas = NSSize(width: 21, height: 18)
+    private static let dotDiameter: CGFloat = 7
+    private static let dotRing: CGFloat = 1.5
 
-    static func make(expression: MascotExpression, led: NSColor?) -> NSImage {
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { rect in
-            OjitoGlyph.draw(expression, in: rect, ink: .labelColor, led: led ?? .labelColor)
+    static func make(expression: MascotExpression, dot: NSColor) -> NSImage {
+        let image = NSImage(size: canvas, flipped: true) { rect in
+            let glyph = NSRect(x: 0, y: 0, width: glyphSide, height: glyphSide)
+            OjitoGlyph.draw(expression, in: glyph, ink: .labelColor, led: .clear)
+            let dotRect = NSRect(x: rect.maxX - dotDiameter, y: rect.maxY - dotDiameter, width: dotDiameter, height: dotDiameter)
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dotRect.insetBy(dx: -dotRing, dy: -dotRing)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            dot.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
             return true
         }
-        image.isTemplate = led == nil
+        image.isTemplate = false
         return image
     }
 }
