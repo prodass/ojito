@@ -51,17 +51,11 @@ public actor MetricsHistory {
     }
 
     public func series(_ metric: HistoryMetric, server: UUID, range: HistoryRange, now: Date = .now) -> [HistoryPoint] {
-        guard let track = tracks[server]?[metric] else { return [] }
-        let cutoff = now - range.duration
-        let points = range == .minutes15 ? track.fine.elements : track.minutes.elements + [track.bucket?.point].compactMap { $0 }
-        return points.filter { $0.date > cutoff }
+        tracks[server]?[metric]?.series(range, now: now) ?? []
     }
 
     public func cpuSparkline(server: UUID, now: Date) -> [HistoryPoint] {
-        let fine = series(.cpu, server: server, range: .minutes15, now: now)
-        let coarse = series(.cpu, server: server, range: .hours24, now: now)
-        guard let firstFine = fine.first?.date else { return coarse }
-        return coarse.filter { $0.date.addingTimeInterval(60) <= firstFine } + fine
+        tracks[server]?[.cpu]?.sparkline(now: now) ?? []
     }
 
     public func forget(_ id: UUID) {
@@ -69,7 +63,7 @@ public actor MetricsHistory {
     }
 }
 
-private struct Track {
+struct Track {
     struct Bucket {
         var minute: Int
         var sum: Double
@@ -84,6 +78,19 @@ private struct Track {
     var minutes = RingBuffer(capacity: MetricsHistory.minutePointLimit)
     var bucket: Bucket?
 
+    func series(_ range: HistoryRange, now: Date) -> [HistoryPoint] {
+        let cutoff = now - range.duration
+        let points = range == .minutes15 ? fine.elements : minutes.elements + [bucket?.point].compactMap { $0 }
+        return points.filter { $0.date > cutoff }
+    }
+
+    func sparkline(now: Date) -> [HistoryPoint] {
+        let recent = series(.minutes15, now: now)
+        let coarse = series(.hours24, now: now)
+        guard let firstFine = recent.first?.date else { return coarse }
+        return coarse.filter { $0.date.addingTimeInterval(60) <= firstFine } + recent
+    }
+
     mutating func append(_ point: HistoryPoint) {
         fine.append(point)
         let minute = Int((point.date.timeIntervalSince1970 / 60).rounded(.down))
@@ -97,7 +104,7 @@ private struct Track {
     }
 }
 
-private struct RingBuffer {
+struct RingBuffer {
     private var storage: [HistoryPoint] = []
     private var head = 0
     let capacity: Int
