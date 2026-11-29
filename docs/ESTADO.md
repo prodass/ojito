@@ -71,7 +71,7 @@ En `feat/historial-persistente`, sin push ni merge a `main`. Detalle y log en `o
 | VH | Verificador independiente: 6 bloqueantes, corregidos y rechequeados |
 | RF | Revisión de Fable (`docs/review/RF-fable.md`, 15 hallazgos) y rechequeo (`RF-fable-rechequeo.md`); correcciones RFa, RFb y RFc: eventos que no se pierden ni guardan secretos, presupuestos de 40 + 10 MB, integridad por mtime, ctime y tamaño, hash verificado en el servidor antes de activar, purga de series, bajada acotada, cron consultado una vez por conexión |
 
-Grabador instalado en smx_prod (hash `79413a0d…`); el vigente en la rama es `84f17c6b…` y falta actualizarlo allá. Diagnóstico: `docs/grabador.md`.
+Grabador instalado en smx_prod (hash `79413a0d…`); actualizado a `84f17c6b…` (el vigente en la rama). Diagnóstico: `docs/grabador.md`.
 
 ### Después de la Fase B
 
@@ -93,7 +93,7 @@ La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la ún
 
 Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
 
-Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha y verificada en `feat/historial-persistente`. Falta, en orden: actualizar el grabador en smx_prod, validación visual con la estable cerrada y la publicación (C1). H2, H4 y el resto de H5 van en la 1.2.0. Decisión abierta: leer el journal cada 2 min (~33 ms por corrida, hoy) o cada 4 min (~28 ms).
+Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha y verificada en `feat/historial-persistente`. Falta, en orden: validación visual con la estable cerrada y la publicación (C1). H2, H4 y el resto de H5 van en la 1.2.0. Decisión abierta: leer el journal cada 2 min (~33 ms por corrida, hoy) o cada 4 min (~28 ms).
 
 Idea anotada para un plan posterior: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
