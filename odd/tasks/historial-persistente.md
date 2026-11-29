@@ -15,7 +15,7 @@ Entrega: `ask-on-risk`; la 1.1.0 sale junto con el tablero de `main`. Tests: `sw
 
 | ID | Specs | Ruta | Estado | Evidencia |
 |---|---|---|---|---|
-| B0 | S1 | inline (Claude) + verificador independiente (Codex GPT-6.2 Sol high, solo lectura) | verificando | `d9b674b`; RED por compilación, GREEN 731 tests; smx_prod: 124 a los 2 s sin huérfanos |
+| B0 | S1 | inline (Claude) + verificador independiente (Codex GPT-6.2 Sol high, solo lectura) | recheck | `d9b674b`, `1268e98`; GREEN 732 tests; smx_prod: 124 a los 2 s sin huérfanos, código propio 3 intacto |
 | H1 | S2 | delegada: worker de Codex GPT-6.2 Sol high, sin sandbox (pedido del usuario), en Orca (worktree `h1-almacen`), revisión y ajustes de Claude; carpetas disjuntas con B0 | en curso | — |
 | H3 | S3 | a decidir al cerrar H1 | pendiente | — |
 | H5 | S4 | a decidir al cerrar H1 | pendiente | — |
@@ -28,3 +28,4 @@ Entrega: `ask-on-risk`; la 1.1.0 sale junto con el tablero de `main`. Tests: `sw
 - L3: decisiones de H1 dentro del plan. Tablas de 1.1.0: `series`, `step`, `tenMinute`, `gap`; `cursor`, `processSample`, `event` e `incident` entran con H3/H2 como migración aditiva (`user_version` 2). Contenedores por nombre (sobreviven a la recreación). Compactación y purga oportunistas dentro de `record` (sin timers).
 - L4 (2026-11-29, usuario): «utiliza el modelo ideal con el effort ideal para realizar las tareas» y «Mandalo en skip permissions». Codex pasa a GPT-6.2 Sol en high con `--dangerously-bypass-approvals-and-sandbox`; el primer intento corría en low y se descartó sin cambios.
 - L5: B0 hecho. El tope viaja como parámetro `remoteLimit` de `SSHSession.run` y lo arma `RemoteCommand.line` (`if timeout -k 2 1 true …; then set -- timeout -k 2 N; fi; exec "$@" sh -c <línea>`), así los tests existentes siguen viendo el comando original. Código 124 → `ActionError.timeout` sin descartar la conexión. Risk: item 3 (código compartido por todos los comandos remotos).
+- L6: verificador de B0 (Codex): S1 falla con 4 bloqueantes. Aceptados y corregidos en `1268e98`: (3) un 124 rápido es del comando (solo cuenta como tope si duró ≥ el tope del servidor) y (4) sin `timeout` la línea corre en el mismo shell que antes (`/bin/sh` absoluto en la rama con timeout). Pasan a advertencias: (1) el KILL llega en T+1 para procesos que ignoran TERM, es la especificación literal `-k 2 <tope − 1 s>`; (2) hijos del collector con `limit` propio (≤ 6 s) en otro grupo de procesos terminan solos, y en la base vivían más. Recheck limitado a 3 y 4 pedido.
