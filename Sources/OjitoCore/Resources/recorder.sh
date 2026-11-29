@@ -374,5 +374,5 @@ for file in "$data"/m-* "$data"/e-*; do
     esac
     gzip -f "$file" 2>/dev/null && rotated=1
 done
-[ -n "$rotated" ] && find "$data" -maxdepth 1 -name '[me]-*.gz' -mtime +30 -delete 2>/dev/null
+{ [ -n "$rotated" ] || [ "$full" = 1 ]; } && find "$data" -maxdepth 1 -name '[me]-*.gz' -mtime +30 -delete 2>/dev/null
 exit 0
