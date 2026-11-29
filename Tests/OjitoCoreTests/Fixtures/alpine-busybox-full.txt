@@ -1,0 +1,93 @@
+===STAT===
+cpu  661 0 319 10501 189 0 31 0 0 0
+===LOADAVG===
+0.57 0.14 0.05 9/251 8
+===MEMINFO===
+MemTotal:        5294280 kB
+MemFree:         4517716 kB
+MemAvailable:    4755216 kB
+Buffers:           43576 kB
+Cached:           323832 kB
+SwapCached:            0 kB
+Active:           527152 kB
+Inactive:         105244 kB
+Active(anon):     265564 kB
+Inactive(anon):        0 kB
+Active(file):     261588 kB
+Inactive(file):   105244 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:       1048572 kB
+SwapFree:        1048572 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:               108 kB
+Writeback:             0 kB
+AnonPages:        247256 kB
+Mapped:           187840 kB
+Shmem:               560 kB
+KReclaimable:      13072 kB
+Slab:              50240 kB
+SReclaimable:      13072 kB
+SUnreclaim:        37168 kB
+KernelStack:        4032 kB
+PageTables:         2748 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     3695712 kB
+Committed_AS:    1396296 kB
+VmallocTotal:   135288315904 kB
+VmallocUsed:        5516 kB
+VmallocChunk:          0 kB
+Percpu:             1400 kB
+AnonHugePages:    149504 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+===DF===
+Filesystem           1024-blocks    Used Available Capacity Mounted on
+overlay              139257288  44932732  87177908  34% /
+tmpfs                    65536         0     65536   0% /dev
+shm                      65536         0     65536   0% /dev/shm
+/dev/vda1            139257288  44932732  87177908  34% /etc/resolv.conf
+/dev/vda1            139257288  44932732  87177908  34% /etc/hostname
+/dev/vda1            139257288  44932732  87177908  34% /etc/hosts
+tmpfs                    65536         0     65536   0% /proc/interrupts
+tmpfs                    65536         0     65536   0% /proc/kcore
+tmpfs                    65536         0     65536   0% /proc/keys
+tmpfs                        4         0         4   0% /proc/scsi
+tmpfs                    65536         0     65536   0% /proc/timer_list
+tmpfs                        4         0         4   0% /sys/firmware
+===NETDEV===
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ tunl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+gretap0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+erspan0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  sit0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6tnl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     302       3    0    0    0     0          0         0       42       1    0    0    0     0       0          0
+===UPTIME===
+23.55 105.01
+===OS===
+PRETTY_NAME="Alpine Linux v3.20"
+===DOCKER===
+===DOCKERSTATS===
+===DOCKERRESTARTS===
+===PROCESSES===
+===SYSTEMD===
+===END===

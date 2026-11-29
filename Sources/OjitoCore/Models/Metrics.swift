@@ -16,6 +16,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
     /// `nil` = Docker no instalado o sin permisos. `[]` = sin contenedores.
     public var containers: [ContainerInfo]?
     public var services: [ServiceInfo]
+    public var processes: [ProcessUsage]?
 
     public init(
         serverID: UUID,
@@ -29,7 +30,8 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         uptime: TimeInterval,
         osName: String?,
         containers: [ContainerInfo]?,
-        services: [ServiceInfo]
+        services: [ServiceInfo],
+        processes: [ProcessUsage]? = nil
     ) {
         self.serverID = serverID
         self.timestamp = timestamp
@@ -43,6 +45,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         self.osName = osName
         self.containers = containers
         self.services = services
+        self.processes = processes
     }
 
     /// Disco del punto de montaje raíz, o el más lleno si no hay "/".
@@ -100,10 +103,12 @@ public struct ContainerInfo: Identifiable, Hashable, Codable, Sendable {
     /// Solo disponibles en el poll `.full`.
     public var cpuPercent: Double?
     public var memoryBytes: UInt64?
+    public var restartCount: Int?
 
-    public init(id: String, name: String, image: String, state: State, cpuPercent: Double? = nil, memoryBytes: UInt64? = nil) {
+    public init(id: String, name: String, image: String, state: State, cpuPercent: Double? = nil, memoryBytes: UInt64? = nil,
+                restartCount: Int? = nil) {
         self.id = id; self.name = name; self.image = image; self.state = state
-        self.cpuPercent = cpuPercent; self.memoryBytes = memoryBytes
+        self.cpuPercent = cpuPercent; self.memoryBytes = memoryBytes; self.restartCount = restartCount
     }
 }
 
@@ -116,6 +121,18 @@ public struct ServiceInfo: Identifiable, Hashable, Codable, Sendable {
     public var state: State
     public init(name: String, state: State) {
         self.name = name; self.state = state
+    }
+}
+
+public struct ProcessUsage: Identifiable, Hashable, Codable, Sendable {
+    public var id: Int { pid }
+    public var pid: Int
+    public var name: String
+    public var cpuPercent: Double
+    public var memoryPercent: Double
+
+    public init(pid: Int, name: String, cpuPercent: Double, memoryPercent: Double) {
+        self.pid = pid; self.name = name; self.cpuPercent = cpuPercent; self.memoryPercent = memoryPercent
     }
 }
 

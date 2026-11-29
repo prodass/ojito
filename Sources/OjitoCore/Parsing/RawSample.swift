@@ -44,11 +44,14 @@ public struct RawSample: Hashable, Sendable {
     public var osName: String?
     public var containers: [ContainerInfo]?
     public var services: [ServiceInfo]
+    public var processes: [ProcessUsage]?
 
     public init(cpu: CPUTimes, load: LoadAverage, memory: Memory, disks: [DiskUsage], interfaces: [Interface],
-                uptime: TimeInterval, osName: String?, containers: [ContainerInfo]?, services: [ServiceInfo]) {
+                uptime: TimeInterval, osName: String?, containers: [ContainerInfo]?, services: [ServiceInfo],
+                processes: [ProcessUsage]? = nil) {
         self.cpu = cpu; self.load = load; self.memory = memory; self.disks = disks; self.interfaces = interfaces
         self.uptime = uptime; self.osName = osName; self.containers = containers; self.services = services
+        self.processes = processes
     }
 }
 

@@ -42,6 +42,16 @@ if [ "$mode" = full ] && has docker; then
     docker stats --no-stream --format '{{json .}}' 2>/dev/null
 fi
 
+section DOCKERRESTARTS
+if has docker; then
+    docker ps -aq 2>/dev/null | xargs docker inspect --format '{{.Id}} {{.RestartCount}}' 2>/dev/null
+fi
+
+if [ "$mode" = full ]; then
+    section PROCESSES
+    ps -eo pid=,pcpu=,pmem=,comm= --sort=-pcpu,-pmem 2>/dev/null | head -n 10
+fi
+
 section SYSTEMD
 if has systemctl; then
     for svc in "$@"; do

@@ -1,0 +1,88 @@
+===STAT===
+cpu  569 0 281 7780 99 0 27 0 0 0
+===LOADAVG===
+0.62 0.14 0.05 2/253 195
+===MEMINFO===
+MemTotal:        5294280 kB
+MemFree:         4483524 kB
+MemAvailable:    4725904 kB
+Buffers:           41764 kB
+Cached:           330856 kB
+SwapCached:            0 kB
+Active:           508476 kB
+Inactive:         111348 kB
+Active(anon):     247872 kB
+Inactive(anon):        0 kB
+Active(file):     260604 kB
+Inactive(file):   111348 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:       1048572 kB
+SwapFree:        1048572 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:             21920 kB
+Writeback:             0 kB
+AnonPages:        234108 kB
+Mapped:           187200 kB
+Shmem:               560 kB
+KReclaimable:      12592 kB
+Slab:              49392 kB
+SReclaimable:      12592 kB
+SUnreclaim:        36800 kB
+KernelStack:        4112 kB
+PageTables:         2904 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     3695712 kB
+Committed_AS:    1376484 kB
+VmallocTotal:   135288315904 kB
+VmallocUsed:        5516 kB
+VmallocChunk:          0 kB
+Percpu:             1400 kB
+AnonHugePages:    145408 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+===DF===
+Filesystem               1-blocks         Used    Available Capacity Mounted on
+/dev/vda1            142599462912  46020964352  89260331008      35% /etc/hosts
+===NETDEV===
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ tunl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+gretap0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+erspan0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6_vti0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  sit0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6tnl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+ip6gre0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0: 10635011    2354    0    0    0     0          0         0    77282    1143    0    0    0     0       0          0
+===UPTIME===
+17.60 77.80
+===OS===
+PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+===DOCKER===
+===DOCKERSTATS===
+===DOCKERRESTARTS===
+===PROCESSES===
+  190  100  0.0 yes
+  201  0.0  0.0 ps
+  193  0.0  0.0 sh
+    1  0.0  0.0 sh
+  191  0.0  0.0 sleep
+  202  0.0  0.0 head
+===SYSTEMD===
+===END===

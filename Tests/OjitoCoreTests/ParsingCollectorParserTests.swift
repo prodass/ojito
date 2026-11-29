@@ -219,4 +219,65 @@ struct ParsingCollectorParserTests {
         let raw = try CollectorParser.parse(minimal(replacing: "OS", with: "PRETTY_NAME=Arch Linux"))
         #expect(raw.osName == "Arch Linux")
     }
+
+    @Test func procesosConProcpsEnModoFull() throws {
+        let raw = try CollectorParser.parse(fixture("debian12-procesos-full"))
+        #expect(raw.processes == [
+            ProcessUsage(pid: 190, name: "yes", cpuPercent: 100, memoryPercent: 0),
+            ProcessUsage(pid: 201, name: "ps", cpuPercent: 0, memoryPercent: 0),
+            ProcessUsage(pid: 193, name: "sh", cpuPercent: 0, memoryPercent: 0),
+            ProcessUsage(pid: 1, name: "sh", cpuPercent: 0, memoryPercent: 0),
+            ProcessUsage(pid: 191, name: "sleep", cpuPercent: 0, memoryPercent: 0),
+            ProcessUsage(pid: 202, name: "head", cpuPercent: 0, memoryPercent: 0),
+        ])
+    }
+
+    @Test func procesosConBusyboxQuedanVaciosSinFallar() throws {
+        let raw = try CollectorParser.parse(fixture("alpine-busybox-full"))
+        #expect(raw.processes == [])
+        #expect(raw.osName == "Alpine Linux v3.20")
+    }
+
+    @Test func modoLightNoTraeProcesos() throws {
+        #expect(try CollectorParser.parse(fixture("debian12-light")).processes == nil)
+        #expect(try CollectorParser.parse(minimal()).processes == nil)
+    }
+
+    @Test func procesosConNombreConEspaciosYLineasInvalidas() throws {
+        let body = """
+            ===PROCESSES===
+              812 12.5  3.1 tmux: server
+            ps: unrecognized option: sort=-pcpu,-pmem
+            BusyBox v1.36.1 multi-call binary.
+               77  0.4 21.7 postgres
+            """
+        let raw = try CollectorParser.parse(minimal().replacingOccurrences(of: "===END===", with: body + "\n===END==="))
+        #expect(raw.processes == [
+            ProcessUsage(pid: 812, name: "tmux: server", cpuPercent: 12.5, memoryPercent: 3.1),
+            ProcessUsage(pid: 77, name: "postgres", cpuPercent: 0.4, memoryPercent: 21.7),
+        ])
+    }
+
+    @Test func reiniciosSeAsocianAlContenedorPorID() throws {
+        let docker = """
+            available
+            {"ID":"c4e921837173","Names":"web","Image":"nginx:alpine","State":"running","Status":"Up 2 seconds"}
+            {"ID":"d833c5579643","Names":"cache","Image":"redis:7-alpine","State":"running","Status":"Up 1 hour"}
+            {"ID":"1669f6f1b341","Names":"backup","Image":"alpine:3.20","State":"exited","Status":"Exited (1)"}
+            """
+        let restarts = """
+            c4e921837173730029be96f28aab5c7092b505f9317f303bc2d5daa311579131 7
+            d833c55796430eaab35b81c255c01da1dd73d9eae7f6d439dd66f1fa1f515db6 0
+            basura
+            """
+        let text = minimal(replacing: "DOCKER", with: docker)
+            .replacingOccurrences(of: "===END===", with: "===DOCKERRESTARTS===\n\(restarts)\n===END===")
+        let raw = try CollectorParser.parse(text)
+        #expect(raw.containers?.map(\.restartCount) == [7, 0, nil])
+    }
+
+    @Test func sinSeccionDeReiniciosElContadorEsNil() throws {
+        let raw = try CollectorParser.parse(fixture("ubuntu2404-full"))
+        #expect(raw.containers?.allSatisfy { $0.restartCount == nil } == true)
+    }
 }

@@ -16,8 +16,10 @@ public enum CollectorParser {
             interfaces: interfaces(sections["NETDEV"] ?? []),
             uptime: uptime(sections["UPTIME"] ?? []),
             osName: osName(sections["OS"] ?? []),
-            containers: containers(sections["DOCKER"] ?? [], stats: sections["DOCKERSTATS"] ?? []),
-            services: services(sections["SYSTEMD"] ?? []))
+            containers: containers(sections["DOCKER"] ?? [], stats: sections["DOCKERSTATS"] ?? [],
+                                   restarts: sections["DOCKERRESTARTS"] ?? []),
+            services: services(sections["SYSTEMD"] ?? []),
+            processes: sections["PROCESSES"].map(processes))
     }
 
     static func split(_ output: String) throws -> [String: [Substring]] {
@@ -121,6 +123,16 @@ public enum CollectorParser {
         return result
     }
 
+    static func processes(_ lines: [Substring]) -> [ProcessUsage] {
+        lines.compactMap { line in
+            let parts = line.split(maxSplits: 3, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
+            guard parts.count == 4, let pid = Int(parts[0]), let cpu = Double(parts[1]), let memory = Double(parts[2]) else {
+                return nil
+            }
+            return ProcessUsage(pid: pid, name: parts[3].trimmingCharacters(in: .whitespaces), cpuPercent: cpu, memoryPercent: memory)
+        }
+    }
+
     static func serviceState(_ text: Substring) -> ServiceInfo.State {
         switch text {
         case "reloading": .active
@@ -153,16 +165,26 @@ extension CollectorParser {
         }
     }
 
-    static func containers(_ lines: [Substring], stats statsLines: [Substring]) -> [ContainerInfo]? {
+    static func containers(_ lines: [Substring], stats statsLines: [Substring], restarts restartLines: [Substring]) -> [ContainerInfo]? {
         guard lines.contains(where: { $0 == dockerAvailableMarker }) else { return nil }
         let stats = statsLines.compactMap { decode(DockerStats.self, from: $0) }
+        let restarts = restartCounts(restartLines)
         return lines.compactMap { decode(DockerContainer.self, from: $0) }.map { container in
             let stat = stats.first { $0.id == container.id } ?? stats.first { $0.name == container.name }
             return ContainerInfo(
                 id: container.id, name: container.name, image: container.image,
                 state: containerState(state: container.state ?? "", status: container.status ?? ""),
                 cpuPercent: stat?.cpuPercent.flatMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "% "))) },
-                memoryBytes: stat?.memoryUsage.flatMap(bytes(fromDockerSize:)))
+                memoryBytes: stat?.memoryUsage.flatMap(bytes(fromDockerSize:)),
+                restartCount: container.id.isEmpty ? nil : restarts.first { $0.id.hasPrefix(container.id) }?.count)
+        }
+    }
+
+    static func restartCounts(_ lines: [Substring]) -> [(id: Substring, count: Int)] {
+        lines.compactMap { line in
+            let parts = fields(line)
+            guard parts.count == 2, !parts[0].isEmpty, let count = Int(parts[1]) else { return nil }
+            return (parts[0], count)
         }
     }
 
