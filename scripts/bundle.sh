@@ -29,7 +29,6 @@ xcodebuild ${VERSION_SETTINGS[@]+"${VERSION_SETTINGS[@]}"} \
   -configuration "$CONFIGURATION" \
   -destination "generic/platform=macOS" \
   -derivedDataPath "$DERIVED" \
-  -skipPackagePluginValidation \
   build
 
 rm -rf "$OUT/$APP_NAME.app"
