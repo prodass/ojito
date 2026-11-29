@@ -12,6 +12,10 @@ enum Format {
     private static let gibibyte = mebibyte * 1024
     private static let tebibyte = gibibyte * 1024
 
+    static func interval(seconds: Int) -> String {
+        seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min"
+    }
+
     static func percent(_ value: Double?) -> String {
         guard let value else { return "—" }
         return "\(Int(value.rounded()))%"
