@@ -62,7 +62,7 @@ struct ParsingDeltaCalculatorTests {
     @Test func segundoPollCalculaBytesPorSegundo() async {
         let calc = DeltaCalculator()
         _ = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 100), rx: 1000, tx: 500), serverID: server, at: t0)
-        let snap = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 200), rx: 5000, tx: 1500), serverID: server, at: t0 + 2)
+        let snap = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 200), rx: 5000, tx: 1500, uptime: 1002), serverID: server, at: t0 + 2)
 
         #expect(snap.network == NetworkRate(rxBytesPerSecond: 2000, txBytesPerSecond: 500))
         #expect(snap.cpuPercent == 0)
@@ -72,7 +72,7 @@ struct ParsingDeltaCalculatorTests {
         let calc = DeltaCalculator()
         var first = raw(cpu: cpu(busy: 0, idle: 100), rx: 100, tx: 100)
         first.interfaces.append(RawSample.Interface(name: "wg0", rxBytes: 0, txBytes: 0))
-        var second = raw(cpu: cpu(busy: 0, idle: 200), rx: 300, tx: 100)
+        var second = raw(cpu: cpu(busy: 0, idle: 200), rx: 300, tx: 100, uptime: 1001)
         second.interfaces.append(RawSample.Interface(name: "wg0", rxBytes: 100, txBytes: 50))
         second.interfaces.append(RawSample.Interface(name: "ens4", rxBytes: 9999, txBytes: 9999))
         _ = await calc.snapshot(from: first, serverID: server, at: t0)
@@ -93,10 +93,32 @@ struct ParsingDeltaCalculatorTests {
         #expect(next.network == NetworkRate(rxBytesPerSecond: 10, txBytesPerSecond: 5))
     }
 
+    @Test func rebootNoDetectadoPorUptimeNoDesbordaLaCPU() async {
+        let calc = DeltaCalculator()
+        _ = await calc.snapshot(from: raw(cpu: cpu(busy: 1_000_000, idle: 80_000), rx: 1000, uptime: 3600), serverID: server, at: t0)
+        let afterSleep = await calc.snapshot(
+            from: raw(cpu: cpu(busy: 5_000, idle: 8_600_000), rx: 9000, uptime: 21_600), serverID: server, at: t0 + 8 * 3600)
+        let next = await calc.snapshot(
+            from: raw(cpu: cpu(busy: 5_050, idle: 8_600_150), rx: 9200, uptime: 21_602), serverID: server, at: t0 + 8 * 3600 + 2)
+
+        #expect(afterSleep.cpuPercent == nil)
+        #expect(afterSleep.network == nil)
+        #expect(next.cpuPercent == 25)
+        #expect(next.network == NetworkRate(rxBytesPerSecond: 100, txBytesPerSecond: 0))
+    }
+
+    @Test func tasaDeRedUsaElUptimeDelServidorComoBaseDeTiempo() async {
+        let calc = DeltaCalculator()
+        _ = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 100), rx: 0, uptime: 1000), serverID: server, at: t0)
+        let full = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 200), rx: 1000, uptime: 1001), serverID: server, at: t0 + 3.5)
+
+        #expect(full.network == NetworkRate(rxBytesPerSecond: 1000, txBytesPerSecond: 0))
+    }
+
     @Test func tiempoQueNoAvanzaNoCalculaRed() async {
         let calc = DeltaCalculator()
         _ = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 100), rx: 0), serverID: server, at: t0)
-        let snap = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 200), rx: 10), serverID: server, at: t0)
+        let snap = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 200), rx: 10), serverID: server, at: t0 + 2)
 
         #expect(snap.network == nil)
     }

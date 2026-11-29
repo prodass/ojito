@@ -12,6 +12,7 @@ public struct RawSample: Hashable, Sendable {
 
         public var idleTotal: UInt64 { idle + iowait }
         public var total: UInt64 { user + nice + system + idle + iowait + irq + softirq + steal }
+        public var busyTotal: UInt64 { user + nice + system + irq + softirq + steal }
     }
 
     public struct Memory: Hashable, Sendable {
