@@ -113,8 +113,8 @@ extension ServerEvent {
     var detail: String {
         switch kind {
         case .alert(let reason): reason.eventDetail
-        case .outage: "El servidor no respondió a los polls seguidos"
-        case .restart: "Docker sumó reinicios al contenedor"
+        case .outage: "No respondió a varios polls seguidos"
+        case .restart: "Docker lo volvió a arrancar"
         }
     }
 }
