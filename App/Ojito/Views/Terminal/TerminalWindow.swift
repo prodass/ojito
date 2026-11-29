@@ -15,6 +15,7 @@ struct TerminalWindow: View {
                 ImmersiveTerminal(facts: facts, sessions: store.terminals, rings: nil, isPanelOpen: $isPanelOpen,
                                   exit: { dismiss() }, placement: .window)
                     .navigationTitle(facts.server.name)
+                    .agentApprovals(for: facts.server)
             } else if model != nil {
                 EmptyState(title: "Servidor no encontrado", systemImage: "questionmark.circle", message: "Puede que lo hayan quitado de la lista.")
                     .navigationTitle("Terminal")

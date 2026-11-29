@@ -77,7 +77,10 @@ struct AgentApprovalSheet: View {
 }
 
 private struct AgentApprovalPresenter: ViewModifier {
+    let server: ServerConfig?
+
     @Environment(AgentStore.self) private var agent: AgentStore?
+    @Environment(MonitorStore.self) private var store: MonitorStore?
 
     func body(content: Content) -> some View {
         content.sheet(item: pending) { approval in
@@ -86,12 +89,18 @@ private struct AgentApprovalPresenter: ViewModifier {
     }
 
     private var pending: Binding<OperatorApproval?> {
-        Binding(get: { agent?.approvals.first }, set: { _ in })
+        Binding(get: { agent?.approvals.first.flatMap { belongsHere($0) ? $0 : nil } }, set: { _ in })
+    }
+
+    private func belongsHere(_ approval: OperatorApproval) -> Bool {
+        if let server { return approval.serverName == server.name }
+        guard let store else { return true }
+        return !store.servers.contains { $0.name == approval.serverName && store.terminals.isWindowed($0.id) }
     }
 }
 
 extension View {
-    func agentApprovals() -> some View {
-        modifier(AgentApprovalPresenter())
+    func agentApprovals(for server: ServerConfig? = nil) -> some View {
+        modifier(AgentApprovalPresenter(server: server))
     }
 }
