@@ -12,7 +12,6 @@ public enum LogSource: Hashable, Sendable {
 }
 
 public protocol LogStreaming: Sendable {
-    /// Lotes de líneas nuevas mientras alguien consume el stream. Al cortarlo, deja de consultar al servidor.
     func follow(_ source: LogSource, on server: ServerConfig) -> AsyncThrowingStream<[String], any Error>
 }
 
