@@ -55,6 +55,10 @@ final class SQLiteDatabase {
         }
     }
 
+    func write(_ sql: String, _ values: [Value]) throws {
+        _ = try rows(sql, values) { _ in () }
+    }
+
     func rows<T>(_ sql: String, _ values: [Value] = [], row: (OpaquePointer) -> T) throws -> [T] {
         let statement = try prepare(sql)
         defer {

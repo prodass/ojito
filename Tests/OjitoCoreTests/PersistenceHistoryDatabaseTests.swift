@@ -109,7 +109,7 @@ struct BaseDePrueba {
         try #require(codigo == SQLITE_OK, "\(error)")
     }
 
-    func filas(_ sql: String, enteros: [Int64] = []) throws -> [[String]] {
+    func filas(_ sql: String, enteros: [Int64] = [], textos: [String] = []) throws -> [[String]] {
         var preparada: OpaquePointer?
         defer { sqlite3_finalize(preparada) }
         let codigo = sqlite3_prepare_v2(conexion, sql, -1, &preparada, nil)
@@ -117,6 +117,11 @@ struct BaseDePrueba {
         let consulta = try #require(preparada)
         for (indice, valor) in enteros.enumerated() {
             try #require(sqlite3_bind_int64(consulta, Int32(indice + 1), valor) == SQLITE_OK)
+        }
+        for (indice, valor) in textos.enumerated() {
+            let posicion = Int32(enteros.count + indice + 1)
+            let transitorio = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            try #require(sqlite3_bind_text(consulta, posicion, valor, -1, transitorio) == SQLITE_OK)
         }
         var resultado: [[String]] = []
         var estado = sqlite3_step(consulta)
