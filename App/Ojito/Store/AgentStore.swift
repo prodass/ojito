@@ -10,7 +10,7 @@ final class AgentStore {
             case preparing
             case running
             case finished(AgentReport)
-            case failed(String)
+            case failed(String, steps: [OperatorStep])
         }
 
         var mode: AgentMode
@@ -196,6 +196,10 @@ final class AgentStore {
     }
 
     func cancel(_ serverID: UUID) {
+        if runs[serverID]?.mode == .operator, runs[serverID]?.phase == .running {
+            tasks[serverID]?.cancel()
+            return
+        }
         tasks.removeValue(forKey: serverID)?.cancel()
         if runs[serverID]?.isActive == true { runs[serverID] = nil }
     }
@@ -347,7 +351,7 @@ final class AgentStore {
 
     private func start(_ server: ServerConfig, mode: AgentMode, focus: String?, context: String, monitor: MonitorStore) {
         guard let runner else {
-            runs[server.id] = Run(mode: mode, focus: focus, phase: .failed("No pude preparar la carpeta del agente en Application Support."))
+            runs[server.id] = Run(mode: mode, focus: focus, phase: .failed("No pude preparar la carpeta del agente en Application Support.", steps: []))
             return
         }
         let preferences = preferences
@@ -357,7 +361,7 @@ final class AgentStore {
             toolbox = nil
         case .operator:
             guard let executor = Self.executor(for: server, monitor: monitor) else {
-                runs[server.id] = Run(mode: mode, focus: focus, phase: .failed("No hay conexión SSH con este servidor para investigar."))
+                runs[server.id] = Run(mode: mode, focus: focus, phase: .failed("No hay conexión SSH con este servidor para investigar.", steps: []))
                 return
             }
             toolbox = OperatorToolbox(
@@ -378,16 +382,24 @@ final class AgentStore {
                     let answer = try await runner.analyze(context, for: server.id, preferences: preferences)
                     phase = .finished(AgentReport(answer: answer, steps: []))
                 }
+            } catch let AgentFailure.interrupted(message, steps) {
+                self?.finishRun(server.id, Run(mode: mode, focus: focus, phase: .failed(message, steps: steps)))
+                return
             } catch is CancellationError {
+                if mode == .operator { self?.finishRun(server.id, nil) }
                 return
             } catch {
-                phase = .failed(error.localizedDescription)
+                phase = .failed(error.localizedDescription, steps: [])
             }
             guard let self, !Task.isCancelled else { return }
-            runs[server.id] = Run(mode: mode, focus: focus, phase: phase)
-            tasks[server.id] = nil
-            refreshLocation()
+            finishRun(server.id, Run(mode: mode, focus: focus, phase: phase))
         }
+    }
+
+    private func finishRun(_ serverID: UUID, _ run: Run?) {
+        runs[serverID] = run
+        tasks[serverID] = nil
+        refreshLocation()
     }
 
     private func update(_ change: (inout AgentPreferences) -> Void) {

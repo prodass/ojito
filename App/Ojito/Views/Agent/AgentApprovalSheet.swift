@@ -89,7 +89,7 @@ private struct AgentApprovalPresenter: ViewModifier {
     }
 
     private var pending: Binding<OperatorApproval?> {
-        Binding(get: { agent?.approvals.first.flatMap { belongsHere($0) ? $0 : nil } }, set: { _ in })
+        Binding(get: { agent?.approvals.first(where: belongsHere) }, set: { _ in })
     }
 
     private func belongsHere(_ approval: OperatorApproval) -> Bool {

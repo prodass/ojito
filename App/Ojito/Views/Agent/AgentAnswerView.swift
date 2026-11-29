@@ -36,7 +36,7 @@ struct AgentAnswerView: View {
     }
 }
 
-private struct AgentStepsView: View {
+struct AgentStepsView: View {
     let steps: [OperatorStep]
 
     @State private var isExpanded = false

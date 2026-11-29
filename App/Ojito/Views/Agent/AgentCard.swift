@@ -58,9 +58,14 @@ struct AgentCard: View {
         case .finished(let report)?:
             AgentAnswerView(report: report, focus: run?.focus)
                 .transition(.opacity)
-        case .failed(let message)?:
-            AgentFailureLine(message: message)
-                .transition(.opacity)
+        case let .failed(message, steps)?:
+            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                AgentFailureLine(message: message)
+                if !steps.isEmpty {
+                    AgentStepsView(steps: steps)
+                }
+            }
+            .transition(.opacity)
         }
     }
 
