@@ -136,6 +136,21 @@ struct TransportCollectorScriptTests {
         #expect(Array(seccionDelGrabador(corrida.salida).dropFirst()) == ["1 101 b", "R 1"])
     }
 
+    @Test(arguments: [("1", "1", ["-l"]), ("0", "-", []), (nil, "-", [])])
+    func elCronSeConsultaSoloCuandoSwiftLoPide(pedido: String?, campo: String, llamadas: [String]) throws {
+        let home = try grabador([:])
+        defer { try? FileManager.default.removeItem(at: home) }
+        var entorno = ["OJITO_RECORDER_SINCE": "0", "OJITO_RECORDER_DAY": "0", "OJITO_RECORDER_MAX": "30"]
+        entorno["OJITO_RECORDER_CRON"] = pedido
+        let linea = #"*/2 * * * * nice -n 19 sh "$HOME/.local/share/ojito/recorder.sh" >/dev/null 2>&1"#
+        let corrida = try correr("recorder", home: home, entornoExtra: entorno,
+                                 falsos: ["crontab": "printf '%s\\n' '\(linea)'"])
+        let cabecera = seccionDelGrabador(corrida.salida).first?.split(separator: " ").map(String.init) ?? []
+        #expect(cabecera.count == 5)
+        #expect(cabecera.dropFirst(2).first == campo)
+        #expect((corrida.llamadas["crontab"] ?? []) == llamadas)
+    }
+
     private func comandos(_ llamadas: [String]) -> [String] {
         llamadas.map { $0.split(separator: " ").first.map(String.init) ?? "" }
     }

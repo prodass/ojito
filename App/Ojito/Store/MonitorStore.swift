@@ -342,7 +342,7 @@ final class MonitorStore {
         guard recorderRuns.insert(server.id).inserted else { throw RecorderRunInProgress() }
         defer {
             recorderRuns.remove(server.id)
-            monitor.pollNow(server.id)
+            monitor.refreshRecorder(server.id)
         }
         try await RecorderInstaller(pool: livePool).execute(plan, on: server)
     }

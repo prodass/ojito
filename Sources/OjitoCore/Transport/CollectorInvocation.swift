@@ -16,6 +16,7 @@ public enum CollectorInvocation {
                 "OJITO_RECORDER_DAY=\(recorder.utcDay)",
                 "OJITO_RECORDER_MAX=\(recorder.limit)",
             ]
+            if recorder.checksCron { environment.append("OJITO_RECORDER_CRON=1") }
         }
         return "env " + ShellQuote.join(environment) + " sh -s --" + services.map { " " + ShellQuote.quote($0) }.joined()
     }

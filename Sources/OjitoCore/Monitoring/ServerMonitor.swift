@@ -62,6 +62,7 @@ public final class ServerMonitor {
     @ObservationIgnored private var recorderCatchUps: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var recorderPresence: [UUID: RecorderPresence] = [:]
     @ObservationIgnored private var recorderSeen: [UUID: Int64] = [:]
+    @ObservationIgnored private var recorderCron: [UUID: Int] = [:]
     @ObservationIgnored private var naps: [UUID: Task<Void, any Error>] = [:]
     @ObservationIgnored private var ticking: Set<UUID> = []
     @ObservationIgnored private var providerPollers: [UUID: Task<Void, Never>] = [:]
@@ -180,7 +181,13 @@ public final class ServerMonitor {
         guard isPaused else { return }
         graceUntil = now() + Self.wakeGrace
         for id in planners.keys { planners[id]?.resetConnection(refreshRecorder: recorderSource != nil) }
+        recorderCron.removeAll()
         start()
+    }
+
+    public func refreshRecorder(_ id: UUID) {
+        recorderCron[id] = nil
+        pollNow(id)
     }
 
     public func pollNow(_ id: UUID) {
@@ -266,6 +273,7 @@ public final class ServerMonitor {
         recorderStatuses[id] = nil
         recorderPresence[id] = nil
         recorderSeen[id] = nil
+        recorderCron[id] = nil
         lastUpdate[id] = nil
         providerStates[id] = nil
         eventLogs[id] = nil
@@ -384,9 +392,10 @@ public final class ServerMonitor {
     }
 
     private func recorderQuery(for id: UUID) async -> RecorderQuery {
-        guard let persistence, await persistence.status == .ready else { return RecorderQuery(limit: 0) }
+        let checksCron = recorderCron[id] == nil
+        guard let persistence, await persistence.status == .ready else { return RecorderQuery(limit: 0, checksCron: checksCron) }
         let cursor = await persistence.recorderCursor(server: id) ?? 0
-        return RecorderQuery(since: max(cursor, recorderSeen[id] ?? 0), limit: RecorderQuery.pollLimit)
+        return RecorderQuery(since: max(cursor, recorderSeen[id] ?? 0), limit: RecorderQuery.pollLimit, checksCron: checksCron)
     }
 
     private func acceptRecorderBatch(_ batch: RecorderBatch, query: RecorderQuery, for id: UUID, at date: Date) async -> Int64 {
@@ -403,14 +412,18 @@ public final class ServerMonitor {
         let next = max(cursor, recorderSeen[id] ?? 0)
         guard !Task.isCancelled else { return next }
 
-        if case let .installed(hash, _, _, _) = batch.header {
+        var header = batch.header
+        if case let .installed(hash, cron, full, usedKiB) = batch.header {
             if recorderPresence[id]?.hash != hash { recorderPresence[id] = RecorderPresence(hash: hash, firstSeen: date) }
+            if let cron { recorderCron[id] = cron }
+            header = .installed(hash: hash, cronEntries: recorderCron[id], full: full, usedKiB: usedKiB)
         } else {
             recorderPresence[id] = nil
+            recorderCron[id] = nil
         }
         let timestamp = max(cursor, batch.lines.map(\.timestamp).max() ?? 0)
         let status = RecorderStatus.evaluate(
-            batch.header, currentHash: try? RecorderScript.load().hash, knownHashes: RecorderScript.knownHashes,
+            header, currentHash: try? RecorderScript.load().hash, knownHashes: RecorderScript.knownHashes,
             lastSample: timestamp > 0 ? Date(timeIntervalSince1970: Double(timestamp)) : nil,
             observedSince: query.limit > 0 ? recorderPresence[id]?.firstSeen : nil, at: date)
         if recorderStatuses[id] != status { recorderStatuses[id] = status }
@@ -444,6 +457,7 @@ public final class ServerMonitor {
 
     private func recordFailure(_ error: any Error, of server: ServerConfig, at date: Date, for interest: ServerInterest) -> Duration {
         planners[server.id]?.resetConnection()
+        recorderCron[server.id] = nil
         let core = cadences.core(for: interest.level)
         if let rejection = ConnectionRejection(error) {
             health[server.id, default: ServerHealth()].recordRejection(rejection)
