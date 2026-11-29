@@ -38,8 +38,8 @@ if has docker && containers=$(docker ps -a --format '{{json .}}' 2>/dev/null); t
 fi
 
 section DOCKERSTATS
-if [ "$mode" = full ] && has docker; then
-    docker stats --no-stream --format '{{json .}}' 2>/dev/null
+if [ "$mode" = full ] && has docker && [ -n "${OJITO_STATS:-}" ]; then
+    printf '%s\n' "$OJITO_STATS" | xargs docker stats --no-stream --format '{{json .}}' 2>/dev/null
 fi
 
 section DOCKERRESTARTS
@@ -55,7 +55,7 @@ fi
 if [ "$mode" = full ]; then
     section NGINX
     nginx_log=/var/log/nginx/access.log
-    if [ -r "$nginx_log" ]; then
+    if [ -f "$nginx_log" ] && [ -r "$nginx_log" ]; then
         echo available
         tail -n 5000 "$nginx_log" 2>/dev/null | awk '
             $4 !~ /^\[/ { next }
@@ -87,7 +87,7 @@ if [ "$mode" = full ]; then
             $1 == "M" && ++m > 60 { next }
             ($1 == "P" || $1 == "I") && ++top[$1] > 5 { next }
             { print }'
-    elif [ -e "$nginx_log" ] || { [ -d /var/log/nginx ] && [ ! -x /var/log/nginx ]; }; then
+    elif [ -f "$nginx_log" ] || { [ -d /var/log/nginx ] && [ ! -x /var/log/nginx ]; }; then
         echo denied
     fi
 fi
