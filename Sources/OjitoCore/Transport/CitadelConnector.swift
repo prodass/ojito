@@ -66,7 +66,7 @@ final class TrustOnFirstUseValidator: NIOSSHClientServerAuthenticationDelegate, 
 }
 
 final class CitadelSession: SSHSession, @unchecked Sendable {
-    private let client: SSHClient
+    let client: SSHClient
 
     init(client: SSHClient) {
         self.client = client
