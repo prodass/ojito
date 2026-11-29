@@ -22,6 +22,7 @@ final class MonitorStore {
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let forcedDemo: Bool
     @ObservationIgnored private let notifiesInDemo: Bool
+    @ObservationIgnored private lazy var historyStore = HistoryStore.inApplicationSupport()
     private(set) var configured: [ServerConfig]
     @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
     @ObservationIgnored private var liveStates: [UUID: ServerLiveState] = [:]
@@ -30,6 +31,7 @@ final class MonitorStore {
     @ObservationIgnored private var declaredInterest = MonitorInterest.default
     private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "interest")
     private(set) var latestUpdate: Date?
+    private(set) var recorderRuns: Set<UUID> = []
 
     private init(
         repository: ServerRepository?,
@@ -319,8 +321,30 @@ final class MonitorStore {
         try repository.save(updated)
         configured = updated
         terminals.close(id)
+        Task { [historyStore] in await historyStore.forget(id) }
         applyConfigured()
         try credentials.deleteSecrets(of: id)
+    }
+
+    var canManageRecorder: Bool { isLive }
+
+    func recorderStatus(of id: UUID) -> RecorderStatus? {
+        isLive ? monitor.recorderStatuses[id] : nil
+    }
+
+    func recorderPlan(_ action: RecorderInstaller.Action) throws -> RecorderInstaller.Plan {
+        guard let livePool else { throw ActionError.unsupported("En modo demo no hay grabador que gestionar.") }
+        return try RecorderInstaller(pool: livePool).plan(for: action)
+    }
+
+    func runRecorder(_ plan: RecorderInstaller.Plan, on server: ServerConfig) async throws {
+        guard let livePool else { throw ActionError.unsupported("En modo demo no hay grabador que gestionar.") }
+        guard recorderRuns.insert(server.id).inserted else { throw RecorderRunInProgress() }
+        defer {
+            recorderRuns.remove(server.id)
+            monitor.refreshRecorder(server.id)
+        }
+        try await RecorderInstaller(pool: livePool).execute(plan, on: server)
     }
 
     private func writableRepository() throws -> ServerRepository {
@@ -348,7 +372,8 @@ final class MonitorStore {
             let pool = SSHConnectionPool(credentials: credentials, knownHosts: knownHosts, journal: journal)
             let source = SSHMetricsSource(pool: pool, journal: journal)
             replaceMonitor(
-                ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials)),
+                ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials),
+                              persistence: historyStore, recorderSource: source),
                 actions: SSHActions(pool: pool, credentials: credentials),
                 logs: SSHLogStream(pool: pool),
                 servers: configured,
@@ -431,4 +456,21 @@ final class MonitorStore {
             center.addObserver(of: NSWorkspace.shared, for: .didWake) { [weak self] _ in self?.monitor.resume() },
         ]
     }
+
+    func storedHistory(_ kinds: [HistoryStore.Kind], subject: String, for id: UUID, range: HistoryStore.Range) async
+        -> (series: [HistoryStore.Kind: [HistoryPoint]], gaps: [HistoryStore.Gap], isStoring: Bool) {
+        guard isLive else { return ([:], [], true) }
+        let store = historyStore
+        guard await store.status == .ready else { return ([:], [], false) }
+        let now = Date.now
+        var series: [HistoryStore.Kind: [HistoryPoint]] = [:]
+        for kind in kinds where !Task.isCancelled {
+            series[kind] = await store.series(kind: kind, server: id, subject: subject, range: range, now: now)
+        }
+        return (series, await store.gaps(server: id, range: range, now: now), true)
+    }
+}
+
+struct RecorderRunInProgress: LocalizedError {
+    var errorDescription: String? { "Ya hay una acción del grabador en curso para este servidor." }
 }

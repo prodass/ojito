@@ -129,6 +129,7 @@ private extension AttentionReason {
         case .containerUnhealthy, .containerRestartLoop: "El contenedor no se mantiene corriendo"
         case .containerHealthCheckFailed: "Falla su chequeo de salud"
         case .serverErrorsHigh: "Respuestas 5xx de nginx en los últimos 5 min"
+        case .recorderModified: summary
         case .connectionRejected: "El servidor rechazó la conexión"
         }
     }

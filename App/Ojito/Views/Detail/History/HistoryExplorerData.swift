@@ -8,6 +8,11 @@ struct HistorySeries: Identifiable, Equatable {
     var points: [ChartPoint]
     var stats: HistoryStats?
     var normal: Double?
+    var breaks: [Date] = []
+
+    func run(at date: Date) -> Int {
+        breaks.firstIndex { $0 > date } ?? breaks.count
+    }
 }
 
 struct HistoryStats: Equatable {
@@ -33,6 +38,8 @@ struct HistoryExplorerData: Equatable {
     var window: ClosedRange<Date> = Date.now.addingTimeInterval(-900)...Date.now
     var metric: HistoryMetricChoice?
     var period: HistoryPeriod?
+    var gaps: [HistoryStore.Gap] = []
+    var isStoring = true
 
     var peak: Double { series.flatMap { $0.points.map(\.value) }.max() ?? 0 }
     var isEmpty: Bool { series.allSatisfy { $0.points.isEmpty } }
@@ -41,6 +48,9 @@ struct HistoryExplorerData: Equatable {
 
     @MainActor
     static func load(_ store: MonitorStore, serverID: UUID, metric: HistoryMetricChoice, period: HistoryPeriod, mount: String?) async -> HistoryExplorerData {
+        if let range = period.storedRange {
+            return await loadStored(store, serverID: serverID, metric: metric, period: period, range: range, mount: mount)
+        }
         let now = Date.now
         let window = now.addingTimeInterval(-period.duration)...now
         var series: [HistorySeries] = []
@@ -57,6 +67,28 @@ struct HistoryExplorerData: Equatable {
             }
         }
         return HistoryExplorerData(series: series, window: window, metric: metric, period: period)
+    }
+
+    @MainActor
+    private static func loadStored(_ store: MonitorStore, serverID: UUID, metric: HistoryMetricChoice, period: HistoryPeriod,
+                                   range: HistoryStore.Range, mount: String?) async -> HistoryExplorerData {
+        let entries: [(kind: HistoryStore.Kind, name: String, color: Color)] = if metric == .disk {
+            mount.map { [(.disk, $0, Theme.Colors.disk)] } ?? []
+        } else {
+            metric.coreMetrics.map { ($0.metric.storedKind, $0.name, $0.color) }
+        }
+        let stored = await store.storedHistory(entries.map(\.kind), subject: metric == .disk ? mount ?? "" : "", for: serverID, range: range)
+        let now = Date.now
+        let window = now.addingTimeInterval(-range.duration)...now
+        let gaps = stored.gaps.filter { $0.end > window.lowerBound && $0.start < window.upperBound }
+        let breaks = gaps.map(\.end).sorted()
+        let series = entries.map { entry in
+            let points = stored.series[entry.kind] ?? []
+            return HistorySeries(id: entry.name, name: entry.name, color: entry.color, points: points.map(ChartPoint.init),
+                                 stats: HistoryStats(points.map(\.value)), normal: nil, breaks: breaks)
+        }
+        return HistoryExplorerData(series: series, window: window, metric: metric, period: period, gaps: gaps,
+                                   isStoring: stored.isStoring)
     }
 
     private static func build(id: String, name: String, color: Color, raw: [HistoryPoint], baseline: [HistoryPoint],

@@ -95,6 +95,17 @@ public actor MetricsHistory {
         if sections.contains(.disk) { recordDisks(snapshot.disks, server: id, at: date) }
     }
 
+    public func preload(_ recent: [HistoryStore.SeriesKey: [HistoryPoint]], server: UUID) {
+        for metric in HistoryMetric.allCases {
+            let key = HistoryStore.SeriesKey(kind: .init(metric))
+            guard let points = recent[key], !points.isEmpty else { continue }
+            tracks[server, default: [:]][metric, default: Track()].preload(points)
+        }
+        for (key, points) in recent where key.kind == .disk && !points.isEmpty {
+            disks[server, default: [:]][key.subject, default: Track()].preload(points)
+        }
+    }
+
     public func series(_ metric: HistoryMetric, server: UUID, range: HistoryRange, now: Date = .now) -> [HistoryPoint] {
         tracks[server]?[metric]?.series(range, now: now) ?? []
     }
@@ -180,6 +191,10 @@ struct Track {
         if let current = bucket { minutes.append(current.point) }
         bucket = Bucket(minute: minute, sum: point.value, count: 1)
     }
+
+    mutating func preload(_ points: [HistoryPoint]) {
+        minutes.prepend(points, before: bucket?.point.date)
+    }
 }
 
 struct RingBuffer {
@@ -199,6 +214,15 @@ struct RingBuffer {
             storage[head] = point
             head = (head + 1) % capacity
         }
+    }
+
+    mutating func prepend(_ points: [HistoryPoint], before cutoff: Date?) {
+        let available = capacity - storage.count
+        guard available > 0 else { return }
+        let earliest = storage.first?.date ?? cutoff ?? .distantFuture
+        let older = points.filter { $0.date < earliest }.sorted { $0.date < $1.date }
+        guard !older.isEmpty else { return }
+        storage.insert(contentsOf: older.suffix(available), at: 0)
     }
 
     var elements: [HistoryPoint] {

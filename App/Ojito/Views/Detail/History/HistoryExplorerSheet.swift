@@ -30,21 +30,31 @@ struct HistoryExplorerSheet: View {
             header
             controls
             content
-            HistoryStatsRow(series: current?.series ?? [], scale: metric.scale)
-            Text("Ojito guarda el historial mientras está abierto, hasta 24 h.")
+            HistoryStatsRow(series: current?.series ?? [], scale: metric.scale, latestTitle: period.storedRange == nil ? "Ahora" : "Último")
+            Text(period.storedRange == nil ? "Ojito guarda el historial mientras está abierto, hasta 24 h."
+                                          : "Promedios del historial guardado en esta Mac. Las franjas marcan los momentos sin datos.")
                 .font(Theme.Fonts.small)
                 .foregroundStyle(Theme.Colors.textTertiary)
         }
         .padding(Theme.Spacing.column)
         .frame(minWidth: 900, idealWidth: 980, minHeight: 620, idealHeight: 700)
-        .task(id: LoadKey(metric: metric, period: period, mount: activeMount, tick: tick)) {
+        .task(id: LoadKey(metric: metric, period: period, mount: activeMount, tick: period.storedRange == nil ? tick : 0)) {
             let next = await HistoryExplorerData.load(store, serverID: facts.server.id, metric: metric, period: period, mount: activeMount)
-            if next.series != data.series || next.metric != data.metric || next.period != data.period { data = next }
+            guard !Task.isCancelled else { return }
+            if next.series != data.series || next.gaps != data.gaps || next.metric != data.metric || next.period != data.period
+                || next.isStoring != data.isStoring { data = next }
         }
     }
 
     private var current: HistoryExplorerData? {
         data.metric == metric && data.period == period ? data : nil
+    }
+
+    private var emptyMessage: String {
+        if current == nil { return "Cargando historial…" }
+        if period.storedRange != nil, current?.isStoring == false { return "El historial no se está guardando en esta Mac." }
+        if period.storedRange != nil { return "Todavía no hay historial guardado para este período." }
+        return "Todavía no hay datos de \(metric.title) en este período."
     }
 
     private var mounts: [String] {
@@ -128,7 +138,7 @@ struct HistoryExplorerSheet: View {
                     .frame(minHeight: 300, maxHeight: .infinity)
                 HistoryLegend(data: current, events: events, threshold: metric.threshold(facts.thresholds), scale: metric.scale)
             } else {
-                Text(current == nil ? "Cargando historial…" : "Todavía no hay datos de \(metric.title) en este período.")
+                Text(emptyMessage)
                     .font(Theme.Fonts.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -163,12 +173,24 @@ private struct HistoryLegend: View {
             if let threshold {
                 dashed(Theme.Colors.danger, text: "Umbral \(scale.exact(threshold))")
             }
+            ForEach(gapReasons, id: \.self) { reason in
+                HStack(spacing: Theme.Spacing.tight) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(HistoryEvents.gapColor(reason))
+                        .frame(width: 12, height: 10)
+                    Text(HistoryEvents.gapTitle(reason))
+                }
+            }
             Spacer(minLength: Theme.Spacing.tight)
             eventSummary
         }
         .font(Theme.Fonts.small)
         .foregroundStyle(Theme.Colors.textSecondary)
         .lineLimit(1)
+    }
+
+    private var gapReasons: [HistoryStore.Gap.Reason] {
+        [.notMonitored, .unreachable, .recorderStopped].filter { reason in data.gaps.contains { $0.reason == reason } }
     }
 
     private func item(color: Color, text: String) -> some View {

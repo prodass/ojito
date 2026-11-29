@@ -11,11 +11,17 @@ public final class ServerMonitor {
         case nothing, connection, everything
     }
 
+    private struct RecorderPresence {
+        let hash: String
+        let firstSeen: Date
+    }
+
     public static let wakeGrace: TimeInterval = 10
 
     public private(set) var servers: [ServerConfig] = []
     public private(set) var snapshots: [UUID: MetricsSnapshot] = [:]
     public private(set) var statuses: [UUID: ServerStatus] = [:]
+    public private(set) var recorderStatuses: [UUID: RecorderStatus] = [:]
     public private(set) var lastUpdate: [UUID: Date] = [:]
     public private(set) var providerStates: [UUID: ProviderMachineState] = [:]
     public private(set) var activeAlerts: [ActiveAlert] = []
@@ -34,9 +40,11 @@ public final class ServerMonitor {
     @ObservationIgnored public var onAlertEvents: ([AlertEvent]) -> Void = { _ in }
 
     @ObservationIgnored private let source: any MetricsSource
+    @ObservationIgnored private let recorderSource: SSHMetricsSource?
     @ObservationIgnored private let providers: ProviderLookup
     @ObservationIgnored private let seed: Seeder
     @ObservationIgnored private let history: MetricsHistory
+    @ObservationIgnored private let persistence: HistoryStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let scheduleNow: () -> Date
     @ObservationIgnored private var health: [UUID: ServerHealth] = [:]
@@ -44,12 +52,17 @@ public final class ServerMonitor {
     @ObservationIgnored private var sparklines: [UUID: CPUSparkline] = [:]
     @ObservationIgnored private var alerts = AlertEngine()
     @ObservationIgnored private var eventLogs: [UUID: EventLog] = [:]
+    @ObservationIgnored private var preloaded: Set<UUID> = []
     @ObservationIgnored private var seeded: Set<UUID> = []
     @ObservationIgnored private var seedHorizons: [UUID: Date] = [:]
     @ObservationIgnored private var isPaused = false
     @ObservationIgnored private var graceUntil = Date.distantPast
     @ObservationIgnored private var pollers: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var retiring: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var recorderCatchUps: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var recorderPresence: [UUID: RecorderPresence] = [:]
+    @ObservationIgnored private var recorderSeen: [UUID: Int64] = [:]
+    @ObservationIgnored private var recorderCron: [UUID: Int] = [:]
     @ObservationIgnored private var naps: [UUID: Task<Void, any Error>] = [:]
     @ObservationIgnored private var ticking: Set<UUID> = []
     @ObservationIgnored private var providerPollers: [UUID: Task<Void, Never>] = [:]
@@ -59,6 +72,8 @@ public final class ServerMonitor {
         source: any MetricsSource,
         providers: @escaping ProviderLookup = { _ in nil },
         history: MetricsHistory = MetricsHistory(),
+        persistence: HistoryStore? = nil,
+        recorderSource: SSHMetricsSource? = nil,
         thresholds: Thresholds = .default,
         cadences: PollCadences = .default,
         seed: @escaping Seeder = { _, _ in nil },
@@ -66,11 +81,15 @@ public final class ServerMonitor {
         scheduleNow: @escaping () -> Date = ServerMonitor.monotonicNow
     ) {
         self.source = source
+        self.recorderSource = recorderSource
         self.providers = providers
         self.seed = seed
         self.history = history
+        self.persistence = persistence
         self.thresholds = thresholds
-        self.cadences = cadences
+        var enabledCadences = cadences
+        if recorderSource == nil { enabledCadences.sections[.recorder] = nil }
+        self.cadences = enabledCadences
         self.now = now
         self.scheduleNow = scheduleNow
     }
@@ -161,8 +180,14 @@ public final class ServerMonitor {
     public func resume() {
         guard isPaused else { return }
         graceUntil = now() + Self.wakeGrace
-        for id in planners.keys { planners[id]?.resetConnection() }
+        for id in planners.keys { planners[id]?.resetConnection(refreshRecorder: recorderSource != nil) }
+        recorderCron.removeAll()
         start()
+    }
+
+    public func refreshRecorder(_ id: UUID) {
+        recorderCron[id] = nil
+        pollNow(id)
     }
 
     public func pollNow(_ id: UUID) {
@@ -198,6 +223,7 @@ public final class ServerMonitor {
         pollers[id] = Task { [weak self] in
             await previous?.value
             await self?.seedIfNeeded(id)
+            await self?.preloadIfNeeded(id)
             while !Task.isCancelled {
                 guard let self, let delay = await self.tick(id) else { return }
                 await self.nap(id, for: delay, in: \.naps)
@@ -222,13 +248,19 @@ public final class ServerMonitor {
         ticking.remove(id)
         let poller = pollers.removeValue(forKey: id)
         poller?.cancel()
-        guard poller != nil || release != .nothing else { return }
+        let catchUp = recorderCatchUps.removeValue(forKey: id)
+        catchUp?.cancel()
+        guard poller != nil || catchUp != nil || release != .nothing else { return }
         let previous = retiring[id]
-        retiring[id] = Task { [source, history] in
+        retiring[id] = Task { [source, history, persistence] in
             await previous?.value
             await poller?.value
+            await catchUp?.value
             if release != .nothing { await source.forget(id) }
-            if release == .everything { await history.forget(id) }
+            if release == .everything {
+                await history.forget(id)
+                await persistence?.forget(id)
+            }
         }
     }
 
@@ -238,10 +270,15 @@ public final class ServerMonitor {
         sparklines[id] = nil
         snapshots[id] = nil
         statuses[id] = nil
+        recorderStatuses[id] = nil
+        recorderPresence[id] = nil
+        recorderSeen[id] = nil
+        recorderCron[id] = nil
         lastUpdate[id] = nil
         providerStates[id] = nil
         eventLogs[id] = nil
         events[id] = nil
+        preloaded.remove(id)
         seeded.remove(id)
         seedHorizons[id] = nil
         if interest.focusedServerID == id { interest.focusedServerID = nil }
@@ -256,7 +293,10 @@ public final class ServerMonitor {
         let planner = planners[id] ?? PollPlanner(cadences: cadences)
         planners[id] = planner
         let manual = refreshing.contains(id)
-        let sections = manual ? planner.everything(for: interest) : planner.due(at: date, for: interest)
+        var sections = manual ? planner.everything(for: interest) : planner.due(at: date, for: interest)
+        if recorderCatchUps[id] != nil, sections.remove(.recorder) != nil {
+            planners[id]?.markPolled([.recorder], at: date, for: interest)
+        }
         var retry: Duration?
         if !sections.isEmpty {
             retry = await poll(server, sections: sections, at: date, for: interest, userInitiated: manual)
@@ -286,42 +326,140 @@ public final class ServerMonitor {
         publishEvents(of: id)
     }
 
+    private func preloadIfNeeded(_ id: UUID) async {
+        guard !Task.isCancelled, !preloaded.contains(id), server(id) != nil, let persistence else { return }
+        let recent = await persistence.recent(server: id, since: now() - HistoryRange.hours24.duration)
+        guard !Task.isCancelled, server(id) != nil else { return }
+        await history.preload(recent, server: id)
+        guard !Task.isCancelled, server(id) != nil else { return }
+        preloaded.insert(id)
+    }
+
     private func poll(_ server: ServerConfig, sections: Set<MetricSection>, at date: Date, for interest: ServerInterest,
                       userInitiated: Bool) async -> Duration? {
         let id = server.id
         let update: MetricsSnapshot
+        var recorder: (RecorderBatch, RecorderQuery)?
         do {
-            update = try await source.fetch(server, sections: sections, userInitiated: userInitiated)
+            if sections.contains(.recorder), let recorderSource {
+                let query = await recorderQuery(for: id)
+                try Task.checkCancellation()
+                let result = try await recorderSource.fetchWithRecorder(server, sections: sections, query: query, userInitiated: userInitiated)
+                update = result.snapshot
+                if let batch = result.batch { recorder = (batch, query) }
+            } else {
+                update = try await source.fetch(server, sections: sections, userInitiated: userInitiated)
+            }
         } catch {
             guard !Task.isCancelled else { return nil }
-            return recordFailure(error, of: server, at: now(), for: interest)
+            let failureDate = now()
+            await persistence?.noteUnreachable(server: id, at: failureDate)
+            guard !Task.isCancelled else { return nil }
+            return recordFailure(error, of: server, sections: sections, at: failureDate, for: interest)
         }
         guard !Task.isCancelled else { return nil }
         let previous = snapshots[id]
         let merged = previous?.merging(update) ?? update
-        let sections = Set(update.sectionDates.keys)
-        await history.record(merged, sections: sections)
+        let updatedSections = Set(update.sectionDates.keys)
+        var catchUpFrom: Int64?
+        if let (batch, query) = recorder {
+            let cursor = await acceptRecorderBatch(batch, query: query, for: id, at: update.timestamp)
+            if query.limit > 0, batch.matchedCount > batch.receivedCount { catchUpFrom = cursor }
+        }
         guard !Task.isCancelled else { return nil }
-        if sections.contains(.core), let cpu = update.cpuPercent {
+        await history.record(merged, sections: updatedSections)
+        guard !Task.isCancelled else { return nil }
+        await persistence?.record(merged, sections: updatedSections)
+        guard !Task.isCancelled else { return nil }
+        if updatedSections.contains(.core), let cpu = update.cpuPercent {
             sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: update.timestamp, value: cpu))
         }
-        if sections.contains(.restarts), let containers = merged.containers {
+        if updatedSections.contains(.restarts), let containers = merged.containers {
             eventLogs[id, default: EventLog()].recordRestarts(containers, at: update.timestamp)
             publishEvents(of: id)
         }
-        planners[id, default: PollPlanner(cadences: cadences)].markPolled(sections, at: date, for: interest)
-        if !sections.contains(.restarts), Self.containerStatesChanged(from: previous, to: update) {
+        let scheduled = sections.contains(.recorder) ? updatedSections.union([.recorder]) : updatedSections
+        planners[id, default: PollPlanner(cadences: cadences)].markPolled(scheduled, at: date, for: interest)
+        if !updatedSections.contains(.restarts), Self.containerStatesChanged(from: previous, to: update) {
             planners[id]?.pullRestartsForward(for: interest)
         }
         health[id, default: ServerHealth()].recordSuccess(merged, thresholds: thresholds)
         snapshots[id] = merged
         lastUpdate[id] = merged.timestamp
         publishStatus(of: server)
+        if let catchUpFrom { startRecorderCatchUp(server, since: catchUpFrom) }
         return nil
     }
 
-    private func recordFailure(_ error: any Error, of server: ServerConfig, at date: Date, for interest: ServerInterest) -> Duration {
-        planners[server.id]?.resetConnection()
+    private func recorderQuery(for id: UUID) async -> RecorderQuery {
+        let checksCron = recorderCron[id] == nil
+        guard let persistence, await persistence.status == .ready else { return RecorderQuery(limit: 0, checksCron: checksCron) }
+        let cursor = await persistence.recorderCursor(server: id) ?? 0
+        return RecorderQuery(since: max(cursor, recorderSeen[id] ?? 0), limit: RecorderQuery.pollLimit, checksCron: checksCron)
+    }
+
+    private func acceptRecorderBatch(_ batch: RecorderBatch, query: RecorderQuery, for id: UUID, at date: Date) async -> Int64 {
+        var cursor = query.since
+        if query.limit > 0, let persistence {
+            await persistence.recordRecorder(batch.lines, server: id)
+            let stored = await persistence.recorderCursor(server: id)
+            cursor = stored ?? cursor
+            let tookValidLines = batch.lines.map(\.timestamp).max().map { (stored ?? 0) >= $0 } ?? true
+            if tookValidLines, let latest = batch.latestTimestamp, latest > recorderSeen[id] ?? 0 {
+                recorderSeen[id] = latest
+            }
+        }
+        let next = max(cursor, recorderSeen[id] ?? 0)
+        guard !Task.isCancelled else { return next }
+
+        var header = batch.header
+        if case let .installed(hash, cron, full, usedKiB) = batch.header {
+            if recorderPresence[id]?.hash != hash { recorderPresence[id] = RecorderPresence(hash: hash, firstSeen: date) }
+            if let cron { recorderCron[id] = cron }
+            header = .installed(hash: hash, cronEntries: recorderCron[id], full: full, usedKiB: usedKiB)
+        } else {
+            recorderPresence[id] = nil
+            recorderCron[id] = nil
+        }
+        let timestamp = max(cursor, batch.lines.map(\.timestamp).max() ?? 0)
+        let status = RecorderStatus.evaluate(
+            header, currentHash: try? RecorderScript.load().hash, knownHashes: RecorderScript.knownHashes,
+            lastSample: timestamp > 0 ? Date(timeIntervalSince1970: Double(timestamp)) : nil,
+            observedSince: query.limit > 0 ? recorderPresence[id]?.firstSeen : nil, at: date)
+        if recorderStatuses[id] != status { recorderStatuses[id] = status }
+        if status == .stale { recorderCron[id] = nil }
+        return next
+    }
+
+    private func startRecorderCatchUp(_ server: ServerConfig, since: Int64) {
+        let id = server.id
+        guard !Task.isCancelled, recorderCatchUps[id] == nil, let recorderSource else { return }
+        recorderCatchUps[id] = Task { [weak self] in
+            await self?.catchUpRecorder(server, source: recorderSource, since: since)
+        }
+    }
+
+    private func catchUpRecorder(_ server: ServerConfig, source: SSHMetricsSource, since: Int64) async {
+        let id = server.id
+        defer { recorderCatchUps[id] = nil }
+        var cursor = since
+        while !Task.isCancelled, await persistence?.status == .ready {
+            let query = RecorderQuery(since: cursor, limit: RecorderQuery.catchUpLimit)
+            let poll = try? await source.fetchWithRecorder(server, sections: [.recorder], query: query,
+                                                          userInitiated: false, timeout: RecorderQuery.catchUpTimeout)
+            guard !Task.isCancelled, let poll, let batch = poll.batch else { return }
+            let next = await acceptRecorderBatch(batch, query: query, for: id, at: poll.snapshot.timestamp)
+            guard !Task.isCancelled else { return }
+            publishStatus(of: server)
+            guard next > cursor, batch.matchedCount > batch.receivedCount else { return }
+            cursor = next
+        }
+    }
+
+    private func recordFailure(_ error: any Error, of server: ServerConfig, sections: Set<MetricSection>, at date: Date,
+                               for interest: ServerInterest) -> Duration {
+        planners[server.id, default: PollPlanner(cadences: cadences)].markFailed(sections, at: date, for: interest)
+        recorderCron[server.id] = nil
         let core = cadences.core(for: interest.level)
         if let rejection = ConnectionRejection(error) {
             health[server.id, default: ServerHealth()].recordRejection(rejection)
@@ -376,7 +514,15 @@ public final class ServerMonitor {
 
     private func publishStatus(of server: ServerConfig) {
         let date = now()
-        let status = health[server.id]?.status(thresholds: thresholds, now: date) ?? .unknown
+        var status = health[server.id]?.status(thresholds: thresholds, now: date) ?? .unknown
+        if recorderStatuses[server.id] == .modified {
+            switch status {
+            case .online: status = .attention([.recorderModified])
+            case .attention(let reasons) where status.connectionRejection == nil:
+                status = .attention(reasons + [.recorderModified])
+            default: break
+            }
+        }
         if statuses[server.id] != status { statuses[server.id] = status }
         let events = alerts.ingest(serverID: server.id, name: server.name, status: status, at: date)
         guard !events.isEmpty else { return }

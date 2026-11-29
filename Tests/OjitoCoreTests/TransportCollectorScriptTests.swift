@@ -11,6 +11,7 @@ struct TransportCollectorScriptTests {
         var llamadasADocker: [String]
         var llamadasASystemctl: [String]
         var llamadasADf: [String]
+        var llamadas: [String: [String]] = [:]
     }
 
     static let template = #"{"ID":{{json .ID}},"Names":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Status":{{json .Status}},"Ports":{{json .Ports}}}"#
@@ -28,7 +29,8 @@ struct TransportCollectorScriptTests {
     }
 
     private func correr(_ secciones: String?, docker: String = "exit 0", systemctl: String? = nil,
-                        servicios: [String] = ["ssh"], cgroups: String? = nil, proc: String? = nil, df: String? = nil) throws -> Corrida {
+                        servicios: [String] = ["ssh"], cgroups: String? = nil, proc: String? = nil, df: String? = nil,
+                        home: URL? = nil, entornoExtra: [String: String] = [:], falsos: [String: String] = [:]) throws -> Corrida {
         let carpeta = FileManager.default.temporaryDirectory.appending(path: "ojito-collector-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: carpeta) }
         let bin = carpeta.appending(path: "bin")
@@ -39,6 +41,11 @@ struct TransportCollectorScriptTests {
         if let systemctl { try falso("systemctl", en: bin, registro: "OJITO_SYSTEMCTL_LOG", cuerpo: systemctl) }
         let registroDf = carpeta.appending(path: "df.log")
         if let df { try falso("df", en: bin, registro: "OJITO_DF_LOG", cuerpo: df) }
+        var registros: [String: URL] = [:]
+        for (nombre, cuerpo) in falsos {
+            registros[nombre] = carpeta.appending(path: "\(nombre).log")
+            try falso(nombre, en: bin, registro: "OJITO_LOG_\(nombre.uppercased())", cuerpo: cuerpo)
+        }
 
         var entorno = ["PATH": "\(bin.path(percentEncoded: false)):/usr/bin:/bin:/usr/sbin:/sbin",
                        "OJITO_DOCKER_LOG": registroDocker.path(percentEncoded: false),
@@ -47,6 +54,9 @@ struct TransportCollectorScriptTests {
         entorno["OJITO_SECTIONS"] = secciones
         entorno["OJITO_CGROUP_ROOT"] = cgroups ?? carpeta.appending(path: "sin-cgroups").path(percentEncoded: false)
         entorno["OJITO_PROC_ROOT"] = proc ?? carpeta.appending(path: "sin-proc").path(percentEncoded: false)
+        entorno["HOME"] = (home ?? carpeta).path(percentEncoded: false)
+        for (nombre, registro) in registros { entorno["OJITO_LOG_\(nombre.uppercased())"] = registro.path(percentEncoded: false) }
+        entorno.merge(entornoExtra) { _, nuevo in nuevo }
         let proceso = Process()
         proceso.executableURL = URL(filePath: "/bin/sh")
         proceso.arguments = ["-s", "--"] + servicios
@@ -67,7 +77,78 @@ struct TransportCollectorScriptTests {
         }
         return Corrida(salida: String(decoding: datos, as: UTF8.self), codigo: proceso.terminationStatus,
                        duracion: ContinuousClock.now - inicio, llamadasADocker: llamadas(registroDocker),
-                       llamadasASystemctl: llamadas(registroSystemctl), llamadasADf: llamadas(registroDf))
+                       llamadasASystemctl: llamadas(registroSystemctl), llamadasADf: llamadas(registroDf),
+                       llamadas: registros.mapValues(llamadas))
+    }
+
+    private func grabador(_ dias: [String: String]) throws -> URL {
+        let home = FileManager.default.temporaryDirectory.appending(path: "ojito-home-\(UUID().uuidString)")
+        let datos = home.appending(path: ".local/share/ojito/data")
+        try FileManager.default.createDirectory(at: datos, withIntermediateDirectories: true)
+        try "exit 0\n".write(to: home.appending(path: ".local/share/ojito/recorder.sh"), atomically: true, encoding: .utf8)
+        for (nombre, contenido) in dias {
+            let destino = datos.appending(path: nombre)
+            guard nombre.hasSuffix(".gz") else {
+                try contenido.write(to: destino, atomically: true, encoding: .utf8)
+                continue
+            }
+            FileManager.default.createFile(atPath: destino.path(percentEncoded: false), contents: nil)
+            let gzip = Process()
+            gzip.executableURL = URL(filePath: "/usr/bin/gzip")
+            gzip.arguments = ["-c"]
+            let entrada = Pipe()
+            gzip.standardInput = entrada
+            gzip.standardOutput = try FileHandle(forWritingTo: destino)
+            try gzip.run()
+            entrada.fileHandleForWriting.write(Data(contenido.utf8))
+            try entrada.fileHandleForWriting.close()
+            gzip.waitUntilExit()
+        }
+        return home
+    }
+
+    private func seccionDelGrabador(_ salida: String) -> [String] {
+        let lineas = salida.split(separator: "\n").map(String.init)
+        guard let inicio = lineas.firstIndex(of: "===RECORDER==="), let fin = lineas.firstIndex(of: "===END===") else { return [] }
+        return Array(lineas[(inicio + 1)..<fin])
+    }
+
+    private static let gzipQueRegistra = "exec /usr/bin/gzip \"$@\""
+
+    @Test func laBajadaDelGrabadorDejaDeLeerAlPasarElMaximo() throws {
+        let relleno = (0..<20_000).map { "1 \(200 + $0) relleno para llenar el pipe" }.joined(separator: "\n") + "\n"
+        let home = try grabador(["m-20260101": "1 100 a\n1 101 b\n", "m-20260102.gz": relleno, "m-20260103.gz": "1 999999 c\n"])
+        defer { try? FileManager.default.removeItem(at: home) }
+        let corrida = try correr("recorder", home: home,
+                                 entornoExtra: ["OJITO_RECORDER_SINCE": "0", "OJITO_RECORDER_DAY": "0", "OJITO_RECORDER_MAX": "3"],
+                                 falsos: ["gzip": Self.gzipQueRegistra, "crontab": "exit 0"])
+        let seccion = seccionDelGrabador(corrida.salida)
+        #expect(Array(seccion.dropFirst()) == ["1 100 a", "1 101 b", "1 200 relleno para llenar el pipe", "R 4"])
+        #expect(corrida.llamadas["gzip"] == ["-dc \(home.path(percentEncoded: false))/.local/share/ojito/data/m-20260102.gz"])
+    }
+
+    @Test func sinMasLineasQueElMaximoLaBajadaInformaLasQueEncontro() throws {
+        let home = try grabador(["m-20260101": "1 100 a\n1 101 b\n"])
+        defer { try? FileManager.default.removeItem(at: home) }
+        let corrida = try correr("recorder", home: home,
+                                 entornoExtra: ["OJITO_RECORDER_SINCE": "100", "OJITO_RECORDER_DAY": "0", "OJITO_RECORDER_MAX": "30"],
+                                 falsos: ["crontab": "exit 0"])
+        #expect(Array(seccionDelGrabador(corrida.salida).dropFirst()) == ["1 101 b", "R 1"])
+    }
+
+    @Test(arguments: [("1", "1", ["-l"]), ("0", "-", []), (nil, "-", [])])
+    func elCronSeConsultaSoloCuandoSwiftLoPide(pedido: String?, campo: String, llamadas: [String]) throws {
+        let home = try grabador([:])
+        defer { try? FileManager.default.removeItem(at: home) }
+        var entorno = ["OJITO_RECORDER_SINCE": "0", "OJITO_RECORDER_DAY": "0", "OJITO_RECORDER_MAX": "30"]
+        entorno["OJITO_RECORDER_CRON"] = pedido
+        let linea = #"*/2 * * * * nice -n 19 sh "$HOME/.local/share/ojito/recorder.sh" >/dev/null 2>&1"#
+        let corrida = try correr("recorder", home: home, entornoExtra: entorno,
+                                 falsos: ["crontab": "printf '%s\\n' '\(linea)'"])
+        let cabecera = seccionDelGrabador(corrida.salida).first?.split(separator: " ").map(String.init) ?? []
+        #expect(cabecera.count == 5)
+        #expect(cabecera.dropFirst(2).first == campo)
+        #expect((corrida.llamadas["crontab"] ?? []) == llamadas)
     }
 
     private func comandos(_ llamadas: [String]) -> [String] {

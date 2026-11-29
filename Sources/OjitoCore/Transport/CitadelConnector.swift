@@ -81,13 +81,13 @@ final class CitadelSession: SSHSession, @unchecked Sendable {
 
     var isConnected: Bool { client.isConnected }
 
-    func run(_ command: String, stdin: String?) async throws -> CommandResult {
+    func run(_ command: String, stdin: String?, remoteLimit: Duration?) async throws -> CommandResult {
         var stdout = ByteBuffer()
         var stderr = ByteBuffer()
         var exitCode = 0
         var completed = false
         do {
-            try await client.withExec(RemoteCommand.line(for: command, stdin: stdin)) { inbound, outbound in
+            try await client.withExec(RemoteCommand.line(for: command, stdin: stdin, remoteLimit: remoteLimit)) { inbound, outbound in
                 if let stdin, !stdin.isEmpty {
                     try await outbound.write(ByteBuffer(string: stdin))
                 }

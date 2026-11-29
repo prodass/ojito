@@ -89,6 +89,7 @@ public struct PollCadences: Hashable, Sendable {
             .services: Cadence(focused: .seconds(30), visible: .seconds(60), hidden: .seconds(120)),
             .processes: Cadence(focused: .seconds(10), visible: nil, hidden: nil),
             .nginx: Cadence(focused: .seconds(60), visible: nil, hidden: nil),
+            .recorder: Cadence(immersive: .seconds(120), focused: .seconds(120), visible: .seconds(120), hidden: .seconds(120)),
         ],
         provider: Cadence(immersive: .seconds(300), focused: .seconds(300), visible: .seconds(900), hidden: .seconds(1_800)),
         retry: .seconds(2))
@@ -153,8 +154,14 @@ public struct PollPlanner: Hashable, Sendable {
         lastProviderPoll = nil
     }
 
-    public mutating func resetConnection() {
+    public mutating func resetConnection(refreshRecorder: Bool = false) {
         for section in PollCadences.oncePerConnection { lastPolled[section] = nil }
+        if refreshRecorder { lastPolled[.recorder] = nil }
+    }
+
+    public mutating func markFailed(_ sections: Set<MetricSection>, at date: Date, for interest: ServerInterest) {
+        resetConnection()
+        if sections.contains(.recorder) { markPolled([.recorder], at: date, for: interest) }
     }
 
     public mutating func pullRestartsForward(for interest: ServerInterest) {

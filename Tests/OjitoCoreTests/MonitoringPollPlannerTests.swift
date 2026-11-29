@@ -66,30 +66,30 @@ struct MonitoringPollPlannerTests {
 
     @Test func enfocadoSigueLaTabla() {
         expectCadences(simulate(Self.focused),
-                       [.core: 5, .disk: 60, .docker: 10, .stats: 10, .restarts: 120, .services: 30], provider: 300)
+                       [.core: 5, .disk: 60, .docker: 10, .stats: 10, .restarts: 120, .services: 30, .recorder: 120], provider: 300)
     }
 
     @Test func enfocadoConProcesosYTraficoVisiblesLosSumaConSuCadencia() {
         expectCadences(simulate(Self.focusedWithTabs),
-                       [.core: 5, .disk: 60, .docker: 10, .stats: 10, .restarts: 120, .services: 30, .processes: 10, .nginx: 60],
+                       [.core: 5, .disk: 60, .docker: 10, .stats: 10, .restarts: 120, .services: 30, .processes: 10, .nginx: 60, .recorder: 120],
                        provider: 300)
     }
 
     @Test func visibleNoEnfocadoSigueLaTabla() {
-        expectCadences(simulate(Self.visible), [.core: 30, .disk: 300, .docker: 60, .restarts: 300, .services: 60], provider: 900)
+        expectCadences(simulate(Self.visible), [.core: 30, .disk: 300, .docker: 60, .restarts: 300, .services: 60, .recorder: 120], provider: 900)
     }
 
     @Test func visibleNoEnfocadoIgnoraPestanasPedidas() {
         let interest = ServerInterest(level: .visible, visibleSections: [.processes, .nginx])
-        expectCadences(simulate(interest), [.core: 30, .disk: 300, .docker: 60, .restarts: 300, .services: 60], provider: 900)
+        expectCadences(simulate(interest), [.core: 30, .disk: 300, .docker: 60, .restarts: 300, .services: 60, .recorder: 120], provider: 900)
     }
 
     @Test func appOcultaSigueLaTabla() {
-        expectCadences(simulate(Self.hidden), [.core: 60, .disk: 600, .docker: 120, .restarts: 600, .services: 120], provider: 1_800)
+        expectCadences(simulate(Self.hidden), [.core: 60, .disk: 600, .docker: 120, .restarts: 600, .services: 120, .recorder: 120], provider: 1_800)
     }
 
     @Test func inmersivoPideSoloCoreCadaDosSegundosYDockerCadaDiez() {
-        expectCadences(simulate(Self.immersive), [.core: 2, .docker: 10], provider: 300)
+        expectCadences(simulate(Self.immersive), [.core: 2, .docker: 10, .recorder: 120], provider: 300)
     }
 
     @Test func entrarAlInmersivoNoPideNadaMasQueElCore() {
@@ -179,6 +179,31 @@ struct MonitoringPollPlannerTests {
         #expect(planner.everything(for: Self.focused).contains(.os))
     }
 
+    @Test func unPollFallidoConLaBajadaNoLaVuelveAPedirEnLosReintentos() {
+        var planner = PollPlanner()
+        planner.markPolled(planner.due(at: start, for: Self.hidden), at: start, for: Self.hidden)
+        let failed = planner.due(at: start + 120, for: Self.hidden)
+        #expect(failed.contains(.recorder))
+
+        planner.markFailed(failed, at: start + 120, for: Self.hidden)
+
+        let retry = planner.due(at: start + 122, for: Self.hidden)
+        #expect(retry.contains(.os))
+        #expect(!retry.contains(.recorder))
+        #expect(!planner.due(at: start + 124, for: Self.hidden).contains(.recorder))
+        #expect(planner.due(at: start + 240, for: Self.hidden).contains(.recorder))
+    }
+
+    @Test func unPollFallidoSinLaBajadaSoloReiniciaLaConexion() {
+        var planner = PollPlanner()
+        planner.markPolled(planner.due(at: start, for: Self.hidden), at: start, for: Self.hidden)
+
+        planner.markFailed([.core], at: start + 60, for: Self.hidden)
+
+        #expect(planner.due(at: start + 62, for: Self.hidden) == [.core, .os])
+        #expect(planner.due(at: start + 120, for: Self.hidden).contains(.recorder))
+    }
+
     @Test func losReiniciosSeAdelantanAlProximoPollDeDocker() {
         var planner = PollPlanner()
         planner.markPolled(planner.due(at: start, for: Self.focused), at: start, for: Self.focused)
@@ -194,7 +219,7 @@ struct MonitoringPollPlannerTests {
         let planner = PollPlanner()
 
         #expect(planner.everything(for: Self.focusedWithTabs) == Set(MetricSection.allCases))
-        #expect(planner.everything(for: Self.hidden) == [.core, .disk, .os, .docker, .restarts, .services])
+        #expect(planner.everything(for: Self.hidden) == [.core, .disk, .os, .docker, .restarts, .services, .recorder])
     }
 
     @Test func elProveedorSeReprogramaAlInvalidarlo() {
