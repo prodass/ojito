@@ -224,3 +224,25 @@ struct ServerMonitorTests {
         await #expect(throws: ActionError.self) { try await monitor.powerOn(web.id) }
     }
 }
+
+@Suite("ServerMonitor.credentialProviders")
+struct CredentialProvidersTests {
+    let withProvider = ServerConfig(name: "db-01", host: "198.51.100.8", auth: .privateKeyInKeychain,
+                                    provider: ProviderRef(kind: .vultr, machineID: "abc"))
+
+    @Test func sinTokenNoHayCliente() throws {
+        let lookup = ServerMonitor.credentialProviders(InMemoryCredentialStore())
+        #expect(try lookup(withProvider) == nil)
+    }
+
+    @Test func sinProveedorNoHayCliente() throws {
+        let server = ServerConfig(name: "web", host: "203.0.113.1", auth: .privateKeyInKeychain)
+        let credentials = InMemoryCredentialStore([CredentialKey(serverID: server.id, kind: .providerToken): "t"])
+        #expect(try ServerMonitor.credentialProviders(credentials)(server) == nil)
+    }
+
+    @Test func conTokenArmaElClienteDelProveedor() throws {
+        let credentials = InMemoryCredentialStore([CredentialKey(serverID: withProvider.id, kind: .providerToken): "t"])
+        #expect(try ServerMonitor.credentialProviders(credentials)(withProvider)?.kind == .vultr)
+    }
+}
