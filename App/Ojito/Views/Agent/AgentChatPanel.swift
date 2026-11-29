@@ -115,7 +115,7 @@ private struct AgentChatIntro: View {
             Image(systemName: "sparkles")
                 .foregroundStyle(Theme.Colors.accent)
                 .accessibilityHidden(true)
-            Text("Preguntale a Claude por este servidor. Ve las métricas, alertas y eventos que ve Ojito, la salida de la terminal solo si la incluís, y para responder puede pedir logs y ejecutar comandos: cada pedido te pide permiso, salvo que actives «Ejecutar comandos sin preguntar».")
+            Text("Preguntale a Claude por este servidor. Ve las métricas, alertas y eventos que ve Ojito, la salida de la terminal solo si la incluís, y para responder puede pedir logs y ejecutar comandos: cada pedido te pide permiso, salvo que actives «Ejecutar comandos sin preguntar» (los comandos sensibles preguntan igual).")
                 .font(Theme.Fonts.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

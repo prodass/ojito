@@ -43,12 +43,12 @@ struct AgentAutoApproveToggle: View {
             .controlSize(.mini)
             .tint(Theme.Colors.warn)
             .help(isOn.wrappedValue
-                  ? "Los comandos y logs que pida el agente corren sin tu revisión. Tocá para volver a aprobar cada uno."
+                  ? "Los comandos y logs que pida el agente corren sin tu revisión, salvo los sensibles, que igual te preguntan. Tocá para volver a aprobar cada uno."
                   : "Cada comando o pedido de logs del agente te muestra una hoja para aprobarlo.")
         } else {
             Toggle(label, isOn: isOn)
         }
     }
 
-    static let warning = "Los comandos y pedidos de logs que haga el agente van a correr en el servidor sin que los revises, con los mismos límites de siempre y anotados en la conversación. La limpieza tapa host, IP y usuario en lo que viaja a Anthropic, pero no otros secretos: por ejemplo, el contenido de un .env que el agente lea viaja tal cual."
+    static let warning = "Los comandos y pedidos de logs que haga el agente van a correr en el servidor sin que los revises, con los mismos límites de siempre y anotados en la conversación. Los comandos sensibles (borrar, reiniciar, instalar, escribir archivos, leer secretos y similares) igual te van a preguntar, pero esa lista es una red contra accidentes, no un candado: el resguardo real es conectarte con un usuario SSH con permisos limitados. La limpieza tapa host, IP y usuario en lo que viaja a Anthropic, pero no otros secretos: por ejemplo, el contenido de un .env que el agente lea viaja tal cual."
 }

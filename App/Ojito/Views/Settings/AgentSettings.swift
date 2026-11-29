@@ -108,7 +108,7 @@ struct AgentSettings: View {
             } header: {
                 Text("Ejecutar comandos sin preguntar")
             } footer: {
-                Text("Apagado por defecto. Con el tilde activo, los comandos y pedidos de logs del agente en ese servidor corren sin la hoja de aprobación, uno por pedido y anotados en la conversación. La limpieza tapa host, IP y usuario, pero no otros secretos como el contenido de un .env. También está como interruptor en el panel del agente.")
+                Text("Apagado por defecto. Con el tilde activo, los comandos y pedidos de logs del agente en ese servidor corren sin la hoja de aprobación, uno por pedido y anotados en la conversación. Los comandos sensibles (borrar, reiniciar, instalar, escribir archivos, leer secretos y similares) igual te preguntan, pero es una red contra accidentes, no un candado: el resguardo real es un usuario SSH con permisos limitados. La limpieza tapa host, IP y usuario, pero no otros secretos como el contenido de un .env. También está como interruptor en el panel del agente.")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
