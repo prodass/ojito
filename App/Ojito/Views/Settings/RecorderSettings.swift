@@ -90,7 +90,7 @@ struct RecorderSettingsRow: View {
                 Button(command.title, systemImage: command.systemImage) { onCommand(command) }
                     .buttonStyle(RowActionButtonStyle())
             }
-            .disabled(!isConnected || isRunning)
+            .disabled(!isConnected || status == nil || isRunning)
         }
         .animation(Theme.Motion.state, value: isRunning)
         .animation(Theme.Motion.state, value: status)
