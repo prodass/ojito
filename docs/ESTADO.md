@@ -93,7 +93,7 @@ La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la ún
 
 Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
 
-Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha y verificada en `feat/historial-persistente`. Validación visual hecha (L30). Falta la publicación (C1). H2, H4 y el resto de H5 van en la 1.2.0. Decisión abierta: leer el journal cada 2 min (~33 ms por corrida, hoy) o cada 4 min (~28 ms).
+Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha y verificada en `feat/historial-persistente`. Validación visual hecha (L30). Falta la publicación (C1). H2, H4 y el resto de H5 van en la 1.2.0. Decidido: el grabador lee el journal cada 2 min (~33 ms por corrida).
 
 Idea anotada para un plan posterior: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
