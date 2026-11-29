@@ -6,12 +6,31 @@ struct ServicesSection: View {
     let services: [ServiceInfo]
     let disks: [DiskUsage]
     let actions: any ServerActions
+    let logs: any LogStreaming
+
+    @State private var logsTarget: ServiceInfo?
 
     private static let columns = [GridItem(.adaptive(minimum: 128), spacing: 8, alignment: .leading)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Servicios systemd", systemImage: "gearshape.2")
+            HStack(alignment: .firstTextBaseline) {
+                sectionTitle("Servicios systemd", systemImage: "gearshape.2")
+                Spacer(minLength: 8)
+                if !services.isEmpty {
+                    Menu {
+                        ForEach(services) { service in
+                            Button(service.name) { logsTarget = service }
+                        }
+                    } label: {
+                        Label("Logs", systemImage: "text.alignleft")
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(RowActionButtonStyle())
+                    .fixedSize()
+                    .help("Ver los logs de un servicio en vivo")
+                }
+            }
             if services.isEmpty {
                 Text("Sin servicios para mostrar.")
                     .font(Theme.Fonts.caption)
@@ -29,6 +48,9 @@ struct ServicesSection: View {
                             try await actions.restartService(service.name, on: server)
                         }
                         .help("Reiniciar \(service.name)")
+                        .contextMenu {
+                            Button("Ver logs", systemImage: "text.alignleft") { logsTarget = service }
+                        }
                     }
                 }
             }
@@ -43,6 +65,9 @@ struct ServicesSection: View {
         .padding(Theme.Metrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
+        .sheet(item: $logsTarget) { service in
+            ServiceLogsSheet(service: service, server: server, logs: logs)
+        }
     }
 
     private func sectionTitle(_ text: String, systemImage: String) -> some View {
@@ -164,7 +189,7 @@ private struct DiskRow: View {
 }
 
 #Preview {
-    ServicesSection(server: PreviewData.server, services: PreviewData.snapshot.services, disks: PreviewData.snapshot.disks, actions: MockMetricsSource())
+    ServicesSection(server: PreviewData.server, services: PreviewData.snapshot.services, disks: PreviewData.snapshot.disks, actions: MockMetricsSource(), logs: MockLogStream())
         .padding(24)
         .frame(width: 360)
         .background(AmbientBackground(mood: .calm))
