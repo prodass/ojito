@@ -188,7 +188,7 @@ private struct HistoryLegend: View {
     }
 
     private var gapReasons: [HistoryStore.Gap.Reason] {
-        [.notMonitored, .unreachable].filter { reason in data.gaps.contains { $0.reason == reason } }
+        [.notMonitored, .unreachable, .recorderStopped].filter { reason in data.gaps.contains { $0.reason == reason } }
     }
 
     private func item(color: Color, text: String) -> some View {

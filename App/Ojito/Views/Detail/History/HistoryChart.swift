@@ -185,6 +185,7 @@ enum HistoryEvents {
         switch reason {
         case .notMonitored: Theme.Colors.textTertiary.opacity(0.14)
         case .unreachable: Theme.Colors.danger.opacity(0.1)
+        case .recorderStopped: Theme.Colors.warn.opacity(0.12)
         }
     }
 
@@ -192,6 +193,7 @@ enum HistoryEvents {
         switch reason {
         case .notMonitored: "Ojito cerrado o Mac dormida"
         case .unreachable: "Servidor sin respuesta"
+        case .recorderStopped: "Grabador detenido"
         }
     }
 
