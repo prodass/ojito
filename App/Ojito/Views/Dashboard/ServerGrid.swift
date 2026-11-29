@@ -8,45 +8,33 @@ struct ServerGrid: View {
 
     @Environment(MonitorStore.self) private var store
 
-    private static let sparklinePoints = 60
     private static let columns = [GridItem(.adaptive(minimum: Theme.Metrics.gridMinimum), spacing: Theme.Metrics.cardGap, alignment: .top)]
 
     var body: some View {
-        let items = visibleItems
-        if items.isEmpty {
+        let servers = visibleServers
+        if servers.isEmpty {
             emptyState
         } else {
             LazyVGrid(columns: Self.columns, spacing: Theme.Metrics.cardGap) {
-                ForEach(Array(items.enumerated()), id: \.element.server.id) { index, item in
+                ForEach(Array(servers.enumerated()), id: \.element.id) { index, server in
                     Button {
-                        onSelect(item.server.id)
+                        onSelect(server.id)
                     } label: {
-                        ServerCard(server: item.server, status: item.status, snapshot: item.snapshot, sparkline: item.sparkline)
-                            .equatable()
+                        LiveServerCard(server: server, state: store.live(server.id))
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Abre el detalle del servidor")
                     .staggeredAppearance(index: index)
-                    .id(item.server.id)
+                    .id(server.id)
                 }
             }
             .scrollTargetLayout()
         }
     }
 
-    private struct Item {
-        let server: ServerConfig
-        let status: ServerStatus
-        let snapshot: MetricsSnapshot?
-        let sparkline: [Double]
-    }
-
-    private var visibleItems: [Item] {
-        store.servers.compactMap { server in
-            let status = store.status(of: server.id)
-            guard filter.includes(server, status: status), ServerFilter.matches(server, query: query) else { return nil }
-            let sparkline = store.cpuSeries(for: server.id, range: .fifteenMinutes, maxPoints: Self.sparklinePoints).map(\.value)
-            return Item(server: server, status: status, snapshot: store.snapshots[server.id], sparkline: sparkline)
+    private var visibleServers: [ServerConfig] {
+        store.servers.filter { server in
+            filter.includes(server, status: store.live(server.id).status) && ServerFilter.matches(server, query: query)
         }
     }
 
@@ -59,6 +47,22 @@ struct ServerGrid: View {
         } else {
             EmptyState(title: "Sin servidores", systemImage: "server.rack", message: "No hay servidores para este filtro.")
         }
+    }
+}
+
+private struct LiveServerCard: View {
+    let server: ServerConfig
+    let state: ServerLiveState
+
+    private static let sparklinePoints = 60
+
+    var body: some View {
+        ServerCard(
+            server: server,
+            status: state.status,
+            snapshot: state.snapshot,
+            sparkline: state.cpuSeries(range: .fifteenMinutes, maxPoints: Self.sparklinePoints).map(\.value))
+            .equatable()
     }
 }
 

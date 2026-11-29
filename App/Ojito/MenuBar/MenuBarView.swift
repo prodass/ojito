@@ -202,8 +202,9 @@ private struct ServerRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        let status = store.status(of: server.id)
-        let snapshot = store.snapshots[server.id]
+        let state = store.live(server.id)
+        let status = state.status
+        let snapshot = state.snapshot
         Button(action: action) {
             HStack(spacing: 11) {
                 StatusDot(status: status, size: 8)

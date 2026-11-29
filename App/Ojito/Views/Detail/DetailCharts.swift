@@ -11,8 +11,9 @@ struct DetailCharts: View {
     private static let columns = [GridItem(.adaptive(minimum: 280), spacing: Theme.Metrics.cardGap, alignment: .top)]
 
     var body: some View {
-        let snapshot = store.snapshots[serverID]
-        let cpu = store.cpuSeries(for: serverID, range: range, maxPoints: Self.maxPoints)
+        let state = store.live(serverID)
+        let snapshot = state.snapshot
+        let cpu = state.cpuSeries(range: range, maxPoints: Self.maxPoints)
         let end = cpu.last?.date ?? snapshot?.timestamp ?? .now
         let window = end.addingTimeInterval(-range.duration)...end
         LazyVGrid(columns: Self.columns, spacing: Theme.Metrics.cardGap) {
