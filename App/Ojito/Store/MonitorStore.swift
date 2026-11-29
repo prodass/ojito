@@ -168,7 +168,28 @@ final class MonitorStore {
     }
 
     func retry(_ id: UUID) {
+        refresh(id)
+    }
+
+    func refresh(_ id: UUID) {
         monitor.pollNow(id)
+    }
+
+    func isRefreshing(_ id: UUID) -> Bool {
+        monitor.refreshing.contains(id)
+    }
+
+    var isRefreshingAny: Bool {
+        !monitor.refreshing.isEmpty
+    }
+
+    func refreshAll() {
+        guard !isRefreshingAny else {
+            Self.logger.debug("Actualizar ahora ignorado: hay un pedido en vuelo")
+            return
+        }
+        monitor.pollNow()
+        Self.logger.info("Actualizar ahora: \(self.monitor.refreshing.count, privacy: .public) servidores pedidos")
     }
 
     func setSurface(_ surface: AppSurface, isVisible: Bool) {

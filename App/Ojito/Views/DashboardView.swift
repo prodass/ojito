@@ -36,6 +36,11 @@ struct DashboardView: View {
                     .help("Volver a los servidores")
                 }
             }
+            if selection == nil {
+                ToolbarItem(placement: .primaryAction) {
+                    RefreshButton(isRefreshing: store.isRefreshingAny, help: "Actualizar todos los servidores", action: store.refreshAll)
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 SettingsLink {
                     Label("Agregar servidor", systemImage: "plus")
