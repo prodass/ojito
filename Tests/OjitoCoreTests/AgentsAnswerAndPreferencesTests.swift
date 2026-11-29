@@ -74,4 +74,29 @@ struct AgentsPreferencesTests {
         #expect(AgentPreferences.decoded(from: Data("{".utf8)) == AgentPreferences())
         #expect(AgentPreferences.decoded(from: Data(#"{"claudePath":"/x"}"#.utf8)).claudePath == "/x")
     }
+
+    @Test func losLogsDelOperadorEstanApagadosPorDefecto() throws {
+        #expect(AgentPreferences().allowsLogs == false)
+        let legacy = Data(#"{"enabledServers":[],"acceptedDisclosure":true}"#.utf8)
+        #expect(AgentPreferences.decoded(from: legacy).allowsLogs == false)
+    }
+
+    @Test func unAvisoAceptadoAntesDelOperadorSeVuelveAMostrar() throws {
+        let legacy = Data(#"{"enabledServers":[],"acceptedDisclosure":true}"#.utf8)
+
+        let preferences = AgentPreferences.decoded(from: legacy)
+
+        #expect(preferences.acceptedDisclosure == false)
+    }
+
+    @Test func elAvisoActualAceptadoSeConserva() throws {
+        var preferences = AgentPreferences()
+        preferences.acceptedDisclosure = true
+        preferences.allowsLogs = true
+
+        let decoded = AgentPreferences.decoded(from: try JSONEncoder().encode(preferences))
+
+        #expect(decoded.acceptedDisclosure)
+        #expect(decoded.allowsLogs)
+    }
 }

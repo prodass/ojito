@@ -15,7 +15,13 @@ struct ShortDirectory: ~Copyable {
     }
 }
 
-final class SocketClient {
+func offPool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global().async { continuation.resume(returning: work()) }
+    }
+}
+
+final class SocketClient: @unchecked Sendable {
     let fd: Int32
 
     init(path: String) throws {
@@ -46,7 +52,11 @@ final class SocketClient {
         _ = Array(text.utf8).withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
     }
 
-    func readLine() -> String? {
+    func readLine() async -> String? {
+        await offPool { self.readLineBlocking() }
+    }
+
+    func readLineBlocking() -> String? {
         var collected = Data()
         var byte: UInt8 = 0
         while read(fd, &byte, 1) == 1 {
@@ -107,7 +117,7 @@ struct AgentsMCPSocketTests {
 
         client.send(Self.initialize + "\n" + #"{"jsonrpc":"2.0","method":"notifications/initialized"}"# + "\n" + #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"# + "\n")
 
-        let lines = [try #require(client.readLine()), try #require(client.readLine())]
+        let lines = [try #require(await client.readLine()), try #require(await client.readLine())]
         #expect(lines.contains { $0.contains(#""id":1"#) && $0.contains("protocolVersion") })
         #expect(lines.contains { $0.contains(#""id":2"#) && $0.contains(#""name":"uno""#) })
     }
@@ -121,7 +131,7 @@ struct AgentsMCPSocketTests {
 
         client.send(Self.initialize + "\n")
 
-        #expect(client.readLine() == nil)
+        #expect(await client.readLine() == nil)
     }
 
     @Test func rechazaUnaSegundaConexion() async throws {
@@ -131,14 +141,14 @@ struct AgentsMCPSocketTests {
         defer { listener.close(); server.cancel() }
         let first = try SocketClient(path: listener.path)
         first.send(Self.initialize + "\n")
-        #expect(first.readLine() != nil)
+        #expect(await first.readLine() != nil)
 
         let second = try? SocketClient(path: listener.path)
         second?.send(Self.initialize + "\n")
 
-        #expect(second?.readLine() == nil)
+        #expect(await second?.readLine() == nil)
         first.send(#"{"jsonrpc":"2.0","id":9,"method":"ping"}"# + "\n")
-        #expect(first.readLine()?.contains(#""id":9"#) == true)
+        #expect(await first.readLine()?.contains(#""id":9"#) == true)
     }
 
     @Test func tampocoAceptaOtraConexionDespuesDeQueSeFueLaPrimera() async throws {
@@ -148,13 +158,13 @@ struct AgentsMCPSocketTests {
         defer { listener.close(); server.cancel() }
         var first: SocketClient? = try SocketClient(path: listener.path)
         first?.send(Self.initialize + "\n")
-        #expect(first?.readLine() != nil)
+        #expect(await first?.readLine() != nil)
         first = nil
 
         let again = try? SocketClient(path: listener.path)
         again?.send(Self.initialize + "\n")
 
-        #expect(again?.readLine() == nil)
+        #expect(await again?.readLine() == nil)
     }
 
     @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: MCPBridge.netcat)))
@@ -175,14 +185,18 @@ struct AgentsMCPSocketTests {
         defer { if process.isRunning { process.terminate() } }
 
         try input.fileHandleForWriting.write(contentsOf: Data((Self.initialize + "\n" + #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"uno","arguments":{}}}"# + "\n").utf8))
-        var received = Data()
-        while received.filter({ $0 == 0x0A }).count < 2 {
-            let chunk = output.fileHandleForReading.availableData
-            if chunk.isEmpty { break }
-            received.append(chunk)
+        let reader = output.fileHandleForReading
+        let received = await offPool {
+            var received = Data()
+            while received.filter({ $0 == 0x0A }).count < 2 {
+                let chunk = reader.availableData
+                if chunk.isEmpty { break }
+                received.append(chunk)
+            }
+            return received
         }
         try input.fileHandleForWriting.close()
-        process.waitUntilExit()
+        await offPool { process.waitUntilExit() }
 
         let lines = String(decoding: received, as: UTF8.self).split(separator: "\n")
         #expect(lines.count == 2, "\(lines)")

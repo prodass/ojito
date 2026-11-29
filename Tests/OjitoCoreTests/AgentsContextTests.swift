@@ -132,4 +132,17 @@ struct AgentsContextTests {
         }
         #expect(redacted.contains("a las 10:22:33"))
     }
+
+    @Test func elHistorialDelOperadorResumeVeinticuatroHorasConElMismoFiltro() {
+        let server = server(name: "api-prod")
+        let base = input(server: server)
+        let events = [ServerEvent(kind: .alert(.serviceFailed("deployer")), start: now - 7200, end: now - 3600)]
+
+        let text = AgentContext.historySummary(server: server, cpu: base.cpuHistory, memory: base.memoryHistory, events: events, now: now)
+
+        #expect(text.contains("últimas 24 h"))
+        #expect(text.contains("máx 90 %"))
+        #expect(text.contains("duró 1 h"))
+        #expect(!text.contains("deployer"))
+    }
 }

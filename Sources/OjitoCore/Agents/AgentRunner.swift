@@ -1,7 +1,18 @@
 import Foundation
 
+public struct AgentReport: Equatable, Sendable {
+    public var answer: AgentAnswer
+    public var steps: [OperatorStep]
+
+    public init(answer: AgentAnswer, steps: [OperatorStep]) {
+        self.answer = answer
+        self.steps = steps
+    }
+}
+
 public actor AgentRunner {
     public static let defaultTimeout: Duration = .seconds(120)
+    public static let defaultOperatorTimeout: Duration = .seconds(15 * 60)
     public static let defaultOutputLimit = 1 << 20
     static let detailLimit = 300
 
@@ -10,6 +21,7 @@ public actor AgentRunner {
     private let workspace: URL
     private let environment: [String: String]
     private let timeout: Duration
+    private let operatorTimeout: Duration
     private let outputLimit: Int
 
     public init(
@@ -18,6 +30,7 @@ public actor AgentRunner {
         workspace: URL,
         environment: [String: String] = AgentCommand.environment(),
         timeout: Duration = AgentRunner.defaultTimeout,
+        operatorTimeout: Duration = AgentRunner.defaultOperatorTimeout,
         outputLimit: Int = AgentRunner.defaultOutputLimit
     ) {
         self.launcher = launcher
@@ -25,19 +38,48 @@ public actor AgentRunner {
         self.workspace = workspace
         self.environment = environment
         self.timeout = timeout
+        self.operatorTimeout = operatorTimeout
         self.outputLimit = outputLimit
     }
 
     public func analyze(_ context: String, for serverID: UUID, preferences: AgentPreferences) async throws -> AgentAnswer {
+        let executable = try prepare(serverID, preferences: preferences)
+        let arguments = AgentCommand.arguments(systemPrompt: AgentPrompt.system)
+        return AgentAnswer.parse(try await run(executable, arguments: arguments, context: context, mode: .analyst, timeout: timeout))
+    }
+
+    public func investigate(_ context: String, for serverID: UUID, preferences: AgentPreferences, toolbox: OperatorToolbox) async throws -> AgentReport {
+        let executable = try prepare(serverID, preferences: preferences)
+        let listener: UnixSocketListener
+        do {
+            listener = try UnixSocketListener(directory: workspace)
+        } catch {
+            throw AgentFailure.launchFailed("no pude abrir el canal de herramientas de Ojito")
+        }
+        let server = Task { await MCPServer(listener: listener, tools: toolbox).serve() }
+        defer {
+            listener.close()
+            server.cancel()
+        }
+        let arguments = AgentCommand.operatorArguments(systemPrompt: AgentPrompt.operator, mcpConfig: MCPBridge.config(socket: listener.path))
+        let text = try await run(executable, arguments: arguments, context: context, mode: .operator, timeout: operatorTimeout)
+        return AgentReport(answer: AgentAnswer.parse(text), steps: await toolbox.executedSteps())
+    }
+
+    private func prepare(_ serverID: UUID, preferences: AgentPreferences) throws -> URL {
         guard preferences.isEnabled(serverID) else { throw AgentFailure.serverNotEnabled }
         guard let executable = locator.locate(custom: preferences.claudePath) else {
             throw ClaudeLocator.isSet(preferences.claudePath) ? AgentFailure.claudePathInvalid(preferences.claudePath ?? "") : AgentFailure.claudeNotFound
         }
         try Task.checkCancellation()
         try AgentWorkspace.prepare(workspace)
+        return executable
+    }
+
+    private func run(_ executable: URL, arguments: [String], context: String, mode: AgentMode, timeout: Duration) async throws -> String {
         let launch = AgentLaunch(
             executable: executable,
-            arguments: AgentCommand.arguments(systemPrompt: AgentPrompt.system),
+            arguments: arguments,
             environment: environment,
             workingDirectory: workspace,
             input: AgentCommand.input(context)
@@ -48,16 +90,15 @@ public actor AgentRunner {
         } catch {
             throw AgentFailure.launchFailed(error.localizedDescription)
         }
-        let timeout = timeout
         let outputLimit = outputLimit
         do {
             let text = try await withTaskCancellationHandler {
-                try await Self.supervise(process, timeout: timeout, outputLimit: outputLimit)
+                try await Self.supervise(process, mode: mode, timeout: timeout, outputLimit: outputLimit)
             } onCancel: {
                 process.terminate()
             }
             process.terminate()
-            return AgentAnswer.parse(text)
+            return text
         } catch {
             process.terminate()
             if Task.isCancelled { throw CancellationError() }
@@ -65,9 +106,9 @@ public actor AgentRunner {
         }
     }
 
-    private static func supervise(_ process: any AgentProcess, timeout: Duration, outputLimit: Int) async throws -> String {
+    private static func supervise(_ process: any AgentProcess, mode: AgentMode, timeout: Duration, outputLimit: Int) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask { try await consume(process, outputLimit: outputLimit) }
+            group.addTask { try await consume(process, mode: mode, outputLimit: outputLimit) }
             group.addTask {
                 try await Task.sleep(for: timeout)
                 throw AgentFailure.timedOut
@@ -78,8 +119,8 @@ public actor AgentRunner {
         }
     }
 
-    private static func consume(_ process: any AgentProcess, outputLimit: Int) async throws -> String {
-        var stream = StreamState()
+    private static func consume(_ process: any AgentProcess, mode: AgentMode, outputLimit: Int) async throws -> String {
+        var stream = StreamState(mode: mode)
         var received = 0
         var pending = Data()
         for await chunk in process.output {
@@ -100,13 +141,14 @@ public actor AgentRunner {
     }
 
     private struct StreamState {
+        let mode: AgentMode
         var initialized = false
         var limitReached = false
 
         mutating func handle(_ line: Data) throws -> String? {
             switch AgentEventParser.parse(line) {
             case .initialized(let config):
-                if let violation = config.violation(for: .analyst) { throw violation }
+                if let violation = config.violation(for: mode) { throw violation }
                 initialized = true
                 return nil
             case .rateLimit(let status):

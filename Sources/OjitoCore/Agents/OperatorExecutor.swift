@@ -49,7 +49,7 @@ public struct DemoOperatorExecutor: OperatorExecutor {
     }
 
     public func run(_ command: String) async throws -> OperatorOutput {
-        OperatorOutput(text: "Modo demo: Ojito no ejecutó el comando y devuelve este texto fijo.\n", exitCode: 0)
+        OperatorOutput(text: "Modo demo: Ojito no ejecutó el comando y devuelve este texto fijo.\n", exitCode: nil)
     }
 }
 

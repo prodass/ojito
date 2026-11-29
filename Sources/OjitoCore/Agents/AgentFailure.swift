@@ -32,7 +32,7 @@ public enum AgentFailure: Error, Equatable, Sendable, LocalizedError {
         case let .exited(code, detail):
             Self.join("Claude Code terminó sin respuesta (código \(code))", [detail])
         case .timedOut:
-            "El agente tardó más de 2 minutos y lo frené."
+            "El agente tardó demasiado y lo frené."
         case .outputTooLarge:
             "La respuesta del agente fue demasiado larga y la corté."
         case .launchFailed(let reason):

@@ -22,6 +22,18 @@ public enum AgentCommand {
         ]
     }
 
+    public static let maxOperatorTurns = 12
+    public static let approvalTool = AgentInit.operatorToolPrefix + OperatorToolbox.approveTool
+
+    public static func operatorArguments(systemPrompt: String, mcpConfig: String) -> [String] {
+        arguments(systemPrompt: systemPrompt) + [
+            "--mcp-config", mcpConfig,
+            "--permission-prompt-tool", approvalTool,
+            "--allowedTools", OperatorToolbox.readOnlyTools.map { AgentInit.operatorToolPrefix + $0 }.joined(separator: ","),
+            "--max-turns", String(maxOperatorTurns),
+        ]
+    }
+
     public static func environment(
         home: String = FileManager.default.homeDirectoryForCurrentUser.path,
         user: String = NSUserName()

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import OjitoCore
 
@@ -208,5 +209,157 @@ struct AgentsRunnerTests {
             try await runner(launcher, dir: dir, outputLimit: 6000).analyze("contexto", for: serverID, preferences: preferences(claudePath: claude.path))
         }
         #expect(launcher.terminateCount >= 1)
+    }
+}
+
+final class SocketProbingLauncher: AgentLauncher {
+    struct Probe: Sendable {
+        var launch: AgentLaunch
+        var socketPath: String
+        var socketMode: Int?
+        var responses: [String]
+    }
+
+    private let lines: [String]
+    private let messages: [String]
+    private let recorded = Recorded()
+
+    final class Recorded: Sendable {
+        private let probes = Mutex<[Probe]>([])
+        func append(_ probe: Probe) { probes.withLock { $0.append(probe) } }
+        var all: [Probe] { probes.withLock { $0 } }
+    }
+
+    init(lines: [String], messages: [String]) {
+        self.lines = lines
+        self.messages = messages
+    }
+
+    var probes: [Probe] { recorded.all }
+
+    func launch(_ launch: AgentLaunch) throws -> any AgentProcess {
+        let index = try #require(launch.arguments.firstIndex(of: "--mcp-config"))
+        let config = try JSONDecoder().decode(JSONValue.self, from: Data(launch.arguments[index + 1].utf8))
+        let args = try #require(config.objectValue?["mcpServers"]?.objectValue?["ojito"]?.objectValue?["args"]?.arrayValue)
+        let path = try #require(args.last?.stringValue)
+        let mode = (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? Int
+        let client = try SocketClient(path: path)
+        let (output, continuation) = AsyncStream.makeStream(of: Data.self)
+        let messages = messages
+        let lines = lines
+        let recorded = recorded
+        DispatchQueue.global().async {
+            var responses: [String] = []
+            for message in messages {
+                client.send(message + "\n")
+                responses.append(client.readLineBlocking() ?? "")
+            }
+            recorded.append(Probe(launch: launch, socketPath: path, socketMode: mode, responses: responses))
+            for line in lines { continuation.yield(Data((line + "\n").utf8)) }
+            continuation.finish()
+        }
+        return StreamedAgentProcess(output: output)
+    }
+}
+
+struct StreamedAgentProcess: AgentProcess {
+    let output: AsyncStream<Data>
+
+    func terminate() {}
+
+    func exit() async -> AgentExit {
+        AgentExit(status: 0, stderr: "")
+    }
+}
+
+@Suite("AgentRunner en modo operador")
+struct AgentsRunnerOperatorTests {
+    private let server = ServerConfig(name: "api-prod", host: "203.0.113.10", port: 22, username: "deployer", auth: .sshAgent)
+    private static let operatorInit = #"{"type":"system","subtype":"init","apiKeySource":"none","permissionMode":"default","tools":["mcp__ojito__get_snapshot","mcp__ojito__get_history","mcp__ojito__run_command"],"mcp_servers":[{"name":"ojito","status":"connected"}]}"#
+    private static let result = #"{"type":"result","subtype":"success","is_error":false,"result":"{\"findings\":[{\"finding\":\"Uptime normal\",\"evidence\":\"load 0.1\",\"action\":\"\",\"risk\":\"low\"}]}"}"#
+
+    private func preferences(claude: URL) -> AgentPreferences {
+        var preferences = AgentPreferences(claudePath: claude.path)
+        preferences.setEnabled(true, for: server.id)
+        return preferences
+    }
+
+    private func toolbox(executor: FakeOperatorExecutor) -> OperatorToolbox {
+        OperatorToolbox(server: server, reader: OperatorReader(snapshot: { "estado" }, history: { "historial" }),
+                        executor: executor, allowsLogs: false, approver: { _ in true })
+    }
+
+    private func runner(_ launcher: any AgentLauncher, workspace: URL, claudeHome: URL) -> AgentRunner {
+        AgentRunner(launcher: launcher, locator: ClaudeLocator(home: claudeHome, systemCandidates: []), workspace: workspace,
+                    environment: AgentCommand.environment(home: "/Users/demo", user: "demo"))
+    }
+
+    @Test func lanzaElOperadorConMCPPorSocketYDevuelveRespuestaYPasos() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let workspace = short.url.appending(path: "agent")
+        let executor = FakeOperatorExecutor(output: "load average: 0.10\n")
+        let launcher = SocketProbingLauncher(lines: [Self.operatorInit, Self.result], messages: [
+            #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+            #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"mcp__ojito__run_command","input":{"command":"uptime"},"tool_use_id":"t1"}}}"#,
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"uptime"}}}"#,
+        ])
+
+        let report = try await runner(launcher, workspace: workspace, claudeHome: dir.url)
+            .investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: executor))
+
+        let probe = try #require(launcher.probes.first)
+        #expect(probe.launch.arguments == AgentCommand.operatorArguments(systemPrompt: AgentPrompt.operator, mcpConfig: MCPBridge.config(socket: probe.socketPath)))
+        #expect(probe.launch.input == AgentCommand.input("contexto"))
+        #expect(URL(filePath: probe.socketPath).deletingLastPathComponent().path == workspace.path)
+        #expect(probe.socketMode == 0o600)
+        #expect(probe.responses[1].contains(#"\"behavior\":\"allow\""#))
+        #expect(probe.responses[2].contains("load average: 0.10"))
+        #expect(!FileManager.default.fileExists(atPath: probe.socketPath))
+        #expect(report.answer == .findings([AgentFinding(finding: "Uptime normal", evidence: "load 0.1", action: "", risk: .low)]))
+        #expect(report.steps.map(\.request) == [.runCommand("uptime")])
+        #expect(executor.calls == ["run uptime"])
+    }
+
+    @Test func unInitDeAnalistaFrenaAlOperadorYBorraElSocket() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let analystInit = String(decoding: try #require(try AgentFixture.lines("success").first), as: UTF8.self)
+        let launcher = SocketProbingLauncher(lines: [analystInit, Self.result], messages: [])
+
+        await #expect(throws: AgentFailure.notIsolated("tiene servidores MCP ajenos")) {
+            try await runner(launcher, workspace: short.url.appending(path: "agent"), claudeHome: dir.url)
+                .investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: FakeOperatorExecutor()))
+        }
+        let probe = try #require(launcher.probes.first)
+        #expect(!FileManager.default.fileExists(atPath: probe.socketPath))
+    }
+
+    @Test func unInitConHerramientasAjenasFrenaAlOperador() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let inherited = Self.operatorInit.replacingOccurrences(of: #""mcp__ojito__run_command""#, with: #""mcp__ojito__run_command","Bash""#)
+        let launcher = SocketProbingLauncher(lines: [inherited, Self.result], messages: [])
+
+        await #expect(throws: AgentFailure.notIsolated("tiene herramientas fuera de Ojito")) {
+            try await runner(launcher, workspace: short.url.appending(path: "agent"), claudeHome: dir.url)
+                .investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: FakeOperatorExecutor()))
+        }
+    }
+
+    @Test func elOperadorTambienRespetaElOptInPorServidor() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let launcher = SocketProbingLauncher(lines: [], messages: [])
+
+        await #expect(throws: AgentFailure.serverNotEnabled) {
+            try await runner(launcher, workspace: short.url.appending(path: "agent"), claudeHome: dir.url)
+                .investigate("contexto", for: server.id, preferences: AgentPreferences(claudePath: claude.path), toolbox: toolbox(executor: FakeOperatorExecutor()))
+        }
+        #expect(launcher.probes.isEmpty)
     }
 }

@@ -68,4 +68,27 @@ struct AgentsCommandTests {
             #expect(AgentPrompt.system.contains("\"\(key)\""))
         }
     }
+
+    @Test func elOperadorAgregaMCPEstrictoAprobacionYTurnosAlComandoAislado() {
+        let config = MCPBridge.config(socket: "/tmp/x.sock")
+        let arguments = AgentCommand.operatorArguments(systemPrompt: "PROMPT", mcpConfig: config)
+
+        #expect(arguments == AgentCommand.arguments(systemPrompt: "PROMPT") + [
+            "--mcp-config", config,
+            "--permission-prompt-tool", "mcp__ojito__approve",
+            "--allowedTools", "mcp__ojito__get_snapshot,mcp__ojito__get_history",
+            "--max-turns", "12",
+        ])
+        #expect(arguments.contains("--strict-mcp-config"))
+        #expect(!arguments.contains("--dangerously-skip-permissions"))
+    }
+
+    @Test func elPromptDelOperadorPideElMismoFormatoYNombraLasHerramientas() {
+        for key in ["findings", "finding", "evidence", "action", "risk"] {
+            #expect(AgentPrompt.operator.contains("\"\(key)\""))
+        }
+        for tool in ["get_snapshot", "get_history", "container_logs", "service_logs", "run_command"] {
+            #expect(AgentPrompt.operator.contains(tool))
+        }
+    }
 }

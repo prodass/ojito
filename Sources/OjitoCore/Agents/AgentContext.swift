@@ -55,6 +55,15 @@ public enum AgentContext {
         return bounded(redacted(text, for: input.server))
     }
 
+    public static func historySummary(server: ServerConfig, cpu: [HistoryPoint], memory: [HistoryPoint], events: [ServerEvent], now: Date) -> String {
+        let rows = [("CPU", cpu), ("Memoria", memory)].compactMap { name, points in
+            summary(points).map { "- \(name): \($0)" }
+        }
+        let history = rows.isEmpty ? "Historial (últimas 24 h): sin datos todavía" : (["Historial (últimas 24 h)"] + rows).joined(separator: "\n")
+        let text = [history, self.events(events, now: now)].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return bounded(redacted(text, for: server))
+    }
+
     private static func header(_ input: Input) -> String {
         var lines = ["Servidor: \(input.server.name)", "Estado: \(describe(input.status, now: input.now))"]
         if let snapshot = input.snapshot {

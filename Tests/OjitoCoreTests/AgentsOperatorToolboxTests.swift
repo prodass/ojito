@@ -262,26 +262,30 @@ struct AgentsOperatorRemoteTests {
         #expect(OperatorShell.parse("mucha salida") == OperatorOutput(text: "mucha salida", exitCode: nil))
     }
 
-    private func runLocally(_ script: String) throws -> String {
+    private func runLocally(_ script: String) async throws -> String {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/sh")
         process.arguments = ["-c", script]
         let output = Pipe()
         process.standardOutput = output
         try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        let reader = output.fileHandleForReading
+        let data = await offPool {
+            let data = reader.readDataToEndOfFile()
+            process.waitUntilExit()
+            return data
+        }
         return String(decoding: data, as: UTF8.self)
     }
 
-    @Test func elEnvoltorioDevuelveSalidaYCodigoConUnShellReal() throws {
-        let stdout = try runLocally(OperatorShell.wrapped("echo 'hola'; echo error >&2; exit 3", limit: 1000))
+    @Test func elEnvoltorioDevuelveSalidaYCodigoConUnShellReal() async throws {
+        let stdout = try await runLocally(OperatorShell.wrapped("echo 'hola'; echo error >&2; exit 3", limit: 1000))
 
         #expect(OperatorShell.parse(stdout) == OperatorOutput(text: "hola\nerror\n", exitCode: 3))
     }
 
-    @Test func elEnvoltorioCortaUnaSalidaEnormeEnElServidor() throws {
-        let stdout = try runLocally(OperatorShell.wrapped("yes ojito | head -c 500000", limit: 1000))
+    @Test func elEnvoltorioCortaUnaSalidaEnormeEnElServidor() async throws {
+        let stdout = try await runLocally(OperatorShell.wrapped("yes ojito | head -c 500000", limit: 1000))
 
         #expect(stdout.utf8.count <= 1000 + OperatorShell.markerReserve)
         #expect(OperatorShell.parse(stdout).exitCode == nil)
@@ -291,6 +295,6 @@ struct AgentsOperatorRemoteTests {
         let output = try await DemoOperatorExecutor().run("rm -rf /")
 
         #expect(output.text.contains("demo"))
-        #expect(output.exitCode == 0)
+        #expect(output.exitCode == nil)
     }
 }
