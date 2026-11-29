@@ -38,7 +38,6 @@ public actor SSHMetricsSource: MetricsSource {
         return await deltas.snapshot(from: raw, serverID: server.id, at: now())
     }
 
-    /// Contenedores cuyos `docker stats` se piden en el poll `.full`. Vacío = ninguno.
     public func setStatsTargets(_ containerIDs: Set<String>, for serverID: UUID) {
         let valid = containerIDs.filter(Self.isContainerID).sorted()
         statsTargets[serverID] = valid.isEmpty ? nil : valid

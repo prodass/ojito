@@ -17,7 +17,6 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
     public var containers: [ContainerInfo]?
     public var services: [ServiceInfo]
     public var processes: [ProcessUsage]?
-    /// Solo en el poll `.full`. `nil` = sin nginx o modo `.light`.
     public var traffic: TrafficSummary?
 
     public init(
@@ -111,7 +110,6 @@ public struct ContainerInfo: Identifiable, Hashable, Codable, Sendable {
     public var cpuPercent: Double?
     public var memoryBytes: UInt64?
     public var restartCount: Int?
-    /// `nil` = el contenedor no define healthcheck.
     public var health: Health?
     public var ports: [String]
     public var startedAt: Date?
