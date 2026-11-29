@@ -46,7 +46,7 @@ struct ContainersSection: View {
     private var content: some View {
         switch containers {
         case nil where dockerTimedOut:
-            emptyMessage("Docker no respondió a tiempo. Se vuelve a consultar en el próximo poll.", systemImage: "hourglass")
+            emptyMessage("Docker no respondió a tiempo. Se vuelve a consultar en unos segundos.", systemImage: "hourglass")
         case nil:
             emptyMessage("Docker no está instalado o no hay permisos para consultarlo.", systemImage: "shippingbox")
         case let list? where list.isEmpty:
