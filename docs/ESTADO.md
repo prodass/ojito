@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 · **main:** Fase B, R2, I3, IA4 e IA5 (local; pusheado hasta la Fase A) · **Tests:** 708 en verde
+**Última actualización:** 2026-11-29 · **Versión estable:** `v1.0.0`, instalada en `/Applications/Ojito.app` · **Tests:** 708 en verde
 
 ## Hecho
 
@@ -70,7 +70,9 @@ Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se impl
 
 ## Próximo
 
-Validar en vivo sin `--mock` con smx-v2 (`open build.noindex/Ojito.app`): Dock, notificación de prueba, chat del agente con y sin el tilde. Después V2 (medición final) y la versión estable 1.0: identidad separada «Ojito Dev» para builds de prueba, etiqueta `v1.0.0` e instalación en `/Applications` con confirmación del usuario.
+La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la única copia registrada en LaunchServices. Pendiente: V2 (medición final) e identidad separada «Ojito Dev» (bundle id, Llavero, Application Support e ícono desde `AppIdentity`) para que los builds de `build.noindex/` corran al lado de la estable sin tocar sus datos. Hasta entonces, no abrir un build de `build.noindex/` con la estable abierta: comparten bundle id, Llavero y datos.
+
+Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
 
 Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
