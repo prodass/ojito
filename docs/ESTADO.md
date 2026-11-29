@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 (tarde) · **Versión estable:** `v1.0.0`, instalada en `/Applications/Ojito.app` · **Tests:** 827 en verde (rama `feat/historial-persistente`)
+**Última actualización:** 2026-11-29 (tarde) · **Versión estable:** `v1.1.0`, instalada en `/Applications/Ojito.app` · **Tests:** 827 en verde (`main`)
 
 ## Hecho
 
@@ -59,7 +59,7 @@ Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se impl
 
 ### Plan 03, historial persistente (`docs/planes/plan-03-historial-persistente.md`)
 
-En `feat/historial-persistente`, sin push ni merge a `main`. Detalle y log en `odd/tasks/historial-persistente.md`.
+Mergeado a `main` y publicado en la 1.1.0. Detalle y log en `odd/tasks/historial-persistente.md`.
 
 | Tarea | Qué |
 |---|---|
@@ -89,11 +89,11 @@ Grabador instalado en smx_prod (hash `79413a0d…`); actualizado a `84f17c6b…`
 
 La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la única copia registrada en LaunchServices. Pendiente: V2 (medición final) e identidad separada «Ojito Dev» (bundle id, Llavero, Application Support e ícono desde `AppIdentity`) para que los builds de `build.noindex/` corran al lado de la estable sin tocar sus datos. Hasta entonces, no abrir un build de `build.noindex/` con la estable abierta: comparten bundle id, Llavero y datos.
 
-**Próxima versión (1.1.0), sin publicar todavía:** junta el tablero del servidor (ya en `main`, 252be20, sin push) con el historial persistente que viene después. No publicar ni hacer push del tablero solo: cuando el historial esté mergeado y validado, se valida la UI con la estable cerrada, se sube `MARKETING_VERSION` a 1.1.0, se hace push y se publica todo junto con los pasos de abajo y la etiqueta `v1.1.0`.
+**1.1.0 publicada (2026-11-29):** tablero del servidor + historial persistente y grabador, mergeados a `main`, etiqueta `v1.1.0`, instalada en `/Applications`.
 
 Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
 
-Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha y verificada en `feat/historial-persistente`. Validación visual hecha (L30). Falta la publicación (C1). H2, H4 y el resto de H5 van en la 1.2.0. Decidido: el grabador lee el journal cada 2 min (~33 ms por corrida).
+Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha, validada y publicada en la 1.1.0 (L30, L31). H2, H4 y el resto de H5 van en la 1.2.0. Decidido: el grabador lee el journal cada 2 min (~33 ms por corrida).
 
 Idea anotada para un plan posterior: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
@@ -104,7 +104,7 @@ Idea anotada para un plan posterior: iPhone y Apple Watch con la Mac como centra
 - Capturas reales para `docs/design/screenshots`.
 - Agente: errores reales del CLI (sin red, sesión vencida) sin probar; el CLI no emite el `init` antes de leer stdin, así que el contexto se escribe antes de validar el aislamiento (los flags lo aíslan igual). `MonitorInterest` enfoca un solo servidor: con el Dashboard en otro servidor, la ventana de terminal baja a cadencia visible. Dos servidores con el mismo nombre pueden mostrar una aprobación en la ventana del otro (se ejecuta igual en el correcto).
 - Agente operador: «Detener» corta el proceso local, pero un comando remoto en curso puede seguir hasta su límite de 2 min. El clasificador es una red contra accidentes, no un candado (límites aceptados: `awk` con `print >`, `*` solo, comandos dentro de `ssh`); el resguardo real es un usuario SSH con permisos limitados. En `--mock` el chat corre como operador con salidas de demo.
-- Test inestable por tiempos: `elJournalSoloRecibeLosPollsQueFallanSiSonRapidos` falló una vez y pasó en las siguientes.
+- Test inestable por tiempos: `elJournalSoloRecibeLosPollsQueFallanSiSonRapidos` falla seguido en la suite completa y pasa solo; usa el reloj falso compartido `reloj` del archivo de tests (deuda de tests, no de la app).
 - Deuda conocida: Citadel no cierra el canal si el pedido de PTY falla (T1 cierra la conexión entera, así que no queda abierto); los eventos viven solo en memoria y se pierden al cerrar la app (el historial ya persiste; los eventos llegan con H2).
 - La rama local `prodass/u0-detalle` (prototipo, con PNG en su historia) no se mergea; su contenido ya está en `main` vía U1.
 
