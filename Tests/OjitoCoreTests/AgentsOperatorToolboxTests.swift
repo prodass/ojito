@@ -50,8 +50,8 @@ struct AgentsOperatorToolboxTests {
     private let server = ServerConfig(name: "api-prod", host: "203.0.113.10", port: 22, username: "deployer", auth: .sshAgent)
 
     private func toolbox(_ approver: ScriptedApprover, executor: FakeOperatorExecutor = FakeOperatorExecutor(),
-                         allowsLogs: Bool = true, timeout: Duration = .seconds(5)) -> OperatorToolbox {
-        OperatorToolbox(
+                         allowsLogs: Bool = true, timeout: Duration = .seconds(5)) async -> OperatorToolbox {
+        let box = OperatorToolbox(
             server: server,
             reader: OperatorReader(snapshot: { "Servidor: api-prod en 203.0.113.10" }, history: { "Historial: CPU máx 90 %" }),
             executor: executor,
@@ -59,6 +59,8 @@ struct AgentsOperatorToolboxTests {
             approvalTimeout: timeout,
             approver: { await approver.answer($0) }
         )
+        await box.activate()
+        return box
     }
 
     private func approve(_ toolbox: OperatorToolbox, tool: String, input: [String: JSONValue]) async throws -> [String: JSONValue] {
@@ -81,7 +83,7 @@ struct AgentsOperatorToolboxTests {
     @Test func sinPermisoDeLogsNoListaNiAceptaLogs() async throws {
         let approver = ScriptedApprover([true])
         let executor = FakeOperatorExecutor()
-        let box = toolbox(approver, executor: executor, allowsLogs: false)
+        let box = await toolbox(approver, executor: executor, allowsLogs: false)
 
         let names = await box.tools().map(\.name)
         let decision = try await approve(box, tool: "container_logs", input: ["name": .string("web")])
@@ -96,7 +98,7 @@ struct AgentsOperatorToolboxTests {
 
     @Test func lecturaSinAprobacion() async {
         let approver = ScriptedApprover([])
-        let box = toolbox(approver)
+        let box = await toolbox(approver)
 
         let snapshot = await box.call("get_snapshot", arguments: [:])
         let history = await box.call("get_history", arguments: [:])
@@ -109,7 +111,7 @@ struct AgentsOperatorToolboxTests {
     @Test func permitirUnaVezDevuelveElInputYEjecutaUnaSolaVez() async throws {
         let approver = ScriptedApprover([true])
         let executor = FakeOperatorExecutor(output: "load average: 0.10\n")
-        let box = toolbox(approver, executor: executor)
+        let box = await toolbox(approver, executor: executor)
 
         let decision = try await approve(box, tool: "run_command", input: ["command": .string("uptime")])
         let first = await box.call("run_command", arguments: ["command": .string("uptime")])
@@ -129,7 +131,7 @@ struct AgentsOperatorToolboxTests {
     @Test func denegarNoEjecuta() async throws {
         let approver = ScriptedApprover([false])
         let executor = FakeOperatorExecutor()
-        let box = toolbox(approver, executor: executor)
+        let box = await toolbox(approver, executor: executor)
 
         let decision = try await approve(box, tool: "run_command", input: ["command": .string("rm -rf /tmp/x")])
         let call = await box.call("run_command", arguments: ["command": .string("rm -rf /tmp/x")])
@@ -143,7 +145,7 @@ struct AgentsOperatorToolboxTests {
     @Test func sinRespuestaSeDeniegaAlVencerElPlazo() async throws {
         let approver = ScriptedApprover([nil])
         let executor = FakeOperatorExecutor()
-        let box = toolbox(approver, executor: executor, timeout: .milliseconds(50))
+        let box = await toolbox(approver, executor: executor, timeout: .milliseconds(50))
         let clock = ContinuousClock()
         let start = clock.now
 
@@ -155,13 +157,30 @@ struct AgentsOperatorToolboxTests {
         #expect(executor.calls.isEmpty)
     }
 
+    @Test func antesDeValidarElInitNoApruebaNiEjecutaNada() async throws {
+        let approver = ScriptedApprover([true])
+        let executor = FakeOperatorExecutor()
+        let box = OperatorToolbox(server: server, reader: OperatorReader(snapshot: { "estado" }, history: { "historial" }),
+                                  executor: executor, allowsLogs: true, approver: { await approver.answer($0) })
+
+        let decision = try await approve(box, tool: "run_command", input: ["command": .string("uptime")])
+        let snapshot = await box.call("get_snapshot", arguments: [:])
+        let tools = await box.tools()
+
+        #expect(decision["behavior"] == .string("deny"))
+        #expect(snapshot.isError)
+        #expect(!tools.isEmpty)
+        #expect(approver.requests.isEmpty)
+        #expect(executor.calls.isEmpty)
+    }
+
     @Test func elPlazoPorDefectoEsDeCincoMinutos() {
         #expect(OperatorToolbox.defaultApprovalTimeout == .seconds(300))
     }
 
     @Test func runCommandSinAprobacionPreviaSeRechaza() async {
         let executor = FakeOperatorExecutor()
-        let box = toolbox(ScriptedApprover([]), executor: executor)
+        let box = await toolbox(ScriptedApprover([]), executor: executor)
 
         let call = await box.call("run_command", arguments: ["command": .string("uptime")])
 
@@ -171,7 +190,7 @@ struct AgentsOperatorToolboxTests {
 
     @Test func unComandoDistintoAlAprobadoSeRechaza() async throws {
         let executor = FakeOperatorExecutor()
-        let box = toolbox(ScriptedApprover([true]), executor: executor)
+        let box = await toolbox(ScriptedApprover([true]), executor: executor)
 
         _ = try await approve(box, tool: "run_command", input: ["command": .string("uptime")])
         let other = await box.call("run_command", arguments: ["command": .string("uptime; reboot")])
@@ -185,7 +204,7 @@ struct AgentsOperatorToolboxTests {
     @Test func losLogsTambienNecesitanAprobacionYQuedanAcotados() async throws {
         let executor = FakeOperatorExecutor()
         let approver = ScriptedApprover([true, true])
-        let box = toolbox(approver, executor: executor)
+        let box = await toolbox(approver, executor: executor)
 
         let unapproved = await box.call("service_logs", arguments: ["name": .string("nginx")])
         _ = try await approve(box, tool: "container_logs", input: ["name": .string("web"), "lines": .int(5000)])
@@ -201,7 +220,7 @@ struct AgentsOperatorToolboxTests {
 
     @Test func approveDeUnaHerramientaAjenaSeDeniegaSinPreguntar() async throws {
         let approver = ScriptedApprover([true])
-        let box = toolbox(approver)
+        let box = await toolbox(approver)
 
         let result = await box.call("approve", arguments: ["tool_name": .string("Bash"), "input": .object(["command": .string("ls")])])
         let decision = try #require(try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8)).objectValue)
@@ -212,7 +231,7 @@ struct AgentsOperatorToolboxTests {
 
     @Test func laSalidaQuedaAcotadaA64KB() async throws {
         let executor = FakeOperatorExecutor(output: String(repeating: "ñ", count: 100_000))
-        let box = toolbox(ScriptedApprover([true]), executor: executor)
+        let box = await toolbox(ScriptedApprover([true]), executor: executor)
 
         _ = try await approve(box, tool: "run_command", input: ["command": .string("cat big")])
         let call = await box.call("run_command", arguments: ["command": .string("cat big")])
@@ -225,7 +244,7 @@ struct AgentsOperatorToolboxTests {
 
     @Test func laSalidaPasaPorElFiltroDePrivacidad() async throws {
         let executor = FakeOperatorExecutor(output: "deployer@203.0.113.10 desde 2001:db8::1\n")
-        let box = toolbox(ScriptedApprover([true]), executor: executor)
+        let box = await toolbox(ScriptedApprover([true]), executor: executor)
 
         _ = try await approve(box, tool: "run_command", input: ["command": .string("last")])
         let call = await box.call("run_command", arguments: ["command": .string("last")])

@@ -62,7 +62,9 @@ public actor AgentRunner {
             server.cancel()
         }
         let arguments = AgentCommand.operatorArguments(systemPrompt: AgentPrompt.operator, mcpConfig: MCPBridge.config(socket: listener.path))
-        let text = try await run(executable, arguments: arguments, context: context, mode: .operator, timeout: operatorTimeout)
+        let text = try await run(executable, arguments: arguments, context: context, mode: .operator, timeout: operatorTimeout) {
+            await toolbox.activate()
+        }
         return AgentReport(answer: AgentAnswer.parse(text), steps: await toolbox.executedSteps())
     }
 
@@ -76,7 +78,8 @@ public actor AgentRunner {
         return executable
     }
 
-    private func run(_ executable: URL, arguments: [String], context: String, mode: AgentMode, timeout: Duration) async throws -> String {
+    private func run(_ executable: URL, arguments: [String], context: String, mode: AgentMode, timeout: Duration,
+                     onIsolated: @escaping @Sendable () async -> Void = {}) async throws -> String {
         let launch = AgentLaunch(
             executable: executable,
             arguments: arguments,
@@ -93,7 +96,7 @@ public actor AgentRunner {
         let outputLimit = outputLimit
         do {
             let text = try await withTaskCancellationHandler {
-                try await Self.supervise(process, mode: mode, timeout: timeout, outputLimit: outputLimit)
+                try await Self.supervise(process, mode: mode, timeout: timeout, outputLimit: outputLimit, onIsolated: onIsolated)
             } onCancel: {
                 process.terminate()
             }
@@ -106,9 +109,10 @@ public actor AgentRunner {
         }
     }
 
-    private static func supervise(_ process: any AgentProcess, mode: AgentMode, timeout: Duration, outputLimit: Int) async throws -> String {
+    private static func supervise(_ process: any AgentProcess, mode: AgentMode, timeout: Duration, outputLimit: Int,
+                                  onIsolated: @escaping @Sendable () async -> Void) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask { try await consume(process, mode: mode, outputLimit: outputLimit) }
+            group.addTask { try await consume(process, mode: mode, outputLimit: outputLimit, onIsolated: onIsolated) }
             group.addTask {
                 try await Task.sleep(for: timeout)
                 throw AgentFailure.timedOut
@@ -119,7 +123,8 @@ public actor AgentRunner {
         }
     }
 
-    private static func consume(_ process: any AgentProcess, mode: AgentMode, outputLimit: Int) async throws -> String {
+    private static func consume(_ process: any AgentProcess, mode: AgentMode, outputLimit: Int,
+                                onIsolated: @Sendable () async -> Void) async throws -> String {
         var stream = StreamState(mode: mode)
         var received = 0
         var pending = Data()
@@ -130,7 +135,9 @@ public actor AgentRunner {
             while let newline = pending.firstIndex(of: 0x0A) {
                 let line = Data(pending[pending.startIndex..<newline])
                 pending = Data(pending[pending.index(after: newline)...])
+                let wasInitialized = stream.initialized
                 if let text = try stream.handle(line) { return text }
+                if !wasInitialized, stream.initialized { await onIsolated() }
             }
         }
         try Task.checkCancellation()

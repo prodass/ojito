@@ -227,6 +227,7 @@ final class SocketProbingLauncher: AgentLauncher {
     final class Recorded: Sendable {
         private let probes = Mutex<[Probe]>([])
         func append(_ probe: Probe) { probes.withLock { $0.append(probe) } }
+        func setResponses(_ responses: [String]) { probes.withLock { $0[$0.count - 1].responses = responses } }
         var all: [Probe] { probes.withLock { $0 } }
     }
 
@@ -248,14 +249,21 @@ final class SocketProbingLauncher: AgentLauncher {
         let messages = messages
         let lines = lines
         let recorded = recorded
+        recorded.append(Probe(launch: launch, socketPath: path, socketMode: mode, responses: []))
         DispatchQueue.global().async {
+            if let first = lines.first { continuation.yield(Data((first + "\n").utf8)) }
+            for _ in 0..<100 {
+                client.send(#"{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"get_snapshot"}}"# + "\n")
+                guard client.readLineBlocking()?.contains(#""isError":true"#) == true else { break }
+                usleep(20_000)
+            }
             var responses: [String] = []
             for message in messages {
                 client.send(message + "\n")
                 responses.append(client.readLineBlocking() ?? "")
             }
-            recorded.append(Probe(launch: launch, socketPath: path, socketMode: mode, responses: responses))
-            for line in lines { continuation.yield(Data((line + "\n").utf8)) }
+            recorded.setResponses(responses)
+            for line in lines.dropFirst() { continuation.yield(Data((line + "\n").utf8)) }
             continuation.finish()
         }
         return StreamedAgentProcess(output: output)

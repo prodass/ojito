@@ -12,6 +12,7 @@ public actor OperatorToolbox: MCPToolProvider {
     static let timedOut = "El usuario no respondió en 5 minutos; Ojito lo denegó."
     static let logsDisabled = "El usuario no permite leer logs desde el agente."
     static let foreignTool = "Ojito solo autoriza sus propias herramientas con un pedido válido."
+    static let notActive = "Ojito todavía no validó el arranque aislado del agente."
 
     private let server: ServerConfig
     private let reader: OperatorReader
@@ -20,6 +21,7 @@ public actor OperatorToolbox: MCPToolProvider {
     private let approvalTimeout: Duration
     private let approver: Approver
     private var approved: [OperatorRequest] = []
+    private var active = false
     private var steps: [OperatorStep] = []
 
     public init(server: ServerConfig, reader: OperatorReader, executor: any OperatorExecutor, allowsLogs: Bool,
@@ -30,6 +32,10 @@ public actor OperatorToolbox: MCPToolProvider {
         self.allowsLogs = allowsLogs
         self.approvalTimeout = approvalTimeout
         self.approver = approver
+    }
+
+    public func activate() {
+        active = true
     }
 
     public func executedSteps() -> [OperatorStep] {
@@ -63,6 +69,9 @@ public actor OperatorToolbox: MCPToolProvider {
     }
 
     public func call(_ name: String, arguments: [String: JSONValue]) async -> MCPToolResult {
+        guard active else {
+            return name == Self.approveTool ? Self.deny(Self.notActive) : MCPToolResult(text: Self.notActive, isError: true)
+        }
         switch name {
         case "get_snapshot":
             return MCPToolResult(text: redact(await reader.snapshot()), isError: false)
