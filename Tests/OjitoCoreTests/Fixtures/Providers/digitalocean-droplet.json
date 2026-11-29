@@ -1,0 +1,21 @@
+{
+  "droplet": {
+    "id": 3164444,
+    "name": "web-1",
+    "memory": 2048,
+    "vcpus": 1,
+    "disk": 50,
+    "locked": false,
+    "status": "active",
+    "size_slug": "s-1vcpu-2gb",
+    "networks": {
+      "v4": [
+        { "ip_address": "10.128.0.2", "netmask": "255.255.0.0", "gateway": "10.128.0.1", "type": "private" },
+        { "ip_address": "198.51.100.20", "netmask": "255.255.240.0", "gateway": "198.51.100.1", "type": "public" }
+      ],
+      "v6": []
+    },
+    "region": { "name": "New York 3", "slug": "nyc3", "features": [], "available": true, "sizes": [] },
+    "tags": []
+  }
+}

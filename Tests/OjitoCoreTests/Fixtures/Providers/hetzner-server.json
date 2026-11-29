@@ -1,0 +1,32 @@
+{
+  "server": {
+    "id": 42,
+    "name": "web-1",
+    "status": "running",
+    "created": "2026-01-10T12:00:00+00:00",
+    "public_net": {
+      "ipv4": { "id": 7, "ip": "203.0.113.10", "blocked": false, "dns_ptr": "static.example.invalid" },
+      "ipv6": { "id": 8, "ip": "2001:db8::/64", "blocked": false, "dns_ptr": [] },
+      "floating_ips": [],
+      "firewalls": []
+    },
+    "server_type": {
+      "id": 22,
+      "name": "cx32",
+      "description": "CX32",
+      "cores": 4,
+      "memory": 8.0,
+      "disk": 80
+    },
+    "location": {
+      "id": 2,
+      "name": "nbg1",
+      "description": "Nuremberg DC Park 1",
+      "country": "DE",
+      "city": "Nuremberg",
+      "network_zone": "eu-central"
+    },
+    "labels": {},
+    "locked": false
+  }
+}

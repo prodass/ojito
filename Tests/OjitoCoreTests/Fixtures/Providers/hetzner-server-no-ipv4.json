@@ -1,0 +1,10 @@
+{
+  "server": {
+    "id": 43,
+    "name": "worker-1",
+    "status": "initializing",
+    "public_net": { "ipv4": null, "ipv6": null, "floating_ips": [], "firewalls": [] },
+    "server_type": { "id": 1, "name": "cx22", "description": "CX22" },
+    "location": { "id": 1, "name": "fsn1", "city": "Falkenstein" }
+  }
+}

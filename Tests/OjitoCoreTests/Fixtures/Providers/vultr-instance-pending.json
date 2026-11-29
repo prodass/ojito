@@ -1,0 +1,11 @@
+{
+  "instance": {
+    "id": "cb676a46-66fd-4dfb-b839-443f2e6c0b61",
+    "main_ip": "0.0.0.0",
+    "region": "ams",
+    "plan": "vc2-1c-1gb",
+    "status": "pending",
+    "power_status": "stopped",
+    "server_status": "none"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "action": {
+    "id": 36804807,
+    "status": "in-progress",
+    "type": "power_on",
+    "started_at": "2026-01-10T12:00:00Z",
+    "completed_at": null,
+    "resource_id": 3164444,
+    "resource_type": "droplet",
+    "region_slug": "nyc3"
+  }
+}

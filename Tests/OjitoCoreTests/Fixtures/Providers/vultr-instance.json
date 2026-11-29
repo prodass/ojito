@@ -1,0 +1,20 @@
+{
+  "instance": {
+    "id": "cb676a46-66fd-4dfb-b839-443f2e6c0b60",
+    "os": "Ubuntu 24.04 LTS x64",
+    "ram": 1024,
+    "disk": 25,
+    "main_ip": "203.0.113.30",
+    "vcpu_count": 1,
+    "region": "ewr",
+    "plan": "vc2-1c-1gb",
+    "date_created": "2026-01-10T12:00:00+00:00",
+    "status": "active",
+    "power_status": "running",
+    "server_status": "ok",
+    "label": "web-1",
+    "v6_main_ip": "",
+    "hostname": "web-1",
+    "tags": []
+  }
+}
