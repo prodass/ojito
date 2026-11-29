@@ -16,7 +16,7 @@ packages:
     path: ..
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm
-    minorVersion: 1.99.4
+    exactVersion: 1.11.2
 targets:
   Ojito:
     type: application
