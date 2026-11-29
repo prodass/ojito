@@ -1,18 +1,19 @@
 import SwiftUI
 import OjitoCore
 
-struct ConfirmedActionButton: View {
+struct ConfirmedActionButton<Content: View>: View {
     enum Appearance {
         case glass
+        case prominentGlass
         case row
+        case plain
     }
 
-    let title: String
-    let systemImage: String
-    let confirmation: String
+    let confirmation: String?
     let confirmLabel: String
     var isDestructive = false
     var appearance: Appearance = .row
+    let content: (_ isRunning: Bool, _ completions: Int) -> Content
     let perform: @MainActor () async throws -> Void
 
     @State private var isConfirming = false
@@ -20,10 +21,26 @@ struct ConfirmedActionButton: View {
     @State private var completions = 0
     @State private var failure: String?
 
+    init(
+        confirmation: String?,
+        confirmLabel: String,
+        isDestructive: Bool = false,
+        appearance: Appearance = .row,
+        @ViewBuilder content: @escaping (_ isRunning: Bool, _ completions: Int) -> Content,
+        perform: @escaping @MainActor () async throws -> Void
+    ) {
+        self.confirmation = confirmation
+        self.confirmLabel = confirmLabel
+        self.isDestructive = isDestructive
+        self.appearance = appearance
+        self.content = content
+        self.perform = perform
+    }
+
     var body: some View {
         styledButton
             .disabled(isRunning)
-            .confirmationDialog(confirmation, isPresented: $isConfirming, titleVisibility: .visible) {
+            .confirmationDialog(confirmation ?? "", isPresented: $isConfirming, titleVisibility: .visible) {
                 Button(confirmLabel, role: isDestructive ? .destructive : nil, action: run)
                 Button("Cancelar", role: .cancel) {}
             }
@@ -38,17 +55,23 @@ struct ConfirmedActionButton: View {
     @ViewBuilder
     private var styledButton: some View {
         let button = Button {
-            isConfirming = true
+            if confirmation == nil { run() } else { isConfirming = true }
         } label: {
-            ActionLabel(title: title, systemImage: systemImage, isRunning: isRunning, completions: completions)
+            content(isRunning, completions)
         }
         switch appearance {
         case .glass:
             button
                 .buttonStyle(.glass)
                 .tint(isDestructive ? Theme.Colors.danger : nil)
+        case .prominentGlass:
+            button
+                .buttonStyle(.glassProminent)
+                .tint(isDestructive ? Theme.Colors.danger : nil)
         case .row:
             button.buttonStyle(RowActionButtonStyle())
+        case .plain:
+            button.buttonStyle(.plain)
         }
     }
 
@@ -66,6 +89,24 @@ struct ConfirmedActionButton: View {
                 failure = ActionFailure.message(for: error)
             }
             isRunning = false
+        }
+    }
+}
+
+extension ConfirmedActionButton where Content == ActionLabel {
+    init(
+        title: String,
+        systemImage: String,
+        confirmation: String?,
+        confirmLabel: String,
+        isDestructive: Bool = false,
+        appearance: Appearance = .row,
+        perform: @escaping @MainActor () async throws -> Void
+    ) {
+        self.init(confirmation: confirmation, confirmLabel: confirmLabel, isDestructive: isDestructive, appearance: appearance) { isRunning, completions in
+            ActionLabel(title: title, systemImage: systemImage, isRunning: isRunning, completions: completions)
+        } perform: {
+            try await perform()
         }
     }
 }
@@ -135,6 +176,7 @@ private struct RowActionLabelStyle: LabelStyle {
 
 enum ActionFailure {
     static func message(for error: Error) -> String {
+        if let error = error as? ProviderError { return message(for: error) }
         guard let error = error as? ActionError else { return error.localizedDescription }
         return switch error {
         case .notConnected: "No hay conexión con el servidor."
@@ -143,6 +185,16 @@ enum ActionFailure {
         case let .permissionDenied(detail): "Permiso denegado: \(detail)"
         case let .unsupported(detail): "No soportado: \(detail)"
         case let .hostKeyChanged(host, expected, actual): "La llave de \(host) cambió (esperada \(expected), recibida \(actual)). Verificá el servidor antes de volver a confiar en él."
+        }
+    }
+
+    private static func message(for error: ProviderError) -> String {
+        switch error {
+        case .unauthorized: "El proveedor rechazó el token. Revisalo en Preferencias."
+        case .notFound: "El proveedor no encontró la máquina. Revisá el ID."
+        case .rateLimited: "El proveedor limitó las consultas. Probá de nuevo en un rato."
+        case let .http(status, _): "El proveedor respondió con un error (HTTP \(status))."
+        case .decoding: "No se pudo leer la respuesta del proveedor."
         }
     }
 }

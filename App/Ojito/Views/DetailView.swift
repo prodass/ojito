@@ -70,7 +70,7 @@ private struct DetailBottomSections: View {
     }
 
     private func services(_ snapshot: MetricsSnapshot?) -> some View {
-        ServicesSection(services: snapshot?.services ?? [], disks: snapshot?.disks ?? [])
+        ServicesSection(server: server, services: snapshot?.services ?? [], disks: snapshot?.disks ?? [], actions: store.actions)
     }
 }
 

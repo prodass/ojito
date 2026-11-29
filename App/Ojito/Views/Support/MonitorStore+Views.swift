@@ -19,11 +19,6 @@ extension MonitorStore {
             .map { ChartPoint(date: $0.date, value: $0.value) }
         return ChartPoint.downsampled(Array(points), window: range.duration, maxPoints: maxPoints)
     }
-
-    func reconnect() {
-        stop()
-        start()
-    }
 }
 
 enum HistoryRange: CaseIterable, Identifiable, Hashable {

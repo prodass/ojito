@@ -2,8 +2,10 @@ import SwiftUI
 import OjitoCore
 
 struct ServicesSection: View {
+    let server: ServerConfig
     let services: [ServiceInfo]
     let disks: [DiskUsage]
+    let actions: any ServerActions
 
     private static let columns = [GridItem(.adaptive(minimum: 128), spacing: 8, alignment: .leading)]
 
@@ -17,7 +19,16 @@ struct ServicesSection: View {
             } else {
                 LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 8) {
                     ForEach(services) { service in
-                        ServiceChip(service: service)
+                        ConfirmedActionButton(
+                            confirmation: "¿Reiniciar \(service.name) en \(server.name)?",
+                            confirmLabel: "Reiniciar",
+                            appearance: .plain
+                        ) { isRunning, completions in
+                            ServiceChip(service: service, isRunning: isRunning, completions: completions)
+                        } perform: {
+                            try await actions.restartService(service.name, on: server)
+                        }
+                        .help("Reiniciar \(service.name)")
                     }
                 }
             }
@@ -44,9 +55,12 @@ struct ServicesSection: View {
 
 private struct ServiceChip: View {
     let service: ServiceInfo
+    let isRunning: Bool
+    let completions: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isVisible = false
+    @State private var isHovered = false
 
     var body: some View {
         let color = dotColor
@@ -68,17 +82,36 @@ private struct ServiceChip: View {
                     .font(Theme.Fonts.small)
                     .foregroundStyle(isFailed ? Theme.Colors.dangerText : Theme.Colors.textSecondary)
             }
+            if isHovered || isRunning {
+                Image(systemName: "arrow.clockwise")
+                    .imageScale(.small)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .symbolEffect(.rotate, isActive: isRunning && !reduceMotion)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(isFailed ? Theme.Colors.danger.opacity(Theme.badgeFillOpacity) : Theme.Colors.surface, in: Capsule())
+        .background(fill, in: Capsule())
         .overlay { Capsule().strokeBorder(isFailed ? Theme.Colors.danger.opacity(Theme.alertStrokeOpacity) : Theme.Colors.hairline, lineWidth: 1) }
+        .contentShape(Capsule())
+        .onHover { isHovered = $0 }
         .animation(Theme.Motion.state, value: service.state)
+        .animation(Theme.Motion.tap, value: isHovered)
+        .animation(Theme.Motion.tap, value: isRunning)
+        .symbolEffect(.bounce, value: completions)
         .onAppear { isVisible = true }
         .onDisappear { isVisible = false }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(service.name)
         .accessibilityValue(label)
+        .accessibilityHint("Reinicia el servicio después de confirmar")
+    }
+
+    private var fill: Color {
+        if isFailed { return Theme.Colors.danger.opacity(Theme.badgeFillOpacity) }
+        return isHovered ? Theme.Colors.surfaceHover : Theme.Colors.surface
     }
 
     private var isFailed: Bool { service.state == .failed }
@@ -131,7 +164,7 @@ private struct DiskRow: View {
 }
 
 #Preview {
-    ServicesSection(services: PreviewData.snapshot.services, disks: PreviewData.snapshot.disks)
+    ServicesSection(server: PreviewData.server, services: PreviewData.snapshot.services, disks: PreviewData.snapshot.disks, actions: MockMetricsSource())
         .padding(24)
         .frame(width: 360)
         .background(AmbientBackground(mood: .calm))

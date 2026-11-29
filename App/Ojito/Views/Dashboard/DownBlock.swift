@@ -32,14 +32,21 @@ struct DownBlock: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     if server.provider != nil {
-                        Button("Encender") {}
-                            .buttonStyle(.glassProminent)
-                            .tint(Theme.Colors.danger)
-                            .disabled(true)
-                            .help("Requiere la integración con el proveedor")
+                        ConfirmedActionButton(
+                            title: "Encender",
+                            systemImage: "power",
+                            confirmation: nil,
+                            confirmLabel: "Encender",
+                            isDestructive: true,
+                            appearance: .prominentGlass
+                        ) {
+                            try await store.powerOn(server.id)
+                        }
+                        .disabled(!store.canPowerOn(server.id))
+                        .help(store.canPowerOn(server.id) ? "Encender la máquina desde el proveedor" : "El proveedor no la reporta apagada")
                     }
                     Button {
-                        store.reconnect()
+                        store.retry(server.id)
                     } label: {
                         Label("Reintentar conexión", systemImage: "arrow.clockwise")
                     }
