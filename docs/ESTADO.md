@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 · **main:** Fase A del plan 02 cerrada (local, sin push) · **Tests:** 481 en verde
+**Última actualización:** 2026-11-29 · **main:** Fase B del plan 02 cerrada (local; pusheado hasta la Fase A) · **Tests:** 649 en verde
 
 ## Hecho
 
@@ -43,9 +43,23 @@ Mergeado a `main` local, sin push. Cada tarea tiene su `docs/tasks/<ID>.md`.
 
 Medido en Release con `--mock` y la ventana cerrada: CPU en reposo igual que antes de la Fase A.
 
+### Plan 02, Fase B
+
+Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se implementó según el boceto del plan sin validación previa (decisión del usuario): queda validarla en vivo.
+
+| Tarea | Qué |
+|---|---|
+| IA0 | Spike del CLI: `docs/review/IA0-spike.md`. `--tools ""` no aísla: hacen falta `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands` y `--permission-mode default` |
+| T1 | Sesión de terminal en el store (`TerminalSessions`), replay de 512 KB y conexión SSH propia (`TerminalDialer`) separada del polling. Verificador independiente aprobado |
+| T2 | Modo inmersivo con ⌘T: terminal a pantalla completa y panel lateral de 280 pt abierto por defecto; core cada 2 s y docker cada 10 s mientras dura |
+| IA1 | Agente analista: `claude -p` aislado, entorno mínimo, falla cerrado si el `init` no viene aislado o usa API key; opt-in por servidor, aviso con el texto real antes del primer envío; sin host, IP, usuario ni llaves en el contexto. Verificador aprobado |
+| IA2 | Operador por MCP: socket Unix 0600 por corrida con puente `/usr/bin/nc -U`, `getpeereid`, aprobación por comando con «Permitir una vez»/«Denegar», ledger de pedidos aprobados, 30 s y 64 KB. Verificador: un bloqueante (respuestas > 8 KB) corregido |
+| IA3 | Pestaña Agente en el panel de la terminal: conversación corta, salida de la terminal solo si se activa, cards con «Insertar en la terminal» (sin Enter, saneado) y «Ejecutar con aprobación» |
+| T3 | Terminal en ventana propia con la misma sesión; la ventana declara visibilidad y muestra sus aprobaciones |
+
 ## Próximo
 
-Plan 02, **Fase B**: T0 (propuesta de UI de la terminal, panel lateral abierto por defecto), T1, T2, T3 (opcional), IA0, IA1, IA2, IA3. Ver el plan.
+Validar en vivo la Fase B con `open build.noindex/Ojito.app --args --mock` (modo inmersivo, panel, ventana de terminal, pestaña y hojas del agente) y ajustar. Después, R2 (revisión ciega de M1, T1 e IA2) y V2 (medición final) del plan 02.
 
 Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
@@ -54,7 +68,8 @@ Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (Clou
 - Probar con un servidor real el `awk` de cgroups y procesos (validado con `mawk` y busybox en contenedores locales).
 - Necesitan GUI: CPU con el Dashboard abierto, hitches con interacción (Instruments) y VoiceOver.
 - Capturas reales para `docs/design/screenshots`.
-- Deuda conocida: el PTY comparte la conexión del pool (lo resuelve T1); Citadel no cierra el canal si el pedido de PTY falla; los eventos y el historial viven solo en memoria y se pierden al cerrar la app.
+- Agente: errores reales del CLI (sin red, sesión vencida) sin probar; el CLI no emite el `init` antes de leer stdin, así que el contexto se escribe antes de validar el aislamiento (los flags lo aíslan igual). `MonitorInterest` enfoca un solo servidor: con el Dashboard en otro servidor, la ventana de terminal baja a cadencia visible. Dos servidores con el mismo nombre pueden mostrar una aprobación en la ventana del otro (se ejecuta igual en el correcto).
+- Deuda conocida: Citadel no cierra el canal si el pedido de PTY falla (T1 cierra la conexión entera, así que no queda abierto); los eventos y el historial viven solo en memoria y se pierden al cerrar la app.
 - La rama local `prodass/u0-detalle` (prototipo, con PNG en su historia) no se mergea; su contenido ya está en `main` vía U1.
 
 ## Cómo funciona (resumen)

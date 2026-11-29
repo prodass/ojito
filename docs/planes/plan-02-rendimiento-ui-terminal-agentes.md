@@ -1,6 +1,6 @@
 # Plan 02 — Rendimiento, Detalle agrupado, terminal inmersiva y agentes de IA
 
-**Estado:** Fase A cerrada (2026-11-29), Fase B sin empezar · **Fecha:** 2026-11-29 · **Base:** `main` 59f92f2
+**Estado:** Fase A y Fase B cerradas (2026-11-29), falta validar la Fase B en vivo, R2 y V2 · **Fecha:** 2026-11-29 · **Base:** `main` 59f92f2
 **Plan anterior:** `docs/PLAN.md` (plan 01, cerrado hasta V1).
 
 Cinco frentes en orden de valor y riesgo: dos pendientes chicos, menos carga sobre los servidores, un Detalle agrupado, una terminal protagonista y agentes de IA que usan la suscripción de Claude de esta Mac.
