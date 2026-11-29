@@ -42,7 +42,9 @@ Un solo usuario (yo), con entre 2 y 15 VPS Linux en varios proveedores, con Dock
 - Reiniciar un servicio (`systemctl restart`, requiere sudo sin contraseña o usuario root; si falla, mostrar el error).
 - Reboot del servidor (por SSH; si hay token de proveedor y no hay SSH, por la API).
 - Encender el servidor (solo por la API del proveedor).
-- Abrir Terminal.app con `ssh usuario@host -p puerto`.
+- Terminal por servidor en un panel del Detalle (SwiftTerm), junto a las estadísticas, o en la app de terminal por defecto (`ssh://`).
+- Tráfico de nginx: pedidos/min, códigos 2xx–5xx, rutas e IPs más activas (solo con el Detalle abierto).
+- Análisis por contenedor: CPU/RAM, salud, reinicios, uptime, imagen, puertos y logs en vivo con filtro por nivel y stack traces plegados.
 
 ### Proveedores (opcional por servidor)
 - Hetzner Cloud, DigitalOcean, Vultr: estado de la máquina, power on/off/reboot, plan y región.
@@ -58,7 +60,6 @@ Un solo usuario (yo), con entre 2 y 15 VPS Linux en varios proveedores, con Dock
 - Agente instalado en los servidores (preparado por diseño, ver `MetricsSource`).
 - Persistencia del historial y múltiples usuarios.
 - Windows/Linux, App Store.
-- Terminal embebida.
 
 ## Criterios de aceptación globales
 - Con 4 servidores configurados, el consumo de la app en reposo es < 2% de CPU y < 150 MB de RAM.

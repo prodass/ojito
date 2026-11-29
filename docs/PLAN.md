@@ -25,7 +25,9 @@ W5 va después de W4 para reusar `App/Views/Components/` (`StatusDot`, `UsageBar
 | I1c | Alta y edición de servidores, Preferencias, navegación menu bar → Detalle, acciones con confirmación | I1b | `App/` |
 | D1 | Rediseño visual: Liquid Glass, fondo vivo, transiciones (pedido del usuario) | W5 | `App/Ojito/Theme/`, `App/Ojito/Views/`, vistas de `MenuBar/`, `docs/DESIGN.md` |
 | W6 | Alertas sin rebote, contenedores en bucle, top de procesos (ideas de davish, reimplementadas) | I1b | ver `docs/tasks/W6.md` |
-| R1 | Revisión ciega (jueces) de I1a–I1c y W6 contra SPEC/ARCHITECTURE | I1c, W6 | ninguno (solo reporta) |
+| W7a | Terminal integrada por servidor (SwiftTerm) y app de terminal por defecto | I1c | ver `docs/tasks/W7a.md` |
+| W7b | Tráfico de nginx, análisis de contenedores y logs | W6 | ver `docs/tasks/W7b.md` |
+| R1 | Revisión ciega (jueces) de I1a–I1c, W6 y W7 contra SPEC/ARCHITECTURE | I1c, W6, W7a, W7b | ninguno (solo reporta) |
 | V1 | Validación visual contra los mockups e iteración | R1 | `App/` |
 
 `Core/` = `Sources/OjitoCore/`, `App/` = `App/Ojito/`, `Tests/…/` = `Tests/OjitoCoreTests/`.
@@ -53,8 +55,8 @@ Para arrancar en una sesión nueva: «Arrancá la ola 1 de Ojito según `docs/PL
 
 | Tarea | Modelo | Por qué |
 |---|---|---|
-| W1, W3, W5, I1c, W6 | sonnet | implementación acotada con contratos ya decididos |
-| W2, I1a | opus | SSH, credenciales, host keys e inyección de comandos |
+| W1, W3, W5, I1c, W6, W7b | sonnet | implementación acotada con contratos ya decididos |
+| W2, I1a, W7a | opus | SSH, credenciales, host keys e inyección de comandos |
 | I1b | opus | concurrencia: polling, cancelación, sueño/despertar |
 | W4 | opus | define la identidad visual y el sistema de animación que reusan W5 y V1 |
 | R1 | opus | jueces |
