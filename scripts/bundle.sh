@@ -22,8 +22,15 @@ if [ -n "${VERSION:-}" ]; then
   VERSION_SETTINGS=("MARKETING_VERSION=$VERSION" "CURRENT_PROJECT_VERSION=$VERSION")
 fi
 
+SIGNING_ARGS=()
+SIGNING_CONFIG="App/Signing.local.xcconfig"
+if [ -f "$SIGNING_CONFIG" ]; then
+  SIGNING_ARGS=(-xcconfig "$SIGNING_CONFIG")
+fi
+
 xcodegen generate --spec App/project.yml --quiet
 xcodebuild ${VERSION_SETTINGS[@]+"${VERSION_SETTINGS[@]}"} \
+  ${SIGNING_ARGS[@]+"${SIGNING_ARGS[@]}"} \
   -project "App/$APP_NAME.xcodeproj" \
   -scheme "$APP_NAME" \
   -configuration "$CONFIGURATION" \
