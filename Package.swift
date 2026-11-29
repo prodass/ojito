@@ -13,8 +13,16 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "SSHCompat",
+            dependencies: [
+                .product(name: "Citadel", package: "Citadel"),
+            ],
+            swiftSettings: [.unsafeFlags(["-suppress-warnings"])]
+        ),
+        .target(
             name: "OjitoCore",
             dependencies: [
+                "SSHCompat",
                 .product(name: "Citadel", package: "Citadel"),
             ],
             resources: [
@@ -23,7 +31,7 @@ let package = Package(
         ),
         .testTarget(
             name: "OjitoCoreTests",
-            dependencies: ["OjitoCore"],
+            dependencies: ["OjitoCore", "SSHCompat"],
             resources: [
                 .copy("Fixtures"),
             ]

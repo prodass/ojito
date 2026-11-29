@@ -2,6 +2,7 @@ import Citadel
 import NIOCore
 import NIOSSH
 import os
+import SSHCompat
 import Synchronization
 
 struct CitadelConnector: Sendable {
@@ -22,6 +23,7 @@ struct CitadelConnector: Sendable {
             hostKeyValidator: .custom(validator)
         )
         settings.connectTimeout = .seconds(timeout.components.seconds)
+        settings.algorithms = SSHCompat.algorithms
         let finalSettings = settings
         do {
             return try await openSession(timeout: timeout) {
