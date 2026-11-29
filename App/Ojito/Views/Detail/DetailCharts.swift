@@ -83,5 +83,5 @@ struct DetailCharts: View {
         .environment(\.locale, Format.locale)
         .padding(24)
         .frame(width: 1100)
-        .background(Theme.Colors.bgWindow)
+        .background(AmbientBackground(mood: .calm))
 }

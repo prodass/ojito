@@ -8,13 +8,10 @@ struct ContainersSection: View {
 
     @State private var logsTarget: ContainerInfo?
 
-    private static let headerHeight: CGFloat = 30
-    private static let rowHeight: CGFloat = 40
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Contenedores Docker")
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Contenedores Docker", systemImage: "shippingbox")
                     .font(Theme.Fonts.cardTitle)
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
@@ -22,14 +19,13 @@ struct ContainersSection: View {
                 Text(summary)
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
+                    .contentTransition(.opacity)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
             content
         }
+        .padding(Theme.Metrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.bgCard, in: RoundedRectangle(cornerRadius: Theme.Metrics.cardRadius))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.cardRadius))
+        .surface()
         .sheet(item: $logsTarget) { container in
             LogsSheet(container: container, server: server, actions: actions)
         }
@@ -39,85 +35,27 @@ struct ContainersSection: View {
     private var content: some View {
         switch containers {
         case nil:
-            emptyMessage("Docker no está instalado o no hay permisos para consultarlo.")
+            emptyMessage("Docker no está instalado o no hay permisos para consultarlo.", systemImage: "shippingbox")
         case let list? where list.isEmpty:
-            emptyMessage("Sin contenedores.")
+            emptyMessage("Sin contenedores.", systemImage: "tray")
         case let list?:
-            table(list)
+            VStack(spacing: 2) {
+                ContainerColumnsHeader()
+                ForEach(Array(list.enumerated()), id: \.element.id) { index, container in
+                    ContainerRow(container: container, server: server, actions: actions) {
+                        logsTarget = container
+                    }
+                    .staggeredAppearance(index: index)
+                }
+            }
         }
     }
 
-    private func emptyMessage(_ text: String) -> some View {
-        Text(text)
+    private func emptyMessage(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
             .font(Theme.Fonts.body)
             .foregroundStyle(Theme.Colors.textSecondary)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-    }
-
-    private func table(_ list: [ContainerInfo]) -> some View {
-        Table(list) {
-            TableColumn("Nombre") { container in
-                Text(container.name)
-                    .font(Theme.Fonts.body.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
-            }
-            .width(min: 80, ideal: 110)
-            TableColumn("Imagen") { container in
-                Text(container.image)
-                    .font(Theme.Fonts.mono)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .width(min: 120, ideal: 200)
-            TableColumn("Estado") { container in
-                ContainerStateLabel(state: container.state)
-            }
-            .width(min: 90, ideal: 110)
-            TableColumn("CPU") { container in
-                Text(Format.percent(container.cpuPercent))
-                    .monospacedDigit()
-                    .numericTransition(container.cpuPercent ?? 0)
-            }
-            .width(52)
-            TableColumn("RAM") { container in
-                Text(container.memoryBytes.map(Format.bytes) ?? "—")
-                    .monospacedDigit()
-            }
-            .width(72)
-            TableColumn("Acciones") { container in
-                rowActions(container)
-            }
-            .width(min: 180, ideal: 190)
-        }
-        .tableStyle(.inset(alternatesRowBackgrounds: false))
-        .scrollContentBackground(.hidden)
-        .scrollDisabled(true)
-        .font(Theme.Fonts.body)
-        .frame(height: Self.headerHeight + Self.rowHeight * CGFloat(list.count))
-        .padding(.bottom, 4)
-    }
-
-    private func rowActions(_ container: ContainerInfo) -> some View {
-        HStack(spacing: 4) {
-            Button {
-                logsTarget = container
-            } label: {
-                Label("Logs", systemImage: "text.alignleft")
-            }
-            .buttonStyle(RowActionButtonStyle())
-            ConfirmedActionButton(
-                title: "Reiniciar",
-                systemImage: "arrow.clockwise",
-                confirmation: "¿Reiniciar \(container.name) en \(server.name)?",
-                confirmLabel: "Reiniciar"
-            ) {
-                try await actions.restartContainer(container.name, on: server)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .frame(height: Self.rowHeight - 8)
+            .padding(.vertical, 8)
     }
 
     private var summary: String {
@@ -132,6 +70,93 @@ struct ContainersSection: View {
     }
 }
 
+private enum ContainerColumns {
+    static let state: CGFloat = 110
+    static let cpu: CGFloat = 96
+    static let memory: CGFloat = 72
+    static let actions: CGFloat = 196
+    static let spacing: CGFloat = 14
+}
+
+private struct ContainerColumnsHeader: View {
+    var body: some View {
+        HStack(spacing: ContainerColumns.spacing) {
+            Text("Nombre").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Estado").frame(width: ContainerColumns.state, alignment: .leading)
+            Text("CPU").frame(width: ContainerColumns.cpu, alignment: .leading)
+            Text("RAM").frame(width: ContainerColumns.memory, alignment: .trailing)
+            Color.clear.frame(width: ContainerColumns.actions, height: 1)
+        }
+        .overlineStyle()
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ContainerRow: View {
+    let container: ContainerInfo
+    let server: ServerConfig
+    let actions: any ServerActions
+    let showLogs: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: ContainerColumns.spacing) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(container.name)
+                    .font(Theme.Fonts.bodyMedium)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text(container.image)
+                    .font(Theme.Fonts.mono)
+                    .foregroundStyle(Theme.Colors.textTertiary)
+                    .truncationMode(.middle)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ContainerStateLabel(state: container.state)
+                .frame(width: ContainerColumns.state, alignment: .leading)
+            HStack(spacing: 8) {
+                UsageTrack(percent: container.cpuPercent ?? 0)
+                    .frame(width: 44)
+                Text(Format.percent(container.cpuPercent))
+                    .font(Theme.Fonts.metricSmall)
+                    .foregroundStyle(Theme.usageTextColor(container.cpuPercent))
+                    .numericTransition(container.cpuPercent ?? 0)
+            }
+            .frame(width: ContainerColumns.cpu, alignment: .leading)
+            Text(container.memoryBytes.map(Format.bytes) ?? "—")
+                .font(Theme.Fonts.caption)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .frame(width: ContainerColumns.memory, alignment: .trailing)
+            HStack(spacing: 6) {
+                Button(action: showLogs) {
+                    Label("Logs", systemImage: "text.alignleft")
+                }
+                .buttonStyle(RowActionButtonStyle())
+                ConfirmedActionButton(
+                    title: "Reiniciar",
+                    systemImage: "arrow.clockwise",
+                    confirmation: "¿Reiniciar \(container.name) en \(server.name)?",
+                    confirmLabel: "Reiniciar"
+                ) {
+                    try await actions.restartContainer(container.name, on: server)
+                }
+            }
+            .frame(width: ContainerColumns.actions, alignment: .trailing)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(isHovered ? Theme.Colors.surfaceHover : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onHover { isHovered = $0 }
+        .animation(Theme.Motion.tap, value: isHovered)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(container.name)
+    }
+}
+
 private struct ContainerStateLabel: View {
     let state: ContainerInfo.State
 
@@ -140,11 +165,17 @@ private struct ContainerStateLabel: View {
         HStack(spacing: 6) {
             Circle()
                 .fill(color)
-                .frame(width: 7, height: 7)
+                .frame(width: 6, height: 6)
+                .shadow(color: color.opacity(0.8), radius: 3)
                 .accessibilityHidden(true)
             Text(Self.label(state))
+                .contentTransition(.interpolate)
         }
+        .font(Theme.Fonts.badge)
         .foregroundStyle(color)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(color.opacity(Theme.badgeFillOpacity), in: Capsule())
         .animation(Theme.Motion.state, value: state)
     }
 
@@ -174,6 +205,6 @@ private struct ContainerStateLabel: View {
     ContainersSection(server: PreviewData.server, containers: PreviewData.snapshot.containers, actions: MockMetricsSource())
         .environment(\.locale, Format.locale)
         .padding(24)
-        .frame(width: 760)
-        .background(Theme.Colors.bgWindow)
+        .frame(width: 820)
+        .background(AmbientBackground(mood: .calm))
 }

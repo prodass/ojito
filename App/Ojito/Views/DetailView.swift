@@ -11,22 +11,25 @@ struct DetailView: View {
         Group {
             if let server = store.server(serverID) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: Theme.Metrics.sectionGap) {
                         DetailHeader(server: server)
                         HStack(spacing: 12) {
                             SegmentedRange(selection: $range)
                             Spacer(minLength: 12)
                             DetailLiveIndicator(serverID: serverID)
                         }
+                        .staggeredAppearance(index: 3)
                         DetailCharts(serverID: serverID, range: range)
+                            .staggeredAppearance(index: 5)
                         DetailBottomSections(server: server)
+                            .staggeredAppearance(index: 7)
                     }
                     .padding(Theme.Metrics.windowPadding)
                 }
-                .background(Theme.Colors.bgWindow)
+                .scrollEdgeEffectStyle(.soft, for: .top)
                 .navigationTitle(server.name)
             } else {
-                ContentUnavailableView("Servidor no encontrado", systemImage: "questionmark.circle")
+                EmptyState(title: "Servidor no encontrado", systemImage: "questionmark.circle", message: "Puede que lo hayan quitado de la lista.")
             }
         }
         .environment(\.locale, Format.locale)
@@ -52,7 +55,7 @@ private struct DetailBottomSections: View {
         let snapshot = store.snapshots[server.id]
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: Theme.Metrics.cardGap) {
-                containers(snapshot).frame(minWidth: 560)
+                containers(snapshot).frame(minWidth: 600)
                 services(snapshot).frame(minWidth: 280, maxWidth: 360)
             }
             VStack(spacing: Theme.Metrics.cardGap) {
@@ -78,4 +81,5 @@ private struct DetailBottomSections: View {
     .environment(MonitorStore.bootstrap())
     .preferredColorScheme(.dark)
     .frame(width: 1180, height: 900)
+    .background(AmbientBackground(mood: .calm))
 }

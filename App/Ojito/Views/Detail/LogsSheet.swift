@@ -19,19 +19,26 @@ struct LogsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Logs de \(container.name)")
-                    .font(Theme.Fonts.cardTitle)
-                Text("· \(server.name)")
-                    .font(Theme.Fonts.body)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+            HStack(spacing: 10) {
+                Image(systemName: "text.alignleft")
+                    .foregroundStyle(Theme.Colors.accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Logs de \(container.name)")
+                        .font(Theme.Fonts.cardTitle)
+                    Text(server.name)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
                 Spacer()
                 Button("Cerrar") { dismiss() }
+                    .buttonStyle(.glass)
                     .keyboardShortcut(.cancelAction)
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Theme.Colors.bgCard, in: RoundedRectangle(cornerRadius: Theme.Metrics.buttonRadius))
+                .background(Theme.Colors.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.Colors.hairline, lineWidth: 1) }
         }
         .padding(20)
         .frame(minWidth: 640, minHeight: 420)
@@ -43,7 +50,9 @@ struct LogsSheet: View {
         switch phase {
         case .loading:
             ProgressView("Cargando logs…")
+                .controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .shimmer(isActive: true)
         case let .loaded(text):
             ScrollView {
                 Text(text.isEmpty ? "Sin salida." : text)
@@ -55,7 +64,7 @@ struct LogsSheet: View {
             }
             .defaultScrollAnchor(.bottom)
         case let .failed(message):
-            ContentUnavailableView("No se pudieron leer los logs", systemImage: "exclamationmark.triangle", description: Text(message))
+            EmptyState(title: "No se pudieron leer los logs", systemImage: "exclamationmark.triangle", message: message, tint: Theme.Colors.warn)
         }
     }
 
