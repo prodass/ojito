@@ -2,30 +2,75 @@ import AppKit
 import OjitoCore
 
 enum TerminalLauncher {
-    struct TerminalNotFound: LocalizedError {
-        var errorDescription: String? { "No se encontró la app Terminal." }
+    struct NoTerminalApp: LocalizedError {
+        var errorDescription: String? { "No hay ninguna app registrada para abrir conexiones ssh://." }
     }
 
-    private static let terminalBundleID = "com.apple.Terminal"
+    struct InvalidAddress: LocalizedError {
+        var errorDescription: String? { "La dirección del servidor no forma una URL ssh:// válida." }
+    }
 
-    static func command(for server: ServerConfig) -> String {
-        var arguments = ["ssh", "-p", String(server.port)]
-        if case let .privateKeyFile(path) = server.auth {
-            arguments += ["-i", (path as NSString).expandingTildeInPath]
+    private static let scriptLifetime: Duration = .seconds(60)
+
+    static func url(for server: ServerConfig) -> URL? {
+        var components = URLComponents()
+        components.scheme = "ssh"
+        components.user = server.username
+        if server.host.contains(":") {
+            components.encodedHost = "[\(server.host)]"
+        } else {
+            components.host = server.host
         }
-        arguments += ["--", "\(server.username)@\(server.host)"]
-        return ShellQuote.join(arguments)
+        components.port = server.port
+        return components.url
+    }
+
+    static func script(for server: ServerConfig, keyPath: String) -> String {
+        let ssh = ShellQuote.join([
+            "ssh", "-p", String(server.port),
+            "-i", (keyPath as NSString).expandingTildeInPath,
+            "--", "\(server.username)@\(server.host)",
+        ])
+        return "#!/bin/sh\nrm -f -- \"$0\"\nexec \(ssh)\n"
     }
 
     @MainActor
     static func openSSH(to server: ServerConfig) async throws {
-        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminalBundleID) else {
-            throw TerminalNotFound()
+        guard let url = url(for: server) else { throw InvalidAddress() }
+        guard case let .privateKeyFile(path) = server.auth else {
+            guard NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { throw NoTerminalApp() }
+            _ = try await NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+            return
         }
-        let script = FileManager.default.temporaryDirectory
-            .appending(path: "\(AppIdentity.name)-ssh-\(server.id.uuidString).command")
-        try "#!/bin/sh\nexec \(command(for: server))\n".write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-        try await NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
+        let script = try writeScript(script(for: server, keyPath: path))
+        do {
+            let app = try terminalApp(for: script, sshURL: url)
+            _ = try await NSWorkspace.shared.open([script], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        } catch {
+            try? FileManager.default.removeItem(at: script)
+            throw error
+        }
+        Task.detached(priority: .utility) {
+            try? await Task.sleep(for: scriptLifetime)
+            try? FileManager.default.removeItem(at: script)
+        }
+    }
+
+    private static func writeScript(_ contents: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(AppIdentity.name)-ssh-\(UUID().uuidString).command")
+        guard FileManager.default.createFile(atPath: url.path, contents: Data(contents.utf8), attributes: [.posixPermissions: 0o700]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return url
+    }
+
+    private static func terminalApp(for script: URL, sshURL: URL) throws -> URL {
+        let workspace = NSWorkspace.shared
+        if let sshApp = workspace.urlForApplication(toOpen: sshURL)?.standardizedFileURL,
+           workspace.urlsForApplications(toOpen: script).contains(where: { $0.standardizedFileURL == sshApp }) {
+            return sshApp
+        }
+        guard let fallback = workspace.urlForApplication(toOpen: script) else { throw NoTerminalApp() }
+        return fallback
     }
 }
