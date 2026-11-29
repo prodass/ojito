@@ -34,6 +34,7 @@ public final class ServerMonitor {
     @ObservationIgnored public var onAlertEvents: ([AlertEvent]) -> Void = { _ in }
 
     @ObservationIgnored private let source: any MetricsSource
+    @ObservationIgnored private let recorderSource: SSHMetricsSource?
     @ObservationIgnored private let providers: ProviderLookup
     @ObservationIgnored private let seed: Seeder
     @ObservationIgnored private let history: MetricsHistory
@@ -62,6 +63,7 @@ public final class ServerMonitor {
         providers: @escaping ProviderLookup = { _ in nil },
         history: MetricsHistory = MetricsHistory(),
         persistence: HistoryStore? = nil,
+        recorderSource: SSHMetricsSource? = nil,
         thresholds: Thresholds = .default,
         cadences: PollCadences = .default,
         seed: @escaping Seeder = { _, _ in nil },
@@ -69,12 +71,15 @@ public final class ServerMonitor {
         scheduleNow: @escaping () -> Date = ServerMonitor.monotonicNow
     ) {
         self.source = source
+        self.recorderSource = recorderSource
         self.providers = providers
         self.seed = seed
         self.history = history
         self.persistence = persistence
         self.thresholds = thresholds
-        self.cadences = cadences
+        var enabledCadences = cadences
+        if recorderSource == nil { enabledCadences.sections[.recorder] = nil }
+        self.cadences = enabledCadences
         self.now = now
         self.scheduleNow = scheduleNow
     }

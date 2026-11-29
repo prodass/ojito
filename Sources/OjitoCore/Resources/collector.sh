@@ -276,4 +276,32 @@ if wants nginx; then
     fi
 fi
 
+if wants recorder; then
+    section RECORDER
+    recorder_home=$HOME/.local/share/ojito
+    if [ -f "$recorder_home/recorder.sh" ]; then
+        recorder_hash=$(sha256sum < "$recorder_home/recorder.sh" 2>/dev/null)
+        recorder_cron=$(crontab -l 2>/dev/null | grep -c 'ojito/recorder.sh')
+        recorder_kb=$(du -sk "$recorder_home/data" 2>/dev/null)
+        recorder_kb=${recorder_kb%%[!0-9]*}
+        recorder_full=0
+        [ -e "$recorder_home/data/full" ] && recorder_full=1
+        printf 'H %s %s %s %s\n' "${recorder_hash%% *}" "${recorder_cron:-0}" "$recorder_full" "${recorder_kb:-0}"
+        for recorder_file in "$recorder_home"/data/m-*; do
+            recorder_day=${recorder_file##*/m-}
+            recorder_day=${recorder_day%.gz}
+            case $recorder_day in
+                '' | *[!0-9]*) continue ;;
+            esac
+            [ "$recorder_day" -lt "${OJITO_RECORDER_DAY:-0}" ] && continue
+            case $recorder_file in
+                *.gz) gzip -dc "$recorder_file" ;;
+                *) cat "$recorder_file" ;;
+            esac
+        done 2>/dev/null | awk -v since="${OJITO_RECORDER_SINCE:-0}" -v max="${OJITO_RECORDER_MAX:-30}" '$1 == "1" && $2 + 0 > since + 0 { if (++n <= max) print } END { print "R", n + 0 }'
+    else
+        echo absent
+    fi
+fi
+
 section END
