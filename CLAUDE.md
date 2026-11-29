@@ -21,11 +21,12 @@ swift build                                   # compila OjitoCore
 swift test                                    # tests de OjitoCore
 xcodegen generate --spec App/project.yml      # genera App/Ojito.xcodeproj
 open App/Ojito.xcodeproj                      # Run en Xcode (previews, debugger, Instruments)
-./scripts/bundle.sh                           # arma build.noindex/Ojito.app (release)
+CONFIGURATION=Debug ./scripts/bundle.sh       # build de iteración (rápido)
+./scripts/bundle.sh                           # build release: solo para medir CPU/RAM y para el cierre
 open build.noindex/Ojito.app --args --mock            # corre el .app con datos de ejemplo
 ```
 
-Antes de dar una tarea por terminada: `swift build`, `swift test` y, si tocaste `App/`, `./scripts/bundle.sh` en verde, sin warnings nuevos. Si agregás archivos en `App/Ojito/`, no hace falta tocar `project.yml`: XcodeGen toma la carpeta entera.
+Antes de dar una tarea por terminada: `swift build`, `swift test` y, si tocaste `App/`, `CONFIGURATION=Debug ./scripts/bundle.sh` en verde (release solo si medís rendimiento), sin warnings nuevos. Si agregás archivos en `App/Ojito/`, no hace falta tocar `project.yml`: XcodeGen toma la carpeta entera.
 
 ## Estructura
 
