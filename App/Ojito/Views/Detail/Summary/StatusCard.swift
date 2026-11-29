@@ -12,10 +12,7 @@ struct StatusCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.group) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.hairline) {
-                VerdictHeadline(facts: facts)
-                VerdictFacts(facts: facts)
-            }
+            VerdictHeadline(facts: facts)
             if facts.problemCount > 0 {
                 problems
                     .transition(.opacity)

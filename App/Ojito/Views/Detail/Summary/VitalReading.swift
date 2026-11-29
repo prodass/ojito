@@ -124,10 +124,10 @@ extension VitalReading {
         return VitalReading(
             label: "Disco", value: percentText(value), unit: "%", numeric: value ?? 0,
             level: value.map { VitalBaseline.level(of: $0, threshold: threshold) },
-            comparison: compare(value, track.normal, floor: percentFloor),
-            normalText: track.normal.map(Format.percent),
+            comparison: nil,
+            normalText: nil,
             context: context ?? "—",
-            notes: notes, recent: track.recent, normal: track.normal, domain: 0...100, baseColor: Theme.Colors.disk)
+            notes: notes, recent: track.recent, normal: nil, domain: 0...100, baseColor: Theme.Colors.disk)
     }
 
     static func network(_ rate: NetworkRate?, track: VitalTrack) -> VitalReading {
