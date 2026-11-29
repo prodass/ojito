@@ -1,0 +1,69 @@
+import SwiftUI
+import OjitoCore
+
+struct HistorySeries: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let color: Color
+    var points: [ChartPoint]
+    var stats: HistoryStats?
+    var normal: Double?
+}
+
+struct HistoryStats: Equatable {
+    let now: Double
+    let minimum: Double
+    let average: Double
+    let maximum: Double
+    let p95: Double
+
+    init?(_ values: [Double]) {
+        guard let last = values.last, let low = values.min(), let high = values.max() else { return nil }
+        let sorted = values.sorted()
+        now = last
+        minimum = low
+        maximum = high
+        average = values.reduce(0, +) / Double(values.count)
+        p95 = sorted[min(sorted.count - 1, Int((Double(sorted.count) * 0.95).rounded(.up)) - 1)]
+    }
+}
+
+struct HistoryExplorerData: Equatable {
+    var series: [HistorySeries] = []
+    var window: ClosedRange<Date> = Date.now.addingTimeInterval(-900)...Date.now
+    var metric: HistoryMetricChoice?
+    var period: HistoryPeriod?
+
+    var peak: Double { series.flatMap { $0.points.map(\.value) }.max() ?? 0 }
+    var isEmpty: Bool { series.allSatisfy { $0.points.isEmpty } }
+
+    static let maxPoints = 300
+
+    @MainActor
+    static func load(_ store: MonitorStore, serverID: UUID, metric: HistoryMetricChoice, period: HistoryPeriod, mount: String?) async -> HistoryExplorerData {
+        let now = Date.now
+        let window = now.addingTimeInterval(-period.duration)...now
+        var series: [HistorySeries] = []
+        if metric == .disk {
+            let history = await store.diskHistory(of: serverID)
+            if let mount, let points = history[mount] {
+                series.append(build(id: mount, name: mount, color: Theme.Colors.disk, raw: points, baseline: points, window: window, period: period))
+            }
+        } else {
+            for entry in metric.coreMetrics {
+                let baseline = await store.series(entry.metric, for: serverID, range: .hours24)
+                let raw = period == .minutes15 ? await store.series(entry.metric, for: serverID, range: .minutes15) : baseline
+                series.append(build(id: entry.name, name: entry.name, color: entry.color, raw: raw, baseline: baseline, window: window, period: period))
+            }
+        }
+        return HistoryExplorerData(series: series, window: window, metric: metric, period: period)
+    }
+
+    private static func build(id: String, name: String, color: Color, raw: [HistoryPoint], baseline: [HistoryPoint],
+                              window: ClosedRange<Date>, period: HistoryPeriod) -> HistorySeries {
+        let visible = raw.filter { $0.date >= window.lowerBound }
+        let points = ChartPoint.downsampled(visible.map(ChartPoint.init), window: period.duration, maxPoints: maxPoints)
+        return HistorySeries(id: id, name: name, color: color, points: points, stats: HistoryStats(visible.map(\.value)),
+                             normal: VitalBaseline.normal(of: baseline))
+    }
+}

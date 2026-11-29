@@ -6,6 +6,8 @@ struct VitalSignsCard: View {
     let facts: DetailFacts
     let history: VitalHistory
 
+    @State private var explorer: HistoryMetricChoice?
+
     var body: some View {
         let snapshot = facts.snapshot
         let thresholds = facts.thresholds
@@ -15,32 +17,38 @@ struct VitalSignsCard: View {
                                      daysUntilFull: history.diskDaysUntilFull)
         let network = VitalReading.network(snapshot?.network, track: history.rx)
         DetailCard(title: "Signos vitales") {
-            Text("Comparado con su normal de las últimas 24 h")
-                .font(Theme.Fonts.caption)
-                .foregroundStyle(Theme.Colors.textTertiary)
-                .lineLimit(1)
-                .help("La normal es la mediana del historial disponible, hasta 24 h. Aparece con al menos media hora de datos.")
+            HStack(spacing: Theme.Spacing.inner) {
+                Text("Comparado con su normal de las últimas 24 h")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textTertiary)
+                    .lineLimit(1)
+                    .help("La normal es la mediana del historial disponible, hasta 24 h. Aparece con al menos media hora de datos.")
+                ExpandButton { explorer = .cpu }
+            }
         } content: {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: Theme.Spacing.inner) {
-                    VitalTile(reading: cpu)
-                    VitalTile(reading: memory)
-                    VitalTile(reading: disk)
-                    VitalTile(reading: network)
+                    VitalTile(reading: cpu) { explorer = .cpu }
+                    VitalTile(reading: memory) { explorer = .memory }
+                    VitalTile(reading: disk) { explorer = .disk }
+                    VitalTile(reading: network) { explorer = .network }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Grid(alignment: .topLeading, horizontalSpacing: Theme.Spacing.inner, verticalSpacing: Theme.Spacing.inner) {
                     GridRow {
-                        VitalTile(reading: cpu)
-                        VitalTile(reading: memory)
+                        VitalTile(reading: cpu) { explorer = .cpu }
+                        VitalTile(reading: memory) { explorer = .memory }
                     }
                     GridRow {
-                        VitalTile(reading: disk)
-                        VitalTile(reading: network)
+                        VitalTile(reading: disk) { explorer = .disk }
+                        VitalTile(reading: network) { explorer = .network }
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .sheet(item: $explorer) { metric in
+            HistoryExplorerSheet(facts: facts, metric: metric)
         }
     }
 }
@@ -51,10 +59,43 @@ extension MetricsSnapshot {
     }
 }
 
-private struct VitalTile: View {
-    let reading: VitalReading
+private struct ExpandButton: View {
+    let action: () -> Void
 
     var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .help("Ampliar: historial con marcas de tiempo, período y eventos")
+        .accessibilityLabel("Ampliar historial")
+    }
+}
+
+private struct VitalTile: View {
+    let reading: VitalReading
+    let open: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: open) {
+            tile
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { isHovered = $0 }
+        .help("Ver el historial de \(reading.label)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder
+    private var tile: some View {
         let shape = RoundedRectangle(cornerRadius: VitalSignsMetrics.tileRadius, style: .continuous)
         VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
             HStack(alignment: .center, spacing: Theme.Spacing.tight) {
@@ -96,8 +137,10 @@ private struct VitalTile: View {
         .frame(minWidth: VitalSignsMetrics.tileMinimum, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(tint, in: shape)
         .overlay {
-            shape.strokeBorder(stroke, lineWidth: 1)
+            shape.strokeBorder(isHovered ? Theme.Colors.accent.opacity(0.55) : stroke, lineWidth: 1)
         }
+        .contentShape(shape)
+        .animation(Theme.Motion.tap, value: isHovered)
         .animation(Theme.Motion.state, value: reading.level)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.label)
