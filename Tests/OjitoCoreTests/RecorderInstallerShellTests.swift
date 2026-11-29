@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import OjitoCore
@@ -42,6 +43,42 @@ struct RecorderInstallerShellTests {
         #expect(try sandbox.crontab() == Self.foreign)
         #expect(!FileManager.default.fileExists(atPath: sandbox.script.path))
         #expect(!FileManager.default.fileExists(atPath: sandbox.script.path + ".new"))
+    }
+
+    @Test func instalarUnScriptCortadoNoLoActivaNiPrendeElCron() throws {
+        let sandbox = try Sandbox(crontab: Self.foreign)
+        defer { sandbox.remove() }
+        let script = Sandbox.recorder()
+
+        let result = try sandbox.run(.install, stdin: String(script.prefix(20)), expecting: script)
+
+        #expect(result.status == 6)
+        #expect(try sandbox.crontab() == Self.foreign)
+        #expect(!FileManager.default.fileExists(atPath: sandbox.script.path))
+        #expect(!FileManager.default.fileExists(atPath: sandbox.script.path + ".new"))
+    }
+
+    @Test func actualizarConUnScriptCortadoConservaElAnterior() throws {
+        let sandbox = try Sandbox(crontab: Self.foreign)
+        defer { sandbox.remove() }
+        #expect(try sandbox.run(.install).status == 0)
+        let installed = try String(contentsOf: sandbox.script, encoding: .utf8)
+        let update = Sandbox.recorder(check: "1 20 5 2 c 1 2 3 4 5 6 7 8 m 1 2 3 4 n 1 2 l 0.1 0.2 0.3 p - - - - - -")
+
+        let result = try sandbox.run(.update, stdin: String(update.dropLast("exit 0\n".count)), expecting: update)
+
+        #expect(result.status == 6)
+        #expect(try String(contentsOf: sandbox.script, encoding: .utf8) == installed)
+        #expect(try sandbox.crontab() == Self.foreign + [Self.cronLine])
+        #expect(!FileManager.default.fileExists(atPath: sandbox.script.path + ".new"))
+    }
+
+    @Test(arguments: ["", "abc", String(repeating: "A", count: 64), String(repeating: "a", count: 63) + "'",
+                      String(repeating: "a", count: 64) + "\n"])
+    func noArmaElComandoConUnHashQueNoSeaHexadecimalDe64(_ hash: String) {
+        #expect(throws: RecorderInstaller.ValidationError.invalidHash) {
+            try RecorderInstaller.command(for: .install, expectedHash: hash)
+        }
     }
 
     @Test func desinstalarQuitaSoloLaLineaPropiaYBorraLaCarpeta() throws {
@@ -99,11 +136,12 @@ private struct Sandbox {
         "#!/bin/sh\n[ \"$1\" = check ] && echo '\(check)'\nexit 0\n"
     }
 
-    func run(_ action: RecorderInstaller.Action, stdin: String = Self.recorder(),
+    func run(_ action: RecorderInstaller.Action, stdin: String = Self.recorder(), expecting expected: String? = nil,
              environment extra: [String: String] = [:]) throws -> (status: Int32, stdout: String) {
+        let hash = SHA256.hash(data: Data((expected ?? stdin).utf8)).map { String(format: "%02x", $0) }.joined()
         let process = Process()
         process.executableURL = URL(filePath: "/bin/sh")
-        process.arguments = ["-c", RecorderInstaller.command(for: action)]
+        process.arguments = ["-c", try RecorderInstaller.command(for: action, expectedHash: hash)]
         process.environment = ["HOME": home.path, "PATH": root.appending(path: "bin").path + ":/usr/bin:/bin",
                                "CRONTAB_FILE": cronFile.path].merging(extra) { $1 }
         let input = Pipe()

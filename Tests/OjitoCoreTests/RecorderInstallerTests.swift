@@ -15,9 +15,10 @@ struct RecorderInstallerTests {
         let install = try installer.plan(for: .install)
         let update = try installer.plan(for: .update)
         let uninstall = try installer.plan(for: .uninstall)
-        let expectedInstall = try fixture("install")
+        let expectedInstall = try fixture("install").replacingOccurrences(of: "<expected-hash>", with: "'\(script.hash)'")
         let expectedUninstall = try fixture("uninstall")
 
+        #expect(install.command.contains("[ \"${actual%% *}\" = '\(script.hash)' ] || { rm -f \"$dir/recorder.sh.new\"; exit 6; }"))
         #expect(install.command == expectedInstall)
         #expect(update.command == expectedInstall)
         #expect(uninstall.command == expectedUninstall)

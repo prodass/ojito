@@ -15,12 +15,17 @@ struct RecorderParserTests {
 
     @Test func laVersionYaInstaladaSeOfreceActualizarYNoSeVeModificada() throws {
         let current = try RecorderScript.load().hash
-        let installed = "9c47b7fa9e95430f6572d964e9e1f62d4308ab9db2d35c93ddf9422f2d3c857e"
-        let header = RecorderHeader.installed(hash: installed, cronEntries: 1, full: false, usedKiB: 36)
+        let installed = [
+            "9c47b7fa9e95430f6572d964e9e1f62d4308ab9db2d35c93ddf9422f2d3c857e",
+            "79413a0d34710ebc4f8ab9b03cadf9c2401dbef7e05c544865a478262f49fe0c",
+        ]
 
         #expect(!RecorderScript.knownHashes.contains(current))
-        #expect(RecorderStatus.evaluate(header, currentHash: current, knownHashes: RecorderScript.knownHashes,
-                                        lastSample: nil, observedSince: nil, at: .now) == .outdated)
+        for hash in installed {
+            let header = RecorderHeader.installed(hash: hash, cronEntries: 1, full: false, usedKiB: 36)
+            #expect(RecorderStatus.evaluate(header, currentHash: current, knownHashes: RecorderScript.knownHashes,
+                                            lastSample: nil, observedSince: nil, at: .now) == .outdated)
+        }
     }
 
     @Test func leeLaMuestraConTodasSusUnidades() throws {
@@ -82,6 +87,19 @@ struct RecorderParserTests {
         #expect(RecorderBatch.parse(["absent"])?.matchedCount == 0)
         #expect(RecorderBatch.parse(["H bad -1 2 0", "R 1"]) == nil)
         #expect(RecorderBatch.parse(["H \(hash) 1 0 0", "R -1"]) == nil)
+    }
+
+    @Test func unContenedorConLaRedDelHostQuedaSinTrafico() throws {
+        let good = try fixture()
+        let hostNetwork = good.replacingOccurrences(of: " 648280 57327 ", with: " - - ")
+        #expect(hostNetwork != good)
+
+        let container = try #require(RecorderLine.parse(hostNetwork)?.containers.first)
+
+        #expect(container.networkRx == nil)
+        #expect(container.networkTx == nil)
+        #expect(container.pids == 42)
+        #expect(container.name == "web-1")
     }
 
     private func fixture() throws -> String {
