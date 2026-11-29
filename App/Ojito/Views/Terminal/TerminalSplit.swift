@@ -30,7 +30,19 @@ struct TerminalToggleButton: View {
         } label: {
             Label(isOpen ? "Ocultar terminal" : "Terminal", systemImage: "terminal")
         }
-        .keyboardShortcut("t", modifiers: .command)
         .help(isOpen ? "Ocultar la terminal (⌘T)" : "Abrir una terminal junto a las estadísticas (⌘T)")
+    }
+}
+
+struct TerminalShortcut: View {
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        Button("Terminal") { isOpen.toggle() }
+            .keyboardShortcut("t", modifiers: .command)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

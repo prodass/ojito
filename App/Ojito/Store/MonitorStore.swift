@@ -8,6 +8,7 @@ import OjitoCore
 final class MonitorStore {
     private(set) var monitor: ServerMonitor
     private(set) var actions: any ServerActions
+    private(set) var terminalPool: SSHConnectionPool?
     private(set) var logs: any LogStreaming
     private(set) var isDemo: Bool
     private(set) var persistenceError: String?
@@ -247,6 +248,7 @@ final class MonitorStore {
                 statsSource: source,
                 servers: configured,
                 isDemo: false)
+            terminalPool = pool
         } catch {
             persistenceError = "No se pudo preparar la conexión SSH: \(error.localizedDescription)"
         }
@@ -255,6 +257,7 @@ final class MonitorStore {
     private func switchToDemo() {
         let demo = Self.demo()
         replaceMonitor(demo.monitor, actions: demo.actions, logs: demo.logs, statsSource: nil, servers: MockMetricsSource.servers, isDemo: true)
+        terminalPool = nil
     }
 
     private static func demo() -> (monitor: ServerMonitor, actions: any ServerActions, logs: any LogStreaming) {

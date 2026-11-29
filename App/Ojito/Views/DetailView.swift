@@ -6,33 +6,38 @@ struct DetailView: View {
     let serverID: UUID
 
     @State private var range: HistoryRange = .fifteenMinutes
+    @State private var isTerminalOpen = false
 
     var body: some View {
         Group {
             if let server = store.server(serverID) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Metrics.sectionGap) {
-                        DetailHeader(server: server)
-                        HStack(spacing: 12) {
-                            SegmentedRange(selection: $range)
-                            Spacer(minLength: 12)
-                            DetailLiveIndicator(serverID: serverID)
+                TerminalSplit(server: server, pool: store.terminalPool, isOpen: $isTerminalOpen) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Theme.Metrics.sectionGap) {
+                            DetailHeader(server: server, isTerminalOpen: $isTerminalOpen)
+                            HStack(spacing: 12) {
+                                SegmentedRange(selection: $range)
+                                Spacer(minLength: 12)
+                                DetailLiveIndicator(serverID: serverID)
+                            }
+                            .staggeredAppearance(index: 3)
+                            DetailCharts(serverID: serverID, range: range)
+                                .staggeredAppearance(index: 5)
+                            DetailBottomSections(server: server)
+                                .staggeredAppearance(index: 7)
                         }
-                        .staggeredAppearance(index: 3)
-                        DetailCharts(serverID: serverID, range: range)
-                            .staggeredAppearance(index: 5)
-                        DetailBottomSections(server: server)
-                            .staggeredAppearance(index: 7)
+                        .padding(Theme.Metrics.windowPadding)
                     }
-                    .padding(Theme.Metrics.windowPadding)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
                 }
-                .scrollEdgeEffectStyle(.soft, for: .top)
                 .navigationTitle(server.name)
             } else {
                 EmptyState(title: "Servidor no encontrado", systemImage: "questionmark.circle", message: "Puede que lo hayan quitado de la lista.")
             }
         }
         .environment(\.locale, Format.locale)
+        .background { TerminalShortcut(isOpen: $isTerminalOpen) }
+        .onChange(of: serverID) { isTerminalOpen = false }
         .onAppear { store.focusedServerID = serverID }
         .onDisappear { if store.focusedServerID == serverID { store.focusedServerID = nil } }
     }
