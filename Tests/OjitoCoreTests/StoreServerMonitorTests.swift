@@ -17,10 +17,12 @@ struct ServerMonitorTests {
     private func makeMonitor(
         _ source: ScriptedMetricsSource,
         cadences: PollCadences,
-        providers: @escaping ServerMonitor.ProviderLookup = { _ in nil }
+        providers: @escaping ServerMonitor.ProviderLookup = { _ in nil },
+        launchGrace: TimeInterval = 0
     ) -> ServerMonitor {
         let clock = clock
-        return ServerMonitor(source: source, providers: providers, cadences: cadences, now: { clock.now }, scheduleNow: { clock.now })
+        return ServerMonitor(source: source, providers: providers, cadences: cadences, now: { clock.now }, scheduleNow: { clock.now },
+                             launchGrace: launchGrace)
     }
 
     @Test func okFallaTresVecesCaidoYRecuperaConEventosDeIdaYVuelta() async throws {
@@ -199,6 +201,20 @@ struct ServerMonitorTests {
         #expect(monitor.status(of: web.id) == .online)
 
         clock.advance(by: ServerMonitor.wakeGrace + 1)
+        await source.enqueue([.fail, .fail, .fail], for: web.id)
+        try await waitUntil("caído fuera de la gracia") { if case .down = monitor.status(of: web.id) { true } else { false } }
+    }
+
+    @Test func fallasEnLaGraciaAlArrancarNoCuentanParaCaido() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeMonitor(source, cadences: immediate, launchGrace: ServerMonitor.launchGrace)
+        monitor.setServers([web])
+        monitor.start()
+        await source.enqueue([.fail, .fail, .fail, .fail], for: web.id)
+        try await waitUntil("fallas en la gracia") { await source.isParked(web.id, afterFetches: 5) }
+        if case .down = monitor.status(of: web.id) { Issue.record("Marcó caído durante la gracia del arranque") }
+
+        clock.advance(by: ServerMonitor.launchGrace + 1)
         await source.enqueue([.fail, .fail, .fail], for: web.id)
         try await waitUntil("caído fuera de la gracia") { if case .down = monitor.status(of: web.id) { true } else { false } }
     }

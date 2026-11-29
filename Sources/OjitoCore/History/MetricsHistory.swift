@@ -169,8 +169,14 @@ struct Track {
 
     func series(_ range: HistoryRange, now: Date) -> [HistoryPoint] {
         let cutoff = now - range.duration
-        let points = range == .minutes15 ? fine.elements : minutes.elements + [bucket?.point].compactMap { $0 }
+        let coarse = minutes.elements + [bucket?.point].compactMap { $0 }
+        let points = range == .minutes15 ? Self.points(of: coarse, before: fine.elements.first?.date) + fine.elements : coarse
         return points.filter { $0.date > cutoff }
+    }
+
+    private static func points(of coarse: [HistoryPoint], before firstFine: Date?) -> [HistoryPoint] {
+        guard let firstFine else { return coarse }
+        return coarse.filter { $0.date.addingTimeInterval(60) <= firstFine }
     }
 
     func sparkline(now: Date) -> [HistoryPoint] {

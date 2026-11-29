@@ -10,7 +10,7 @@ struct MonitoringEventsAndHistoryTests {
 
     private func makeMonitor(_ source: ScriptedMetricsSource, seed: @escaping ServerMonitor.Seeder = { _, _ in nil }) -> ServerMonitor {
         let clock = clock
-        return ServerMonitor(source: source, cadences: .uniform(.zero), seed: seed, now: { clock.now }, scheduleNow: { clock.now })
+        return ServerMonitor(source: source, cadences: .uniform(.zero), seed: seed, now: { clock.now }, scheduleNow: { clock.now }, launchGrace: 0)
     }
 
     private func snapshot(at date: Date, containers: [ContainerInfo], disks: [String: Double] = [:], cores: Int? = 2) -> MetricsSnapshot {

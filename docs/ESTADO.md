@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 (tarde) · **Versión estable:** `v1.1.0`, instalada en `/Applications/Ojito.app` · **Tests:** 827 en verde (`main`)
+**Última actualización:** 2026-11-29 (noche) · **Versión estable:** `v1.1.0` más las correcciones posteriores (sin etiqueta), instalada en `/Applications/Ojito.app` · **Tests:** 831 en verde (`main`)
 
 ## Hecho
 
@@ -84,6 +84,11 @@ Grabador instalado en smx_prod (hash `79413a0d…`); actualizado a `84f17c6b…`
 | IA4 | El chat de la terminal ejecuta comandos (operador) con pasos en vivo y «Detener»; tilde «Ejecutar comandos sin preguntar» por servidor; límites 2 min, 128 KB, 40 turnos, 30 min |
 | Tablero | Resumen como reporte para un gerente de IT: signos vitales arriba (nivel Holgado/Exigido/Al límite, «normal» = mediana con ≥ 30 min, chips de robo de CPU y espera de disco), atención a todo el ancho solo si hay problemas (si no, «Todo en orden» en el encabezado), «Qué está consumiendo ahora» y botón «Ampliar» con historial (15 min a 24 h, eventos, P95). Discos con el «Disponible» de `df`; detener/iniciar contenedores; barra compacta con búsqueda solo en la lista; terminal rápida en cada servidor del menú. Detalle en `odd/tasks/tablero-servidor.md` |
 | IA5 | Reglas de seguridad en los prompts y clasificador de comandos sensibles que pregunta aunque esté el tilde. Verificador independiente: dos bloqueantes (expansiones en argumentos, `watch`) corregidos junto con red, `docker exec`, bases de datos y secretos del host |
+| — | Barra: vuelve el círculo verde, naranja o rojo del estado general junto al personaje |
+| — | Historial: los 15 min se completan con lo guardado cuando la app recién arranca (antes mostraban solo lo medido desde que se abrió) |
+| — | Grabador: un primer poll fallido ya no lo deja en «Consultando…» para siempre (la falla reagendaba con la hora del sistema en un planificador que cuenta desde el lanzamiento) |
+| — | Monitor: gracia de 30 s al arrancar; ya no avisa «No responde» de todos los servidores al iniciar la Mac |
+| — | Notificaciones sin ícono: era la caché de íconos del sistema, sin cambio de código. Si vuelve a pasar: `sudo rm -rf /Library/Caches/com.apple.iconservices.store && sudo killall iconservicesd iconservicesagent NotificationCenter Dock Finder` |
 
 ## Próximo
 
@@ -91,7 +96,7 @@ La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la ún
 
 **1.1.0 publicada (2026-11-29):** tablero del servidor + historial persistente y grabador, mergeados a `main`, etiqueta `v1.1.0`, instalada en `/Applications`.
 
-Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
+Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva. `bundle.sh` reescribe el `originHash` de `Package.resolved`: revertilo si no cambiaron las dependencias.
 
 Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha, validada y publicada en la 1.1.0 (L30, L31). H2, H4 y el resto de H5 van en la 1.2.0. Decidido: el grabador lee el journal cada 2 min (~33 ms por corrida).
 

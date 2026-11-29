@@ -246,6 +246,32 @@ struct RecorderMonitorTests {
         #expect(!requests[1].command.contains("recorder"))
     }
 
+    @Test func unPrimerPollFallidoNoPostergaElGrabadorConLaHoraDelSistema() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let now = date(time)
+        let history = HistoryStore(fileURL: file.url, now: { now })
+        let hash = try RecorderScript.load().hash
+        let session = RecorderSSHFixture([
+            .init(stdout: "", stderr: "caída", exitCode: 1),
+            coreOutput,
+            output(hash: hash, times: [], matched: 0, hasCore: true),
+        ])
+        let monotonic = TestClock(Date(timeIntervalSinceReferenceDate: 3))
+        let monitor = makeMonitor(session, history: history, retry: .milliseconds(10), scheduleNow: { monotonic.now })
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("reintento sin la bajada") { await session.requests.count == 2 }
+
+        monotonic.advance(by: 121)
+        monitor.setInterest(MonitorInterest(focusedServerID: server.id))
+        try await waitUntil("siguiente poll") { await session.requests.count == 3 }
+
+        #expect(await session.requests[2].command.contains("recorder"))
+        try await waitUntil("estado del grabador") { monitor.recorderStatuses[server.id] != nil }
+    }
+
     @Test func pideElCronUnaVezPorConexionYConservaElUltimoValorHastaGestionarElGrabador() async throws {
         let file = ArchivoDeHistorial()
         defer { file.limpiar() }
@@ -353,13 +379,14 @@ struct RecorderMonitorTests {
     }
 
     private func makeMonitor(_ session: RecorderSSHFixture, history: HistoryStore?,
-                             retry: Duration = PollCadences.default.retry) -> ServerMonitor {
+                             retry: Duration = PollCadences.default.retry,
+                             scheduleNow: (@Sendable () -> Date)? = nil) -> ServerMonitor {
         let now = date(time)
         let source = SSHMetricsSource(pool: session.pool(), now: { now })
         var cadences = PollCadences.default
         cadences.retry = retry
         cadences.sections = cadences.sections.filter { [.core, .recorder].contains($0.key) }
         return ServerMonitor(source: source, persistence: history, recorderSource: source, cadences: cadences,
-                             now: { now }, scheduleNow: { now })
+                             now: { now }, scheduleNow: scheduleNow ?? { now })
     }
 }
