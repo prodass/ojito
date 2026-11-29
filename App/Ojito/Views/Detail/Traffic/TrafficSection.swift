@@ -5,6 +5,7 @@ import OjitoCore
 struct TrafficSection: View {
     let server: ServerConfig
     let traffic: TrafficSummary?
+    var now = Date.now
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -28,7 +29,7 @@ struct TrafficSection: View {
             TrafficDeniedHelp(username: server.username)
         case .available:
             if let traffic, traffic.statuses.total > 0 {
-                TrafficOverview(traffic: traffic)
+                TrafficOverview(traffic: traffic, now: now)
             } else {
                 message("nginx no registró pedidos todavía.", systemImage: "tray")
             }
@@ -72,12 +73,16 @@ private struct TrafficDeniedHelp: View {
 
 private struct TrafficOverview: View {
     let traffic: TrafficSummary
+    let now: Date
 
     var body: some View {
+        let requests = traffic.requestsPerMinute(at: now)
         VStack(alignment: .leading, spacing: 18) {
+            if traffic.isStale(at: now) {
+                StaleNotice(lastActivity: traffic.lastActivity, now: now)
+            }
             HStack(alignment: .top, spacing: 28) {
-                TrafficFigure(title: "Pedidos/min", value: (traffic.minutes.last?.requests).map { "\($0)" } ?? "—",
-                              numeric: Double(traffic.minutes.last?.requests ?? 0))
+                TrafficFigure(title: "Pedidos/min", value: "\(requests)", numeric: Double(requests))
                 TrafficFigure(title: "5xx (5 min)", value: Format.percent(serverErrorPercent), numeric: serverErrorPercent ?? 0,
                               tint: (serverErrorPercent ?? 0) >= ServerHealth.serverErrorPercent ? Theme.Colors.dangerText : Theme.Colors.textPrimary)
                 TrafficFigure(title: "Servido", value: Format.bytes(traffic.bytesServed), numeric: Double(traffic.bytesServed))
@@ -99,10 +104,31 @@ private struct TrafficOverview: View {
     }
 
     private var serverErrorPercent: Double? {
-        guard let last = traffic.minutes.last?.date else { return nil }
-        let window = traffic.window(ServerHealth.serverErrorWindow, endingAt: last + 59)
+        let window = traffic.window(ServerHealth.serverErrorWindow, endingAt: now)
         guard window.requests > 0 else { return nil }
         return Double(window.serverErrors * 100) / Double(window.requests)
+    }
+}
+
+private struct StaleNotice: View {
+    let lastActivity: Date?
+    let now: Date
+
+    var body: some View {
+        Label {
+            Text(message)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "clock.badge.exclamationmark")
+                .foregroundStyle(Theme.Colors.warn)
+        }
+        .font(Theme.Fonts.caption)
+        .foregroundStyle(Theme.Colors.textSecondary)
+    }
+
+    private var message: String {
+        guard let lastActivity else { return "nginx no registró pedidos recientes: los datos de abajo pueden ser viejos." }
+        return "Sin pedidos desde hace \(Format.elapsed(since: lastActivity, now: now)): los datos de abajo son de antes."
     }
 }
 

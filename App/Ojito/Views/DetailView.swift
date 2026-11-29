@@ -70,7 +70,7 @@ private struct DetailBottomSections: View {
                 }
             }
             ProcessesSection(processes: snapshot?.processes)
-            TrafficSection(server: server, traffic: snapshot?.traffic)
+            TrafficSection(server: server, traffic: snapshot?.traffic, now: snapshot?.timestamp ?? .now)
         }
     }
 
