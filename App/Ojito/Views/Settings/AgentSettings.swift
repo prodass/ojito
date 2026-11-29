@@ -30,11 +30,16 @@ struct AgentSettings: View {
                                 .foregroundStyle(Theme.Colors.ok)
                         }
                     } else {
-                        Label("No encontrado", systemImage: "exclamationmark.triangle.fill")
+                        Label(agent.customPathIsInvalid ? "Ruta inválida" : "No encontrado", systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(Theme.Colors.warnText)
                     }
                 }
-                if agent.claudeLocation == nil {
+                if agent.customPathIsInvalid {
+                    Text("La ruta elegida no existe o no es un ejecutable, así que el agente no va a correr. Corregila o tocá «Detectar» para buscarlo automáticamente.")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.warnText)
+                        .transition(.opacity)
+                } else if agent.claudeLocation == nil {
                     Text("Instalá Claude Code desde code.claude.com e iniciá sesión con tu suscripción. Ojito lo busca en ~/.local/bin, /opt/homebrew/bin, /usr/local/bin y ~/.claude/local.")
                         .font(Theme.Fonts.caption)
                         .foregroundStyle(Theme.Colors.textSecondary)

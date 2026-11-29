@@ -73,6 +73,10 @@ final class AgentStore {
         preferences.claudePath
     }
 
+    var customPathIsInvalid: Bool {
+        ClaudeLocator.isSet(preferences.claudePath) && claudeLocation == nil
+    }
+
     func setClaudePath(_ path: String?) {
         let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines)
         update { $0.claudePath = trimmed?.isEmpty == false ? trimmed : nil }
