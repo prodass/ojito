@@ -11,7 +11,8 @@ Un solo usuario (yo), con entre 2 y 15 VPS Linux en varios proveedores, con Dock
 ## Alcance v1
 
 ### Servidores
-- Alta, edición y baja de servidores: nombre, host/IP, puerto, usuario, autenticación (llave privada o agente SSH), proveedor opcional y token de API del proveedor opcional.
+- Alta, edición y baja de servidores: nombre, host/IP, puerto, usuario, autenticación (llave privada o agente SSH), proveedor opcional y token de API del proveedor opcional. El alta puede importar un host de `~/.ssh/config` (HostName, User, Port, IdentityFile e Include; los bloques `Match` y los saltos `ProxyJump`/`ProxyCommand` no se ejecutan ni se soportan).
+- Modo demo con servidores de ejemplo mientras no haya servidores propios; se puede apagar en Ajustes › General (`--mock` lo fuerza igual).
 - Probar la conexión al guardar.
 - Credenciales y tokens en Keychain.
 

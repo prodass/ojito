@@ -11,6 +11,7 @@ final class MonitorStore {
     private(set) var terminalPool: SSHConnectionPool?
     private(set) var logs: any LogStreaming
     private(set) var isDemo: Bool
+    private(set) var showsDemo: Bool
     private(set) var persistenceError: String?
 
     @ObservationIgnored private let repository: ServerRepository?
@@ -44,11 +45,14 @@ final class MonitorStore {
         self.forcedDemo = forcedDemo
         self.notifiesInDemo = notifiesInDemo
         self.persistenceError = persistenceError
-        let demo = Self.demo()
-        monitor = demo.monitor
-        actions = demo.actions
-        logs = demo.logs
-        isDemo = true
+        let showsDemo = defaults.map(Self.loadShowsDemo) ?? true
+        self.showsDemo = showsDemo
+        let wantsDemo = forcedDemo || showsDemo
+        let sample = Self.sample(showingDemo: wantsDemo)
+        monitor = sample.monitor
+        actions = sample.actions
+        logs = sample.logs
+        isDemo = wantsDemo
         if let defaults { apply(MonitorPreferences.load(from: defaults)) }
         if !forcedDemo, !configured.isEmpty { switchToLive() }
         wireNotifications()
@@ -124,6 +128,19 @@ final class MonitorStore {
         guard next != preferences else { return }
         apply(next)
         if let defaults { next.save(to: defaults) }
+    }
+
+    private static let showsDemoKey = "showsDemo"
+
+    private static func loadShowsDemo(from defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: showsDemoKey) as? Bool ?? true
+    }
+
+    func setShowsDemo(_ shows: Bool) {
+        guard shows != showsDemo else { return }
+        showsDemo = shows
+        defaults?.set(shows, forKey: Self.showsDemoKey)
+        applyConfigured()
     }
 
     private func apply(_ preferences: MonitorPreferences) {
@@ -240,12 +257,15 @@ final class MonitorStore {
         return repository
     }
 
+    private var isLive: Bool { terminalPool != nil }
+
+    private var wantsDemo: Bool { forcedDemo || showsDemo }
+
     private func applyConfigured() {
-        if isDemo {
-            if !forcedDemo, !configured.isEmpty { switchToLive() }
-        } else {
-            monitor.setServers(configured)
-            if configured.isEmpty { switchToDemo() }
+        if !forcedDemo, !configured.isEmpty {
+            if isLive { monitor.setServers(configured) } else { switchToLive() }
+        } else if isLive || isDemo != wantsDemo {
+            switchToSample()
         }
     }
 
@@ -266,16 +286,17 @@ final class MonitorStore {
         }
     }
 
-    private func switchToDemo() {
-        let demo = Self.demo()
-        replaceMonitor(demo.monitor, actions: demo.actions, logs: demo.logs, statsSource: nil, servers: MockMetricsSource.servers, isDemo: true)
+    private func switchToSample() {
+        let sample = Self.sample(showingDemo: wantsDemo)
+        replaceMonitor(sample.monitor, actions: sample.actions, logs: sample.logs, statsSource: nil,
+                       servers: sample.monitor.servers, isDemo: wantsDemo)
         terminalPool = nil
     }
 
-    private static func demo() -> (monitor: ServerMonitor, actions: any ServerActions, logs: any LogStreaming) {
+    private static func sample(showingDemo: Bool) -> (monitor: ServerMonitor, actions: any ServerActions, logs: any LogStreaming) {
         let mock = MockMetricsSource()
         let monitor = ServerMonitor(source: mock)
-        monitor.setServers(MockMetricsSource.servers)
+        monitor.setServers(showingDemo ? MockMetricsSource.servers : [])
         return (monitor, mock, MockLogStream())
     }
 

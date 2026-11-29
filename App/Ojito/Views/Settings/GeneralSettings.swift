@@ -31,6 +31,18 @@ struct GeneralSettings: View {
             }
 
             Section {
+                Toggle("Mostrar la demo cuando no hay servidores", isOn: Binding(
+                    get: { store.showsDemo },
+                    set: { store.setShowsDemo($0) }))
+            } header: {
+                Text("Modo demo")
+            } footer: {
+                Text("La demo muestra servidores de ejemplo. Se apaga sola cuando agregás tu primer servidor.")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Section {
                 Picker("Servidor abierto en el detalle", selection: Binding(get: { store.preferences.fastSeconds }, set: { store.fastInterval = .seconds($0) })) {
                     ForEach(Self.fastOptions, id: \.self) { Text(Format.interval(seconds: $0)).tag($0) }
                 }

@@ -40,7 +40,9 @@ struct ServerGrid: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+        if store.servers.isEmpty {
+            EmptyState(title: "Sin servidores", systemImage: "server.rack", message: "Agregá tu primer servidor en Ajustes › Servidores.")
+        } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
             EmptyState(title: "Sin resultados", systemImage: "magnifyingglass", message: "Ningún servidor coincide con «\(query)».")
         } else if filter == .alerts {
             EmptyState(title: "Sin alertas", systemImage: "checkmark.seal", message: "Todos los servidores están en línea.", tint: Theme.Colors.ok)

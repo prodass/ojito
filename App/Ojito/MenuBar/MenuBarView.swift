@@ -173,7 +173,13 @@ private struct ServerRowList: View {
     let onSelect: (UUID) -> Void
 
     var body: some View {
-        if servers.count > MenuBarMetrics.maxVisibleRows {
+        if servers.isEmpty {
+            Text("Sin servidores. Agregalos en Ajustes.")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+        } else if servers.count > MenuBarMetrics.maxVisibleRows {
             ScrollView {
                 rows
             }

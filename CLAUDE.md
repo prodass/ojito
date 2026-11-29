@@ -72,7 +72,7 @@ Ojito tiene que verse excelente y moverse fluido sin pesar. Muchas animaciones y
 - **Respetá tu carpeta.** Cada tarea en `docs/tasks/` dice qué carpetas le pertenecen. No edites archivos de otra tarea (evita conflictos entre worktrees).
 - **TDD** en `OjitoCore`: test rojo → implementación → verde → refactor. La UI no lleva tests unitarios, se valida contra los mockups.
 - Concurrencia: Swift 6 strict concurrency. Modelos `Sendable`, transporte como `actor`, estado de UI en `@MainActor @Observable`.
-- La UI siempre arranca con `MockMetricsSource` si no hay servidores configurados (`--mock` también lo fuerza).
+- Sin servidores configurados, la UI arranca con `MockMetricsSource` salvo que el usuario apague la demo en Ajustes (`--mock` la fuerza siempre).
 - Nada de secretos en logs, tests ni fixtures (IPs de documentación: 203.0.113.0/24, 198.51.100.0/24).
 - Textos de la UI en español rioplatense.
 - Todo comando remoto que interpole un nombre (contenedor, servicio, unidad) pasa por `ShellQuote`. Nunca concatenes strings de shell a mano.
