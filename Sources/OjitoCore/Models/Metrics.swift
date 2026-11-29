@@ -19,6 +19,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
     public var processes: [ProcessUsage]?
     public var traffic: TrafficSummary?
     public var dockerTimedOut: Bool
+    public var sectionDates: [MetricSection: Date]
 
     public init(
         serverID: UUID,
@@ -35,7 +36,8 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         services: [ServiceInfo],
         processes: [ProcessUsage]? = nil,
         traffic: TrafficSummary? = nil,
-        dockerTimedOut: Bool = false
+        dockerTimedOut: Bool = false,
+        sections: Set<MetricSection> = Set(MetricSection.allCases)
     ) {
         self.serverID = serverID
         self.timestamp = timestamp
@@ -52,6 +54,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         self.processes = processes
         self.traffic = traffic
         self.dockerTimedOut = dockerTimedOut
+        self.sectionDates = Dictionary(uniqueKeysWithValues: sections.map { ($0, timestamp) })
     }
 
     /// Disco del punto de montaje raíz, o el más lleno si no hay "/".
@@ -109,7 +112,7 @@ public struct ContainerInfo: Identifiable, Hashable, Codable, Sendable {
     public var name: String
     public var image: String
     public var state: State
-    /// Solo disponibles en el poll `.full`.
+    /// Solo disponibles cuando el poll incluye la sección `stats`.
     public var cpuPercent: Double?
     public var memoryBytes: UInt64?
     public var restartCount: Int?
@@ -152,4 +155,55 @@ public struct ProcessUsage: Identifiable, Hashable, Codable, Sendable {
 /// `.light` omite `docker stats` (lento). `.full` lo incluye.
 public enum PollMode: Sendable {
     case light, full
+}
+
+public enum MetricSection: String, CaseIterable, Hashable, Codable, Sendable {
+    case core, disk, os, docker, restarts, services, processes, nginx, stats
+}
+
+extension MetricsSnapshot {
+    public func merging(_ update: MetricsSnapshot) -> MetricsSnapshot {
+        var merged = self
+        merged.timestamp = update.timestamp
+        let sections = Set(update.sectionDates.keys)
+        if sections.contains(.core) {
+            merged.cpuPercent = update.cpuPercent
+            merged.load = update.load
+            merged.memory = update.memory
+            merged.swap = update.swap
+            merged.network = update.network
+            merged.uptime = update.uptime
+        }
+        if sections.contains(.disk) { merged.disks = update.disks }
+        if sections.contains(.os) { merged.osName = update.osName }
+        if sections.contains(.services) { merged.services = update.services }
+        if sections.contains(.processes) { merged.processes = update.processes }
+        if sections.contains(.nginx) { merged.traffic = update.traffic }
+        if sections.contains(.docker) {
+            merged.containers = update.containers.map {
+                Self.carrying(containers ?? [], into: $0, restarts: !sections.contains(.restarts), stats: !sections.contains(.stats))
+            }
+            merged.dockerTimedOut = update.dockerTimedOut
+        }
+        merged.sectionDates.merge(update.sectionDates) { _, newer in newer }
+        return merged
+    }
+
+    private static func carrying(_ previous: [ContainerInfo], into current: [ContainerInfo], restarts: Bool, stats: Bool) -> [ContainerInfo] {
+        guard restarts || stats else { return current }
+        let before = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return current.map { container in
+            guard let old = before[container.id] else { return container }
+            var kept = container
+            if restarts {
+                kept.restartCount = old.restartCount
+                kept.startedAt = old.startedAt
+            }
+            if stats {
+                kept.cpuPercent = old.cpuPercent
+                kept.memoryBytes = old.memoryBytes
+            }
+            return kept
+        }
+    }
 }
