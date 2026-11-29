@@ -10,6 +10,28 @@ has() {
     command -v "$1" >/dev/null 2>&1
 }
 
+limit() {
+    seconds=$1
+    shift
+    if has timeout; then
+        timeout "$seconds" "$@"
+        return
+    fi
+    "$@" &
+    worker=$!
+    (
+        trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+        sleep "$seconds" &
+        nap=$!
+        wait "$nap" && kill "$worker" 2>/dev/null
+    ) >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$worker"
+    outcome=$?
+    kill "$watchdog" 2>/dev/null
+    return $outcome
+}
+
 section STAT
 grep '^cpu ' /proc/stat 2>/dev/null
 
@@ -20,7 +42,7 @@ section MEMINFO
 cat /proc/meminfo 2>/dev/null
 
 section DF
-df -P -B1 -x tmpfs -x devtmpfs -x overlay 2>/dev/null || df -Pk 2>/dev/null
+limit 2 df -P -B1 -x tmpfs -x devtmpfs -x overlay 2>/dev/null || limit 2 df -Pk 2>/dev/null
 
 section NETDEV
 cat /proc/net/dev 2>/dev/null
@@ -32,19 +54,22 @@ section OS
 grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
 
 section DOCKER
-if has docker && containers=$(docker ps -a --format '{{json .}}' 2>/dev/null); then
+docker_ok=false
+if has docker && containers=$(limit 2 docker ps -a --format '{{json .}}' 2>/dev/null); then
+    docker_ok=true
     echo available
     [ -n "$containers" ] && printf '%s\n' "$containers"
 fi
 
 section DOCKERSTATS
-if [ "$mode" = full ] && has docker && [ -n "${OJITO_STATS:-}" ]; then
-    printf '%s\n' "$OJITO_STATS" | xargs docker stats --no-stream --format '{{json .}}' 2>/dev/null
+if [ "$mode" = full ] && [ "$docker_ok" = true ] && [ -n "${OJITO_STATS:-}" ]; then
+    limit 6 docker stats --no-stream --format '{{json .}}' $OJITO_STATS 2>/dev/null
 fi
 
 section DOCKERRESTARTS
-if has docker; then
-    docker ps -aq 2>/dev/null | xargs docker inspect --format '{{.Id}} {{.RestartCount}} {{.State.StartedAt}}' 2>/dev/null
+if [ "$docker_ok" = true ] && [ -n "$containers" ]; then
+    ids=$(printf '%s\n' "$containers" | sed -n 's/.*"ID":"\([0-9a-f]*\)".*/\1/p')
+    [ -n "$ids" ] && limit 2 docker inspect --format '{{.Id}} {{.RestartCount}} {{.State.StartedAt}}' $ids 2>/dev/null
 fi
 
 if [ "$mode" = full ]; then
