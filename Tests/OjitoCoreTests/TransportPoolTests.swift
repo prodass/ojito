@@ -1,0 +1,212 @@
+import Foundation
+import Testing
+@testable import OjitoCore
+
+@Suite("SSHConnectionPool")
+struct TransportPoolTests {
+    let conector: FakeConnector
+    let reloj = FakeClock()
+    let servidor = ServerConfig.prueba()
+
+    init() {
+        conector = FakeConnector()
+    }
+
+    private func pool(_ conector: FakeConnector? = nil) -> SSHConnectionPool {
+        let conector = conector ?? self.conector
+        let reloj = self.reloj
+        return SSHConnectionPool(connect: { try await conector.connect($0) }, now: { reloj.now() })
+    }
+
+    @Test func reutilizaLaConexionEntreComandos() async throws {
+        let pool = pool()
+
+        let primero = try await pool.run("uptime", stdin: nil, on: servidor)
+        let segundo = try await pool.run("df", stdin: "datos", on: servidor)
+
+        #expect(primero == CommandResult(stdout: "ok", stderr: "", exitCode: 0))
+        #expect(segundo.exitCode == 0)
+        #expect(conector.intentos == 1)
+        #expect(conector.sesiones.first?.comandos.map(\.0) == ["uptime", "df"])
+        #expect(conector.sesiones.first?.comandos.last?.1 == "datos")
+    }
+
+    @Test func comandosConcurrentesCompartenElIntentoDeConexion() async throws {
+        let lento = FakeConnector(demora: .milliseconds(50))
+        let pool = pool(lento)
+        let servidor = self.servidor
+
+        async let a = pool.run("a", stdin: nil, on: servidor)
+        async let b = pool.run("b", stdin: nil, on: servidor)
+        _ = try await (a, b)
+
+        #expect(lento.intentos == 1)
+    }
+
+    @Test func devuelveElCodigoDeSalidaSinFallar() async throws {
+        let fallido = CommandResult(stdout: "", stderr: "no such unit", exitCode: 5)
+        conector.encolar(.sesion(FakeSession(.responde(fallido))))
+
+        let resultado = try await pool().run("systemctl restart x", stdin: nil, on: servidor)
+
+        #expect(resultado == fallido)
+    }
+
+    @Test func reconectaSiLaSesionSeCayo() async throws {
+        let pool = pool()
+        _ = try await pool.run("uno", stdin: nil, on: servidor)
+        conector.sesiones[0].caer()
+
+        _ = try await pool.run("dos", stdin: nil, on: servidor)
+
+        #expect(conector.intentos == 2)
+        #expect(conector.sesiones[1].comandos.map(\.0) == ["dos"])
+    }
+
+    @Test func reconectaSiCambiaLaConfiguracion() async throws {
+        let pool = pool()
+        _ = try await pool.run("uno", stdin: nil, on: servidor)
+        var editado = servidor
+        editado.host = "203.0.113.20"
+
+        _ = try await pool.run("dos", stdin: nil, on: editado)
+
+        #expect(conector.intentos == 2)
+        #expect(conector.sesiones[0].cerrada)
+    }
+
+    @Test func unFalloDelCanalDescartaLaSesion() async throws {
+        conector.encolar(.sesion(FakeSession(.fallaElCanal)))
+        let pool = pool()
+
+        await #expect(throws: ActionError.notConnected) {
+            try await pool.run("uno", stdin: nil, on: servidor)
+        }
+        _ = try await pool.run("dos", stdin: nil, on: servidor)
+
+        #expect(conector.intentos == 2)
+        #expect(conector.sesiones[0].cerrada)
+    }
+
+    @Test func timeoutCortaElComandoYCierraLaSesion() async throws {
+        conector.encolar(.sesion(FakeSession(.seCuelga)))
+        let pool = pool()
+        let inicio = ContinuousClock.now
+
+        await #expect(throws: ActionError.timeout) {
+            try await pool.run("docker stats", stdin: nil, on: servidor, timeout: .milliseconds(50))
+        }
+
+        #expect(ContinuousClock.now - inicio < .seconds(2))
+        #expect(conector.sesiones[0].cerrada)
+        _ = try await pool.run("uptime", stdin: nil, on: servidor)
+        #expect(conector.intentos == 2)
+    }
+
+    @Test func backoffExponencialFallaRapidoEntreIntentos() async throws {
+        let caido = FakeConnector([.error(ActionError.notConnected), .error(ActionError.notConnected)])
+        let pool = pool(caido)
+
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(caido.intentos == 1)
+
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(caido.intentos == 1)
+
+        reloj.avanzar(.seconds(1))
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(caido.intentos == 2)
+
+        reloj.avanzar(.seconds(1))
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(caido.intentos == 2)
+
+        reloj.avanzar(.seconds(1))
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+        #expect(caido.intentos == 3)
+    }
+
+    @Test func elBackoffEsPorServidor() async throws {
+        let mixto = FakeConnector([.error(ActionError.notConnected)])
+        let pool = pool(mixto)
+
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        _ = try await pool.run("a", stdin: nil, on: .prueba(host: "198.51.100.7"))
+
+        #expect(mixto.intentos == 2)
+    }
+
+    @Test func unaConexionExitosaReiniciaElBackoff() async throws {
+        let inestable = FakeConnector([.error(ActionError.notConnected), .error(ActionError.notConnected)])
+        let pool = pool(inestable)
+
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        reloj.avanzar(.seconds(1))
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        reloj.avanzar(.seconds(2))
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+        inestable.sesiones[0].caer()
+        inestable.encolar(.error(ActionError.notConnected))
+
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        reloj.avanzar(.seconds(1))
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+
+        #expect(inestable.intentos == 5)
+    }
+
+    @Test func losErroresDeConfiguracionNoEntranEnBackoff() async throws {
+        let agente = ActionError.unsupported("agente")
+        let sinSoporte = FakeConnector([.error(agente), .error(agente)])
+        let pool = pool(sinSoporte)
+
+        await #expect(throws: agente) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: agente) { try await pool.run("a", stdin: nil, on: servidor) }
+
+        #expect(sinSoporte.intentos == 2)
+    }
+
+    @Test func propagaLosErroresTipadosDeLaConexion() async throws {
+        let rechazo = ActionError.permissionDenied("rechazada")
+        let cambio = HostKeyMismatchError(host: "203.0.113.10", port: 22, expected: "SHA256:a", actual: "SHA256:b")
+        let conector = FakeConnector([.error(rechazo), .error(cambio), .error(FallaDeTransporte())])
+        let pool = pool(conector)
+
+        await #expect(throws: rechazo) { try await pool.run("a", stdin: nil, on: servidor) }
+        reloj.avanzar(.seconds(1))
+        await #expect(throws: cambio) { try await pool.run("a", stdin: nil, on: servidor) }
+        reloj.avanzar(.seconds(2))
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+    }
+
+    @Test func disconnectCierraLaSesionYLimpiaElBackoff() async throws {
+        let pool = pool()
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+
+        await pool.disconnect(servidor.id)
+        #expect(conector.sesiones[0].cerrada)
+
+        conector.encolar(.error(ActionError.notConnected))
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        await pool.disconnect(servidor.id)
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+
+        #expect(conector.intentos == 3)
+    }
+
+    @Test func elCollectorViajaPorStdinConLosServiciosDelServidor() async throws {
+        var servidor = servidor
+        servidor.monitoredServices = ["docker", "nginx"]
+
+        _ = try await pool().runCollector(.full, on: servidor)
+
+        let comando = try #require(conector.sesiones.first?.comandos.first)
+        #expect(comando.0 == "sh -s -- 'full' 'docker' 'nginx'")
+        #expect(comando.1 == (try CollectorInvocation.script()))
+    }
+
+    @Test(arguments: [(1, 1), (2, 2), (3, 4), (4, 8), (5, 16), (6, 30), (12, 30), (80, 30)])
+    func esperaEntreReintentos(fallos: Int, segundos: Int) {
+        #expect(ConnectionBackoff.delay(afterFailures: fallos) == .seconds(segundos))
+    }
+}

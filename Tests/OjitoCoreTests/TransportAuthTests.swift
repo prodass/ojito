@@ -1,0 +1,151 @@
+import Foundation
+import Testing
+@testable import OjitoCore
+
+@Suite("Autenticación SSH")
+struct TransportAuthTests {
+    let id = UUID()
+
+    private func servidor(_ auth: AuthMethod) -> ServerConfig {
+        ServerConfig(id: id, name: "prueba", host: "203.0.113.10", auth: auth)
+    }
+
+    private func store(_ secretos: [CredentialKey.Kind: String]) -> InMemoryCredentialStore {
+        InMemoryCredentialStore(Dictionary(uniqueKeysWithValues: secretos.map { (CredentialKey(serverID: id, kind: $0), $1) }))
+    }
+
+    @Test func agenteSSHNoEstaSoportado() {
+        #expect {
+            try SSHCredentialResolver.resolve(servidor(.sshAgent), store: store([:]))
+        } throws: { error in
+            guard case ActionError.unsupported(let mensaje) = error else { return false }
+            return mensaje.contains("agente SSH")
+        }
+    }
+
+    @Test func contrasenaDesdeElStore() throws {
+        let credencial = try SSHCredentialResolver.resolve(servidor(.password), store: store([.password: "s3creta"]))
+        #expect(credencial == .password("s3creta"))
+    }
+
+    @Test func contrasenaFaltanteEsPermisoDenegado() {
+        #expect(throws: ActionError.permissionDenied("Falta la contraseña en el Llavero.")) {
+            try SSHCredentialResolver.resolve(servidor(.password), store: store([:]))
+        }
+    }
+
+    @Test func llaveEnKeychainConPassphraseOpcional() throws {
+        let sinFrase = try SSHCredentialResolver.resolve(servidor(.privateKeyInKeychain), store: store([.privateKey: "PEM"]))
+        let conFrase = try SSHCredentialResolver.resolve(
+            servidor(.privateKeyInKeychain),
+            store: store([.privateKey: "PEM", .passphrase: "frase"])
+        )
+
+        #expect(sinFrase == .privateKey("PEM", passphrase: nil))
+        #expect(conFrase == .privateKey("PEM", passphrase: "frase"))
+    }
+
+    @Test func llaveEnKeychainFaltante() {
+        #expect(throws: ActionError.permissionDenied("Falta la llave privada en el Llavero.")) {
+            try SSHCredentialResolver.resolve(servidor(.privateKeyInKeychain), store: store([:]))
+        }
+    }
+
+    @Test func llaveEnArchivoExpandeLaVirgulillaYLeePassphrase() throws {
+        let leidos = LecturasDeArchivo()
+        let credencial = try SSHCredentialResolver.resolve(
+            servidor(.privateKeyFile(path: "~/.ssh/id_ed25519")),
+            store: store([.passphrase: "frase"]),
+            readFile: leidos.leer
+        )
+
+        #expect(credencial == .privateKey("PEM:\(NSHomeDirectory())/.ssh/id_ed25519", passphrase: "frase"))
+    }
+
+    @Test func llaveEnArchivoIlegible() {
+        #expect {
+            try SSHCredentialResolver.resolve(
+                servidor(.privateKeyFile(path: "/no/existe")),
+                store: store([:]),
+                readFile: { _ in throw CocoaError(.fileNoSuchFile) }
+            )
+        } throws: { error in
+            guard case ActionError.permissionDenied(let mensaje) = error else { return false }
+            return mensaje.contains("/no/existe")
+        }
+    }
+
+    @Test func unErrorDelLlaveroSeInformaComoPermisoDenegado() {
+        #expect(throws: ActionError.permissionDenied("No se pudo leer el Llavero.")) {
+            try SSHCredentialResolver.resolve(servidor(.password), store: StoreRoto())
+        }
+    }
+}
+
+@Suite("Llaves privadas", .enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/ssh-keygen")))
+struct TransportPrivateKeyTests {
+    @Test(arguments: ["ed25519", "rsa"])
+    func aceptaLlavesOpenSSHSinPassphrase(tipo: String) throws {
+        let llave = try LlaveTemporal(tipo: tipo)
+        _ = try SSHKeyParser.authenticationMethod(username: "root", privateKey: llave.pem, passphrase: nil)
+    }
+
+    @Test(arguments: ["ed25519", "rsa"])
+    func aceptaLlavesCifradasConSuPassphrase(tipo: String) throws {
+        let llave = try LlaveTemporal(tipo: tipo, passphrase: "frase de prueba")
+        _ = try SSHKeyParser.authenticationMethod(username: "root", privateKey: llave.pem, passphrase: "frase de prueba")
+    }
+
+    @Test func passphraseIncorrectaEsPermisoDenegado() throws {
+        let llave = try LlaveTemporal(tipo: "ed25519", passphrase: "correcta")
+        #expect(throws: ActionError.permissionDenied("No se pudo abrir la llave privada. Revisá la passphrase.")) {
+            try SSHKeyParser.authenticationMethod(username: "root", privateKey: llave.pem, passphrase: "otra")
+        }
+    }
+
+    @Test func ecdsaNoEstaSoportada() throws {
+        let llave = try LlaveTemporal(tipo: "ecdsa")
+        #expect {
+            try SSHKeyParser.authenticationMethod(username: "root", privateKey: llave.pem, passphrase: nil)
+        } throws: { error in
+            guard case ActionError.unsupported = error else { return false }
+            return true
+        }
+    }
+
+    @Test func formatoDesconocidoEsPermisoDenegado() {
+        #expect {
+            try SSHKeyParser.authenticationMethod(username: "root", privateKey: "-----BEGIN RSA PRIVATE KEY-----\nxx", passphrase: nil)
+        } throws: { error in
+            guard case ActionError.permissionDenied(let mensaje) = error else { return false }
+            return mensaje.contains("OpenSSH")
+        }
+    }
+}
+
+private final class LecturasDeArchivo: Sendable {
+    func leer(_ ruta: String) throws -> String { "PEM:" + ruta }
+}
+
+private struct StoreRoto: CredentialStore {
+    func set(_ secret: String, for key: CredentialKey) throws { throw KeychainError.unexpectedStatus(-25300) }
+    func get(_ key: CredentialKey) throws -> String? { throw KeychainError.unexpectedStatus(-25308) }
+    func delete(_ key: CredentialKey) throws { throw KeychainError.unexpectedStatus(-25300) }
+}
+
+private struct LlaveTemporal {
+    let pem: String
+
+    init(tipo: String, passphrase: String = "") throws {
+        let directorio = FileManager.default.temporaryDirectory.appending(path: "ojito-key-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directorio, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directorio) }
+        let archivo = directorio.appending(path: "id")
+        let proceso = Process()
+        proceso.executableURL = URL(filePath: "/usr/bin/ssh-keygen")
+        proceso.arguments = ["-q", "-t", tipo, "-N", passphrase, "-C", "", "-f", archivo.path(percentEncoded: false)]
+        try proceso.run()
+        proceso.waitUntilExit()
+        pem = try String(contentsOf: archivo, encoding: .utf8)
+    }
+}
