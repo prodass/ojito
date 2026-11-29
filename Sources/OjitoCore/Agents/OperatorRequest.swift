@@ -61,14 +61,29 @@ public enum OperatorRequest: Equatable, Sendable {
     }
 }
 
+private let fillers: Set<Unicode.Scalar> = ["\u{115F}", "\u{1160}", "\u{2800}", "\u{3164}", "\u{FFA0}"]
+private let maxBlankLines = 3
+
 private func isVisible(_ text: String, allowingLineBreaks: Bool) -> Bool {
-    text.unicodeScalars.allSatisfy { scalar in
+    let scalarsAreVisible = text.unicodeScalars.allSatisfy { scalar in
         if allowingLineBreaks, scalar == "\n" || scalar == "\t" { return true }
+        if fillers.contains(scalar) { return false }
         switch scalar.properties.generalCategory {
+        case .spaceSeparator: return scalar == " "
         case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return false
         default: return true
         }
     }
+    return scalarsAreVisible && !hasBlankRun(text)
+}
+
+private func hasBlankRun(_ text: String) -> Bool {
+    var run = 0
+    for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        run = line.allSatisfy(\.isWhitespace) ? run + 1 : 0
+        if run > maxBlankLines { return true }
+    }
+    return false
 }
 
 public struct OperatorApproval: Identifiable, Equatable, Sendable {
@@ -78,6 +93,8 @@ public struct OperatorApproval: Identifiable, Equatable, Sendable {
 
     public var title: String { request.title }
     public var detail: String { request.detail }
+    public var lineCount: Int { detail.split(separator: "\n", omittingEmptySubsequences: false).count }
+    public var characterCount: Int { detail.count }
 }
 
 public struct OperatorStep: Identifiable, Equatable, Sendable {

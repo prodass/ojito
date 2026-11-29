@@ -34,6 +34,9 @@ public struct AgentInit: Equatable, Sendable {
             guard mcpServers.isEmpty else { return .notIsolated("tiene servidores MCP") }
         case .operator:
             guard tools.allSatisfy({ $0.hasPrefix(Self.operatorToolPrefix) }) else { return .notIsolated("tiene herramientas fuera de Ojito") }
+            guard !tools.contains(Self.operatorToolPrefix + OperatorToolbox.approveTool) else {
+                return .notIsolated("expone la herramienta de aprobación al modelo")
+            }
             guard mcpServers == [Self.operatorServer] else { return .notIsolated("tiene servidores MCP ajenos") }
         }
         return nil

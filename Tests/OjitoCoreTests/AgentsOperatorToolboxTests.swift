@@ -232,6 +232,32 @@ struct AgentsOperatorToolboxTests {
         #expect(approver.requests.count == 1)
     }
 
+    @Test func unComandoConRellenoSeDeniegaSinPreguntar() async throws {
+        let approver = ScriptedApprover([true, true])
+        let box = await toolbox(approver)
+        let padded = ["uptime\n\n\n\n\nrm -rf /tmp/x", "uptime\n \n\t\n  \n\nreboot", "ls\u{3164}\u{3164}; reboot",
+                      "ls\u{00A0}-la", "ls\u{2003}-la", "ls \u{115F}x", "ls \u{2800}x", "ls \u{FFA0}x"]
+
+        for command in padded {
+            let decision = try await approve(box, tool: "run_command", input: ["command": .string(command)])
+            #expect(decision["behavior"] == .string("deny"), "\(command.debugDescription)")
+        }
+        let three = try await approve(box, tool: "run_command", input: ["command": .string("df -h\n\n\n\nfree -m")])
+
+        #expect(three["behavior"] == .string("allow"))
+        #expect(approver.requests.count == 1)
+    }
+
+    @Test func laAprobacionCuentaLineasYCaracteresDelPedido() {
+        let approval = OperatorApproval(serverName: "web", request: .runCommand("df -h\nfree -m"))
+        let single = OperatorApproval(serverName: "web", request: .runCommand("uptime"))
+
+        #expect(approval.lineCount == 2)
+        #expect(approval.characterCount == 13)
+        #expect(single.lineCount == 1)
+        #expect(single.characterCount == 6)
+    }
+
     @Test func approveDeUnaHerramientaAjenaSeDeniegaSinPreguntar() async throws {
         let approver = ScriptedApprover([true])
         let box = await toolbox(approver)

@@ -239,8 +239,8 @@ public enum AgentContext {
                 result = result.replacingOccurrences(of: secret, with: redaction)
             }
         }
-        result = replacingWord(server.host, in: result, caseInsensitive: true)
-        result = replacingWord(server.username, in: result, caseInsensitive: false)
+        result = replacingHost(server.host, in: result)
+        result = replacingWord(server.username, in: result, caseInsensitive: false, minimumLength: 1)
         result = result.replacing(#/\b(?:\d{1,3}\.){3}\d{1,3}\b/#, with: redaction)
         return replacing(ipv6, in: result)
     }
@@ -252,10 +252,23 @@ public enum AgentContext {
         (?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?)(?![0-9A-Za-z:])
         """)
 
-    private static func replacingWord(_ word: String, in text: String, caseInsensitive: Bool) -> String {
+    private static let wordStart = #"(?<![A-Za-z0-9_.\-])"#
+    private static let wordEnd = #"(?![A-Za-z0-9_\-]|\.[A-Za-z0-9])"#
+
+    private static func replacingHost(_ host: String, in text: String) -> String {
+        let host = host.trimmingCharacters(in: .whitespaces)
+        guard host.contains(where: \.isLetter), host.count >= minimumSecretLength else {
+            return replacingWord(host, in: text, caseInsensitive: true)
+        }
+        let pattern = wordStart + #"(?:[A-Za-z0-9\-]+\.)*"# + NSRegularExpression.escapedPattern(for: host) + wordEnd
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+        return replacing(regex, in: text)
+    }
+
+    private static func replacingWord(_ word: String, in text: String, caseInsensitive: Bool, minimumLength: Int = minimumSecretLength) -> String {
         let word = word.trimmingCharacters(in: .whitespaces)
-        guard word.count >= minimumSecretLength else { return text }
-        let pattern = #"(?<![A-Za-z0-9_.\-])"# + NSRegularExpression.escapedPattern(for: word) + #"(?![A-Za-z0-9_\-]|\.[A-Za-z0-9])"#
+        guard word.count >= minimumLength else { return text }
+        let pattern = wordStart + NSRegularExpression.escapedPattern(for: word) + wordEnd
         guard let regex = try? NSRegularExpression(pattern: pattern, options: caseInsensitive ? [.caseInsensitive] : []) else { return text }
         return replacing(regex, in: text)
     }

@@ -145,4 +145,20 @@ struct AgentsContextTests {
         #expect(text.contains("duró 1 h"))
         #expect(!text.contains("deployer"))
     }
+
+    @Test func ocultaSubdominiosDelHost() {
+        let config = ServerConfig(name: "web", host: "prod.example.com", port: 22, username: "deployer", auth: .sshAgent)
+
+        let redacted = AgentContext.redact("db.prod.example.com, PROD.example.com y api.db.prod.example.com; notprod.example.com queda", for: config)
+
+        #expect(redacted == "[oculto], [oculto] y [oculto]; notprod.example.com queda")
+    }
+
+    @Test func ocultaUsuariosCortosComoPalabraCompleta() {
+        let short = ServerConfig(name: "web", host: "203.0.113.10", port: 22, username: "pr", auth: .sshAgent)
+        let single = ServerConfig(name: "web", host: "203.0.113.10", port: 22, username: "u", auth: .sshAgent)
+
+        #expect(AgentContext.redact("entré como pr; prod y pr-1 siguen", for: short) == "entré como [oculto]; prod y pr-1 siguen")
+        #expect(AgentContext.redact("u ejecutó uptime", for: single) == "[oculto] ejecutó uptime")
+    }
 }

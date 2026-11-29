@@ -128,6 +128,13 @@ struct AgentsOperatorInitTests {
         #expect(none.violation(for: .operator) == .notIsolated("tiene servidores MCP ajenos"))
     }
 
+    @Test func laHerramientaDeAprobacionVisibleParaElModeloFrena() {
+        var config = isolated
+        config.tools = ["mcp__ojito__run_command", "mcp__ojito__approve"]
+
+        #expect(config.violation(for: .operator) == .notIsolated("expone la herramienta de aprobación al modelo"))
+    }
+
     @Test func otroModoDePermisosFrena() {
         var config = isolated
         config.permissionMode = "bypassPermissions"
