@@ -298,7 +298,10 @@ if wants recorder; then
                 *.gz) gzip -dc "$recorder_file" ;;
                 *) cat "$recorder_file" ;;
             esac
-        done 2>/dev/null | awk -v since="${OJITO_RECORDER_SINCE:-0}" -v max="${OJITO_RECORDER_MAX:-30}" '$1 ~ /^[0-9]+$/ && $2 + 0 > since + 0 { if (++n <= max) print } END { print "R", n + 0 }'
+            [ $? -gt 128 ] && break
+        done 2>/dev/null | awk -v since="${OJITO_RECORDER_SINCE:-0}" -v max="${OJITO_RECORDER_MAX:-30}" '
+            $1 ~ /^[0-9]+$/ && $2 + 0 > since + 0 { if (++n > max + 0) exit; print }
+            END { print "R", n + 0 }'
     else
         echo absent
     fi
