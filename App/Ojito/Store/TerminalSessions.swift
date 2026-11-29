@@ -7,6 +7,7 @@ import OjitoCore
 final class TerminalSessions {
     private(set) var dialer: TerminalDialer?
     private var connections: [UUID: TerminalConnection] = [:]
+    private var windowed: Set<UUID> = []
     @ObservationIgnored private var terminationObserver: NotificationCenter.ObservationToken?
 
     init() {
@@ -19,6 +20,18 @@ final class TerminalSessions {
 
     func connection(for id: UUID) -> TerminalConnection? {
         connections[id]
+    }
+
+    func isWindowed(_ id: UUID) -> Bool {
+        windowed.contains(id)
+    }
+
+    func setWindowed(_ id: UUID, _ isWindowed: Bool) {
+        if isWindowed {
+            windowed.insert(id)
+        } else {
+            windowed.remove(id)
+        }
     }
 
     func open(_ server: ServerConfig) {
