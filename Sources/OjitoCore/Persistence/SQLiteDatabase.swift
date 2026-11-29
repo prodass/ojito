@@ -29,7 +29,7 @@ final class SQLiteDatabase {
             throw Failure(code: code, message: message)
         }
         connection = handle
-        sqlite3_busy_timeout(handle, 250)
+        sqlite3_busy_timeout(handle, 5_000)
     }
 
     deinit {

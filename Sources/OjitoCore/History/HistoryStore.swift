@@ -86,8 +86,9 @@ public actor HistoryStore {
 
     public func record(_ snapshot: MetricsSnapshot, sections: Set<MetricSection>) {
         let server = snapshot.serverID
-        guard !forgotten.contains(server), status == .ready,
-              let time = Self.seconds(snapshot.timestamp) else { return }
+        guard status == .ready else { return }
+        retryPendingDeletes()
+        guard !forgotten.contains(server), let time = Self.seconds(snapshot.timestamp) else { return }
         defer { maintainIfDue() }
         if let latest = recorderCursor(server: server), time <= latest + Self.tenMinuteSeconds {
             servers[server]?.bucket = nil
@@ -116,7 +117,9 @@ public actor HistoryStore {
     }
 
     public func recordRecorder(_ lines: [RecorderLine], server: UUID) {
-        guard !lines.isEmpty, !forgotten.contains(server), status == .ready else { return }
+        guard status == .ready else { return }
+        retryPendingDeletes()
+        guard !lines.isEmpty, !forgotten.contains(server) else { return }
         defer { maintainIfDue() }
         var didImport = false
         let imported: Void? = access { database in
@@ -221,7 +224,14 @@ public actor HistoryStore {
             servers[id] = nil
             pendingDeletes.insert(id)
         }
-        guard pendingDeletes.contains(id) else { return }
+        if pendingDeletes.contains(id) { delete(id) }
+    }
+
+    private func retryPendingDeletes() {
+        for id in pendingDeletes { delete(id) }
+    }
+
+    private func delete(_ id: UUID) {
         if access({ database in
             try database.transaction {
                 let server: [SQLiteDatabase.Value] = [.text(id.uuidString)]
@@ -375,7 +385,7 @@ public actor HistoryStore {
     private func maintainIfDue() {
         let date = now()
         guard let lastMaintenance, date.timeIntervalSince(lastMaintenance) >= 3600 else { return }
-        for id in pendingDeletes { forget(id) }
+        retryPendingDeletes()
         let complete: Void? = access { try Self.maintain($0, at: date) }
         if complete != nil { self.lastMaintenance = date }
     }
