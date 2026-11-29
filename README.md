@@ -8,7 +8,7 @@ App nativa de macOS para ver en tiempo real el estado de tus VPS y actuar sobre 
 - Plan y tareas por worktree: `docs/PLAN.md`, `docs/tasks/`
 
 ## Requisitos
-- macOS 14+
+- macOS 27+
 - Xcode (con Swift 6) seleccionado como toolchain: `sudo xcode-select -s /Applications/Xcode.app`. Con solo Command Line Tools la app no compila.
 - XcodeGen: `brew install xcodegen`.
 

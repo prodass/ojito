@@ -41,6 +41,23 @@ W5 va después de W4 para reusar `App/Views/Components/` (`StatusDot`, `UsageBar
 - No se tocaron carpetas ajenas.
 - PR contra `main` con la plantilla de arriba.
 
+## Ejecución en Orca
+Para arrancar en una sesión nueva: «Arrancá la ola 1 de Ojito según `docs/PLAN.md` § Ejecución en Orca».
+
+1. La sesión principal orquesta desde `main`: carga la skill `orchestration` y lanza un worker de Orca por tarea, cada uno en su worktree desde `main`, con el prompt «Ejecutá la tarea `docs/tasks/<ID>.md`» y el modelo de la tabla.
+2. Olas: W1–W4 en paralelo → W5 (cuando W4 esté mergeada) e I1a (cuando estén W1–W3) → I1b → I1c → R1 → V1.
+3. Al terminar un worker, el orquestador revisa que el diff no salga de las carpetas de la tarea y que build, tests y `bundle.sh` estén en verde, y le pide al usuario el OK para mergear a `main`.
+4. Sin remoto de GitHub, cada worker commitea en su rama y el merge es local. Con remoto, se trabaja con PRs.
+
+| Tarea | Modelo | Por qué |
+|---|---|---|
+| W1, W3, W5, I1c | sonnet | implementación acotada con contratos ya decididos |
+| W2, I1a | opus | SSH, credenciales, host keys e inyección de comandos |
+| I1b | opus | concurrencia: polling, cancelación, sueño/despertar |
+| W4 | opus | define la identidad visual y el sistema de animación que reusan W5 y V1 |
+| R1 | opus | jueces |
+| V1 | sonnet | comparación contra mockups y medición con Instruments |
+
 ## Hitos
 - **M1 (después de las olas 1 y 2):** la app corre con datos mock, la UI completa y el Core lee servidores reales.
 - **M2 (después de I1c):** monitorea servidores reales por SSH con alertas y se configura desde la app.

@@ -63,3 +63,37 @@ Números siempre con `.monospacedDigit()`.
 - Card caída: reemplaza las métricas por el bloque rojo con «Encender» (solo si hay proveedor configurado) y «Reintentar conexión».
 - Ícono de la barra de menú: SF Symbol `server.rack` más un punto con el peor estado (oculto si todo está en línea).
 - «En vivo · actualizado hace N s»: el punto se pone gris si pasaron más de 3 intervalos sin datos.
+
+## Materiales (macOS 27)
+- **Liquid Glass para el chrome:** toolbar, sidebar (lo da `NavigationSplitView`), popover y botones de acción (`.buttonStyle(.glass)`, `.glassProminent` para el primario). Vidrios vecinos van juntos en un `GlassEffectContainer`: se dibujan en un solo pase y se funden al aparecer o desaparecer.
+- **El contenido denso va sobre sólido:** cards, tablas y gráficos usan los fondos de `Theme`, que son más legibles y más baratos. Nunca vidrio sobre vidrio.
+- Los mockups mandan en jerarquía, medidas, textos y colores de estado. Los materiales evolucionan a Liquid Glass solo donde dice arriba.
+
+## Movimiento y rendimiento
+Muchas animaciones, todas medidas y baratas. Se usan los tokens de `Theme.Motion` y ningún valor suelto.
+
+| Momento | Efecto | Token |
+|---|---|---|
+| Número que cambia (CPU, RAM, tasas, contadores) | `.contentTransition(.numericText(value:))` | `state` |
+| Barra de uso | ancho y color interpolados | `state` |
+| Cambio de estado (punto, badge) | color + `.contentTransition(.symbolEffect(.replace))` | `state` |
+| Servidor caído | `.symbolEffect(.pulse)` en el punto, solo mientras se ve | sistema |
+| Alerta nueva | `.symbolEffect(.bounce)` una vez en el ícono | sistema |
+| Hover de card | `scaleEffect(1.01)` + sombra suave | `tap` |
+| Aparición de cards y filas | opacidad + escala 0,98, escalonado con `Motion.stagger` | `layout` |
+| Bloque rojo de caído / métricas | transición `.blurReplace` | `state` |
+| Gráficos | entra el punto nuevo; la serie no se re-anima entera | `state` |
+| Acción en curso (reiniciar, reboot) | `.symbolEffect(.rotate)` en el botón; al terminar, `.bounce` + `.sensoryFeedback(.success)` | `emphasis` |
+| Popover y sheets | transiciones del sistema | sistema |
+
+**Presupuestos** (se miden en V1 y en cada PR que toque `App/`):
+- Ventana cerrada, en reposo: < 2% de CPU. Dashboard abierto y quieto: < 5%. RAM: < 150 MB con 4 servidores.
+- Animaciones y scroll sin hitches a 120 Hz (Instruments, plantilla SwiftUI).
+
+**Reglas:**
+- Nada animándose en vistas ocultas. `repeatForever` y `phaseAnimator` solo en vistas visibles; para todo lo repetitivo van primero los efectos de símbolo (los dibuja el sistema).
+- Un solo reloj: `TimelineView(.periodic(from: .now, by: 1))` para «hace N s», y solo con la vista visible. Nada de `Timer` por vista.
+- Observation granular: cada card lee solo su snapshot. Las subvistas chicas reciben valores, no el store entero.
+- Gráficos: hasta ~300 puntos visibles (downsample del historial) y escalas fijas, para que no salten.
+- Formatters estáticos y reutilizados. Sin `AnyView` y sin `GeometryReader` dentro de grillas o filas. `drawingGroup()` solo si Instruments lo justifica.
+- Con «Reducir movimiento» (`accessibilityReduceMotion`), las transiciones pasan a opacidad y no hay efectos repetitivos.

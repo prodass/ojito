@@ -45,6 +45,14 @@ enum Theme {
         static let barHeight: CGFloat = 6
     }
 
+    enum Motion {
+        static let tap = Animation.snappy(duration: 0.2)
+        static let state = Animation.smooth(duration: 0.35)
+        static let layout = Animation.smooth(duration: 0.3)
+        static let emphasis = Animation.bouncy(duration: 0.4, extraBounce: 0.1)
+        static let stagger: Double = 0.03
+    }
+
     /// Color de una barra de uso según los umbrales visuales (< 75 ok, 75–89 warn, ≥ 90 danger).
     static func usageColor(_ percent: Double) -> Color {
         percent >= 90 ? Colors.danger : percent >= 75 ? Colors.warn : Colors.ok

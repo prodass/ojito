@@ -6,7 +6,8 @@ Si te asignaron una tarea, tu fuente de verdad es `docs/tasks/<ID>.md`.
 
 ## Stack (no negociable)
 
-- Swift 6, SwiftUI, macOS 14+ (`@Observable`, `MenuBarExtra`).
+- Swift 6, SwiftUI, **macOS 27+** (`@Observable`, `MenuBarExtra`, Liquid Glass). Sin ramas `#available`: usá la API más nueva directamente, pero verificala antes en el SDK de Xcode 27.2 o en la documentación de Apple (no la supongas de memoria).
+- UI solo con frameworks nativos: SwiftUI, Swift Charts, SF Symbols (efectos de símbolo), Observation. Nada de librerías de UI o animación de terceros.
 - **Xcode instalado, sin `.xcodeproj` versionado.** `OjitoCore` es un paquete SwiftPM (`Package.swift` en la raíz). La app es un target de Xcode descrito en `App/project.yml` y generado con **XcodeGen**; `App/Ojito.xcodeproj` no se commitea. Con solo Command Line Tools la app no compila (el SDK de macOS 27 implementa `@State` como macro y `SwiftUIMacros` solo viene con Xcode).
 - El nombre de la app, el bundle id, el servicio de Keychain y la carpeta de Application Support salen de `AppIdentity` (Core). No los repitas como literales.
 - Tests con **swift-testing** (`import Testing`, `@Test`, `#expect`). Nada de XCTest.
@@ -52,6 +53,16 @@ App/
     Views/                Dashboard, Detalle, componentes (W4)
     MenuBar/              popover de la barra (W5)
 ```
+
+## Diseño y rendimiento (prioridad del producto)
+
+Ojito tiene que verse excelente y moverse fluido sin pesar. Muchas animaciones y mucha estética, pero cada una medida y barata. Las reglas concretas y los presupuestos están en `docs/DESIGN.md` § «Movimiento y rendimiento»; respetalos en todo PR que toque `App/`.
+
+- Simple y limpio: la solución más chica que cumpla. Sin capas, protocolos ni genéricos «por si acaso».
+- Animaciones con los tokens de `Theme.Motion` (springs del sistema), nunca valores sueltos. Siempre respetan «Reducir movimiento».
+- Una animación que corre sin interacción solo vive mientras su vista está visible.
+- Un poll de un servidor redibuja solo lo de ese servidor (Observation granular, subvistas chicas).
+- Medí antes de afirmar: Instruments (plantilla SwiftUI) para hitches y conteo de `body`, Monitor de Actividad para CPU y RAM.
 
 ## Reglas
 
