@@ -33,6 +33,17 @@ struct OjitoApp: App {
         .defaultWindowPlacement { _, _ in WindowPlacement(.center) }
         .restorationBehavior(.disabled)
 
+        WindowGroup("Terminal", id: WindowID.terminal, for: UUID.self) { $serverID in
+            if let serverID {
+                TerminalWindow(serverID: serverID)
+                    .environment(store)
+                    .environment(agent)
+                    .preferredColorScheme(.dark)
+            }
+        }
+        .defaultSize(width: 1100, height: 700)
+        .restorationBehavior(.disabled)
+
         Settings {
             SettingsView()
                 .environment(store)
@@ -46,4 +57,5 @@ struct OjitoApp: App {
 
 enum WindowID {
     static let dashboard = "dashboard"
+    static let terminal = "terminal"
 }

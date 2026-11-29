@@ -7,6 +7,7 @@ struct TerminalPanel: View {
     let isPanelOpen: Bool
     let togglePanel: () -> Void
     let exit: () -> Void
+    let detach: (() -> Void)?
 
     @Environment(AgentStore.self) private var agent: AgentStore?
     @State private var launchFailure: String?
@@ -41,15 +42,25 @@ struct TerminalPanel: View {
                 Button("Reconectar", systemImage: "arrow.clockwise") { connection.start(server) }
                     .help("Abrir una sesión nueva")
             }
+            if let detach {
+                Button("Abrir en ventana", systemImage: "macwindow.badge.plus", action: detach)
+                    .help("Abrir esta sesión en una ventana propia")
+            }
             Button("Abrir en la app de terminal", systemImage: "arrow.up.forward.app") { openExternal() }
                 .help("Abrir en la app de terminal por defecto")
             Button("Cerrar", systemImage: "xmark", action: close)
                 .help("Cerrar la sesión de terminal")
             Button(isPanelOpen ? "Ocultar panel" : "Mostrar panel", systemImage: "sidebar.trailing", action: togglePanel)
                 .help(isPanelOpen ? "Ocultar el panel lateral" : "Mostrar el panel de estadísticas y el agente")
-            Button("Estadísticas", systemImage: "arrow.down.right.and.arrow.up.left", action: exit)
-                .labelStyle(.titleAndIcon)
-                .help("Volver a las estadísticas (⌘T)")
+            if detach == nil {
+                Button("Volver al Detalle", systemImage: "arrow.down.right.and.arrow.up.left", action: exit)
+                    .labelStyle(.titleAndIcon)
+                    .help("Cerrar la ventana y seguir la sesión en el Detalle")
+            } else {
+                Button("Estadísticas", systemImage: "arrow.down.right.and.arrow.up.left", action: exit)
+                    .labelStyle(.titleAndIcon)
+                    .help("Volver a las estadísticas (⌘T)")
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -113,6 +124,7 @@ struct TerminalPanel: View {
 extension TerminalPanel: @MainActor Equatable {
     static func == (lhs: TerminalPanel, rhs: TerminalPanel) -> Bool {
         lhs.server == rhs.server && lhs.sessions === rhs.sessions && lhs.isPanelOpen == rhs.isPanelOpen
+            && (lhs.detach == nil) == (rhs.detach == nil)
     }
 }
 
