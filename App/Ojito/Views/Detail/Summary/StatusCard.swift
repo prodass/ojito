@@ -39,11 +39,11 @@ struct StatusCard: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                 if let rejection = facts.status.connectionRejection {
                     RejectionBlock(server: facts.server, rejection: rejection)
-                        .padding(.bottom, 4)
+                    AskAgentRow(server: facts.server, focus: "La conexión SSH a este servidor fue rechazada. ¿Qué puede estar pasando y qué hago?")
                 }
                 if case let .down(since) = facts.status {
                     DownBlock(server: facts.server, since: since)
-                        .padding(.bottom, 4)
+                    AskAgentRow(server: facts.server, focus: "Este servidor no responde. ¿Qué puede estar pasando y qué hago?")
                 }
                 ForEach(facts.issues) { issue in
                     IssueRow(issue: issue, actions: actions(for: issue))
@@ -56,6 +56,7 @@ struct StatusCard: View {
 
     @ViewBuilder
     private func actions(for issue: DetailIssue) -> some View {
+        AskAgentButton(server: facts.server, focus: Self.question(for: issue))
         switch issue.subject {
         case let .container(name):
             if let container = facts.snapshot?.containers?.first(where: { $0.name == name }) {
@@ -85,6 +86,26 @@ struct StatusCard: View {
             }
             .buttonStyle(RowActionButtonStyle())
         }
+    }
+}
+
+extension StatusCard {
+    static func question(for issue: DetailIssue) -> String {
+        let detail = issue.detail.map { " (\($0))" } ?? ""
+        return "¿Qué pasa con «\(issue.title)»\(detail) y qué hago?"
+    }
+}
+
+private struct AskAgentRow: View {
+    let server: ServerConfig
+    let focus: String
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 0)
+            AskAgentButton(server: server, focus: focus)
+        }
+        .padding(.bottom, 4)
     }
 }
 

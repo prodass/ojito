@@ -4,6 +4,7 @@ import OjitoCore
 @main
 struct OjitoApp: App {
     @State private var store = MonitorStore.bootstrap()
+    @State private var agent = AgentStore.bootstrap()
 
     var body: some Scene {
         MenuBarExtra {
@@ -25,6 +26,7 @@ struct OjitoApp: App {
                 .animation(Theme.Motion.state, value: store.isDemo)
                 .reportsWindowVisibility { store.setSurface(.dashboard, isVisible: $0) }
                 .environment(store)
+                .environment(agent)
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1180, height: 820)
@@ -34,6 +36,7 @@ struct OjitoApp: App {
         Settings {
             SettingsView()
                 .environment(store)
+                .environment(agent)
                 .preferredColorScheme(.dark)
         }
         .defaultWindowPlacement { _, _ in WindowPlacement(.center) }
