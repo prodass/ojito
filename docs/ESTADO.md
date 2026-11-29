@@ -22,6 +22,10 @@
 
 Medido en Release con `--mock` y la ventana cerrada: 0,03 % de CPU y 20 MB.
 
+## Próximo
+
+`docs/planes/plan-02-rendimiento-ui-terminal-agentes.md`: firma estable, error de Llavero, carga de datos por secciones, Detalle con pestañas, terminal inmersiva y agentes de IA.
+
 ## Pendiente
 
 - El popover con macOS en modo claro: en el render offscreen queda ilegible. Verificarlo en la app real.
