@@ -5,6 +5,9 @@ struct AgentApprovalSheet: View {
     let approval: OperatorApproval
 
     @Environment(AgentStore.self) private var agent: AgentStore?
+    @State private var canAllow = false
+
+    static let allowDelay: Duration = .milliseconds(500)
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.group) {
@@ -37,6 +40,10 @@ struct AgentApprovalSheet: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(Theme.Colors.hairline, lineWidth: 1)
             }
+            Text("\(approval.lineCount) \(approval.lineCount == 1 ? "línea" : "líneas") · \(approval.characterCount) \(approval.characterCount == 1 ? "carácter" : "caracteres")")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .monospacedDigit()
             Text(approval.request.isLogs
                  ? "Las líneas viajan a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
                  : "Se ejecuta tal cual por la conexión SSH de Ojito, con 30 s de límite. La salida viaja a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega.")
@@ -48,11 +55,17 @@ struct AgentApprovalSheet: View {
                 Button("Denegar", role: .cancel) { agent?.resolve(approval, allowed: false) }
                     .keyboardShortcut(.cancelAction)
                 Button("Permitir una vez") { agent?.resolve(approval, allowed: true) }
+                    .disabled(!canAllow)
             }
         }
         .padding(Theme.Spacing.column)
         .frame(width: 560)
         .interactiveDismissDisabled()
+        .task(id: approval.id) {
+            canAllow = false
+            try? await Task.sleep(for: Self.allowDelay)
+            if !Task.isCancelled { canAllow = true }
+        }
     }
 }
 
