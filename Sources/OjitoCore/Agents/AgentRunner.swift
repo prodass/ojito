@@ -30,7 +30,9 @@ public actor AgentRunner {
 
     public func analyze(_ context: String, for serverID: UUID, preferences: AgentPreferences) async throws -> AgentAnswer {
         guard preferences.isEnabled(serverID) else { throw AgentFailure.serverNotEnabled }
-        guard let executable = locator.locate(custom: preferences.claudePath) else { throw AgentFailure.claudeNotFound }
+        guard let executable = locator.locate(custom: preferences.claudePath) else {
+            throw ClaudeLocator.isSet(preferences.claudePath) ? AgentFailure.claudePathInvalid(preferences.claudePath ?? "") : AgentFailure.claudeNotFound
+        }
         try Task.checkCancellation()
         try AgentWorkspace.prepare(workspace)
         let launch = AgentLaunch(

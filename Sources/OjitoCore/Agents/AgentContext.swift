@@ -220,16 +220,40 @@ public enum AgentContext {
     }
 
     private static func redacted(_ text: String, for server: ServerConfig) -> String {
-        var secrets = [server.host]
-        if case .privateKeyFile(let path) = server.auth {
-            secrets.append(path)
-            secrets.append(URL(filePath: path).lastPathComponent)
-        }
+        redact(text, for: server)
+    }
+
+    static func redact(_ text: String, for server: ServerConfig) -> String {
         var result = text
-        for secret in secrets.map({ $0.trimmingCharacters(in: .whitespaces) }).filter({ $0.count >= 3 }).sorted(by: { $0.count > $1.count }) {
-            result = result.replacingOccurrences(of: secret, with: redaction, options: .caseInsensitive)
+        if case .privateKeyFile(let path) = server.auth {
+            for secret in [path, URL(filePath: path).lastPathComponent].filter({ $0.count >= minimumSecretLength }) {
+                result = result.replacingOccurrences(of: secret, with: redaction)
+            }
         }
-        return result.replacing(#/\b(?:\d{1,3}\.){3}\d{1,3}\b/#, with: redaction)
+        result = replacingWord(server.host, in: result, caseInsensitive: true)
+        result = replacingWord(server.username, in: result, caseInsensitive: false)
+        result = result.replacing(#/\b(?:\d{1,3}\.){3}\d{1,3}\b/#, with: redaction)
+        return replacing(ipv6, in: result)
+    }
+
+    private static let minimumSecretLength = 3
+
+    private static let ipv6 = try! NSRegularExpression(pattern: """
+        (?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){7}|(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?::\
+        (?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?)(?![0-9A-Za-z:])
+        """)
+
+    private static func replacingWord(_ word: String, in text: String, caseInsensitive: Bool) -> String {
+        let word = word.trimmingCharacters(in: .whitespaces)
+        guard word.count >= minimumSecretLength else { return text }
+        let pattern = #"(?<![A-Za-z0-9_.\-])"# + NSRegularExpression.escapedPattern(for: word) + #"(?![A-Za-z0-9_\-]|\.[A-Za-z0-9])"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: caseInsensitive ? [.caseInsensitive] : []) else { return text }
+        return replacing(regex, in: text)
+    }
+
+    private static func replacing(_ regex: NSRegularExpression, in text: String) -> String {
+        regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                       withTemplate: NSRegularExpression.escapedTemplate(for: redaction))
     }
 
     private static func bounded(_ text: String) -> String {

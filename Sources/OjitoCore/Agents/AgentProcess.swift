@@ -45,6 +45,7 @@ final class SystemAgentProcess: AgentProcess, @unchecked Sendable {
     private let process = Process()
     private let exitStatus: AsyncStream<Int32>
     private let stderrBuffer = StderrBuffer()
+    private let input: FileHandle
 
     init(_ launch: AgentLaunch) throws {
         let stdin = Pipe()
@@ -86,14 +87,15 @@ final class SystemAgentProcess: AgentProcess, @unchecked Sendable {
             exitContinuation.finish()
         }
 
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        input = stdin.fileHandleForWriting
         try process.run()
-        do {
-            try stdin.fileHandleForWriting.write(contentsOf: launch.input)
-            try stdin.fileHandleForWriting.close()
-        } catch {
-            terminate()
-            throw error
-        }
+        send(launch.input)
+    }
+
+    func send(_ data: Data) {
+        try? input.write(contentsOf: data)
+        try? input.close()
     }
 
     func terminate() {

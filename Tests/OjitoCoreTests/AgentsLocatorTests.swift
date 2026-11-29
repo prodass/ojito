@@ -88,4 +88,13 @@ struct AgentsLocatorTests {
 
         #expect(locator.locate(custom: dir.url.appending(path: "nada").path) == nil)
     }
+
+    @Test func unaRutaElegidaInvalidaNoCaeALaDeteccionAutomatica() throws {
+        let dir = try TemporaryDirectory()
+        try dir.executable("home/.local/bin/claude")
+        let locator = ClaudeLocator(home: dir.url.appending(path: "home"), systemCandidates: [])
+
+        #expect(locator.locate(custom: dir.url.appending(path: "no-existe").path) == nil)
+        #expect(locator.locate(custom: nil) != nil)
+    }
 }

@@ -106,4 +106,30 @@ struct AgentsContextTests {
 
         #expect(AgentContext.text(for: big).utf8.count <= AgentContext.maxBytes)
     }
+
+    @Test func unHostCortoSoloSeOcultaComoPalabraCompleta() {
+        let short = ServerConfig(name: "api-prod", host: "api", port: 22, username: "deployer", auth: .sshAgent)
+        let text = AgentContext.text(for: input(server: short, focus: "¿Qué le pasa a api? Mirá api-prod y api.internal"))
+
+        #expect(text.contains("Servidor: api-prod"))
+        #expect(text.contains("Mirá api-prod y api.internal"))
+        #expect(text.contains("¿Qué le pasa a [oculto]?"))
+    }
+
+    @Test func ocultaElUsuarioSSH() {
+        let text = AgentContext.text(for: input(server: server(), focus: "Entré como deployer y falló"))
+
+        #expect(!text.contains("deployer"))
+        #expect(text.contains("Entré como [oculto] y falló"))
+    }
+
+    @Test func ocultaIPv6SinRomperHoras() {
+        let redacted = AgentContext.redact("de 2001:db8::10 y fe80::1 a [::1]:22, full 2001:0db8:0000:0000:0000:ff00:0042:8329 a las 10:22:33",
+                                           for: server())
+
+        for secret in ["2001:db8", "fe80", "::1", "0042:8329"] {
+            #expect(!redacted.contains(secret), "se filtró \(secret)")
+        }
+        #expect(redacted.contains("a las 10:22:33"))
+    }
 }

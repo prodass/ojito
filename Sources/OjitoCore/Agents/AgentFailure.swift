@@ -3,6 +3,7 @@ import Foundation
 public enum AgentFailure: Error, Equatable, Sendable, LocalizedError {
     case serverNotEnabled
     case claudeNotFound
+    case claudePathInvalid(String)
     case apiKeyDetected
     case notIsolated(String)
     case subscriptionLimit
@@ -18,6 +19,8 @@ public enum AgentFailure: Error, Equatable, Sendable, LocalizedError {
             "El agente no está habilitado para este servidor. Activalo en Ajustes › Agente."
         case .claudeNotFound:
             "No encontré Claude Code en esta Mac. Instalalo desde code.claude.com, iniciá sesión con tu suscripción o elegí la ruta en Ajustes › Agente."
+        case .claudePathInvalid(let path):
+            "La ruta de Claude Code elegida en Ajustes › Agente no es un ejecutable (\(path)). Corregila o tocá «Detectar»."
         case .apiKeyDetected:
             "Detecté una API key; Ojito solo usa tu suscripción de Claude Code."
         case .notIsolated(let reason):

@@ -47,6 +47,18 @@ struct AgentsRunnerTests {
         #expect(launcher.launches.isEmpty)
     }
 
+    @Test func conUnaRutaElegidaInvalidaAvisaYNoLanzaNada() async throws {
+        let dir = try TemporaryDirectory()
+        try dir.executable("home/.local/bin/claude")
+        let launcher = FakeAgentLauncher(process: FakeAgentProcess(chunks: []))
+        let missing = dir.url.appending(path: "no-existe").path
+
+        await #expect(throws: AgentFailure.claudePathInvalid(missing)) {
+            try await runner(launcher, dir: dir).analyze("contexto", for: serverID, preferences: preferences(claudePath: missing))
+        }
+        #expect(launcher.launches.isEmpty)
+    }
+
     @Test func lanzaElComandoAisladoConEntornoMinimoYCwdFijo() async throws {
         let dir = try TemporaryDirectory()
         let claude = try dir.executable("bin/claude")

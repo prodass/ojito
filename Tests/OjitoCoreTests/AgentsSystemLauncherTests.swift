@@ -43,4 +43,17 @@ struct AgentsSystemLauncherTests {
 
         #expect(exit.status != 0)
     }
+
+    @Test func siElProcesoTerminaSinLeerStdinNoCaeLaApp() async throws {
+        let dir = try TemporaryDirectory()
+        let big = String(repeating: "x", count: 1 << 20)
+        let process = try SystemAgentLauncher().launch(launch("echo chau; exit 4", dir: dir, input: big))
+
+        var output = Data()
+        for await chunk in process.output { output.append(chunk) }
+        let exit = await process.exit()
+
+        #expect(String(decoding: output, as: UTF8.self) == "chau\n")
+        #expect(exit.status == 4)
+    }
 }
