@@ -1,6 +1,8 @@
 import Foundation
 
 public enum AgentFailure: Error, Equatable, Sendable, LocalizedError {
+    public static let cancelledByUser = "Cancelaste la investigación."
+
     case serverNotEnabled
     case claudeNotFound
     case claudePathInvalid(String)
@@ -12,6 +14,7 @@ public enum AgentFailure: Error, Equatable, Sendable, LocalizedError {
     case timedOut
     case outputTooLarge
     case launchFailed(String)
+    case interrupted(String, steps: [OperatorStep])
 
     public var errorDescription: String? {
         switch self {
@@ -37,6 +40,8 @@ public enum AgentFailure: Error, Equatable, Sendable, LocalizedError {
             "La respuesta del agente fue demasiado larga y la corté."
         case .launchFailed(let reason):
             "No pude ejecutar Claude Code: \(reason)"
+        case .interrupted(let message, _):
+            message
         }
     }
 

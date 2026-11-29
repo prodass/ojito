@@ -374,6 +374,72 @@ struct AgentsRunnerOperatorTests {
         #expect(!FileManager.default.fileExists(atPath: orphan))
     }
 
+    private static let maxTurns = #"{"type":"result","subtype":"error_max_turns","is_error":true,"result":"sin turnos"}"#
+    private static let approveAndRun = [
+        #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+        #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"mcp__ojito__run_command","input":{"command":"uptime"},"tool_use_id":"t1"}}}"#,
+        #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"uptime"}}}"#,
+    ]
+
+    @Test func siLaCorridaFallaConservaLosPasosYaEjecutados() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let executor = FakeOperatorExecutor(output: "load average: 0.10\n")
+        let launcher = SocketProbingLauncher(lines: [Self.operatorInit, Self.maxTurns], messages: Self.approveAndRun)
+
+        do {
+            _ = try await runner(launcher, workspace: short.url.appending(path: "agent"), claudeHome: dir.url)
+                .investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: executor))
+            Issue.record("debía fallar")
+        } catch let AgentFailure.interrupted(message, steps) {
+            #expect(steps.map(\.request) == [.runCommand("uptime")])
+            #expect(message == AgentFailure.cliError(subtype: "error_max_turns", status: nil, message: "sin turnos").errorDescription)
+        }
+    }
+
+    @Test func siNoSeEjecutoNadaElErrorOriginalSePropagaSinEnvolver() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let launcher = SocketProbingLauncher(lines: [Self.operatorInit, Self.maxTurns], messages: [])
+
+        await #expect(throws: AgentFailure.cliError(subtype: "error_max_turns", status: nil, message: "sin turnos")) {
+            try await runner(launcher, workspace: short.url.appending(path: "agent"), claudeHome: dir.url)
+                .investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: FakeOperatorExecutor()))
+        }
+    }
+
+    @Test func elOperadorAceptaMasSalidaQueElAnalista() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let padding = #"{"type":"user","pad":""# + String(repeating: "a", count: AgentRunner.defaultOutputLimit + 1024) + #""}"#
+        let launcher = SocketProbingLauncher(lines: [Self.operatorInit, padding, Self.result], messages: [])
+
+        let report = try await runner(launcher, workspace: short.url.appending(path: "agent"), claudeHome: dir.url)
+            .investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: FakeOperatorExecutor()))
+
+        #expect(AgentRunner.defaultOperatorOutputLimit > AgentRunner.defaultOutputLimit)
+        #expect(AgentRunner.defaultOutputLimit == 1 << 20)
+        #expect(report.answer == .findings([AgentFinding(finding: "Uptime normal", evidence: "load 0.1", action: "", risk: .low)]))
+    }
+
+    @Test func elOperadorTambienCortaAlPasarSuPropioLimite() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let padding = #"{"type":"user","pad":""# + String(repeating: "a", count: 4096) + #""}"#
+        let launcher = SocketProbingLauncher(lines: [Self.operatorInit, padding, Self.result], messages: [])
+        let limited = AgentRunner(launcher: launcher, locator: ClaudeLocator(home: dir.url, systemCandidates: []),
+                                  workspace: short.url.appending(path: "agent"),
+                                  environment: AgentCommand.environment(home: "/Users/demo", user: "demo"), operatorOutputLimit: 3000)
+
+        await #expect(throws: AgentFailure.outputTooLarge) {
+            try await limited.investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: FakeOperatorExecutor()))
+        }
+    }
+
     @Test func elOperadorTambienRespetaElOptInPorServidor() async throws {
         let dir = try TemporaryDirectory()
         let short = try ShortDirectory()

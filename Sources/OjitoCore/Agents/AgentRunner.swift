@@ -14,6 +14,7 @@ public actor AgentRunner {
     public static let defaultTimeout: Duration = .seconds(120)
     public static let defaultOperatorTimeout: Duration = .seconds(15 * 60)
     public static let defaultOutputLimit = 1 << 20
+    public static let defaultOperatorOutputLimit = 8 << 20
     static let detailLimit = 300
 
     private let launcher: any AgentLauncher
@@ -23,6 +24,7 @@ public actor AgentRunner {
     private let timeout: Duration
     private let operatorTimeout: Duration
     private let outputLimit: Int
+    private let operatorOutputLimit: Int
 
     public init(
         launcher: any AgentLauncher = SystemAgentLauncher(),
@@ -31,7 +33,8 @@ public actor AgentRunner {
         environment: [String: String] = AgentCommand.environment(),
         timeout: Duration = AgentRunner.defaultTimeout,
         operatorTimeout: Duration = AgentRunner.defaultOperatorTimeout,
-        outputLimit: Int = AgentRunner.defaultOutputLimit
+        outputLimit: Int = AgentRunner.defaultOutputLimit,
+        operatorOutputLimit: Int = AgentRunner.defaultOperatorOutputLimit
     ) {
         self.launcher = launcher
         self.locator = locator
@@ -40,6 +43,7 @@ public actor AgentRunner {
         self.timeout = timeout
         self.operatorTimeout = operatorTimeout
         self.outputLimit = outputLimit
+        self.operatorOutputLimit = operatorOutputLimit
     }
 
     public func analyze(_ context: String, for serverID: UUID, preferences: AgentPreferences,
@@ -64,8 +68,15 @@ public actor AgentRunner {
             server.cancel()
         }
         let arguments = AgentCommand.operatorArguments(systemPrompt: AgentPrompt.operator, mcpConfig: MCPBridge.config(socket: listener.path))
-        let text = try await run(executable, arguments: arguments, context: context, mode: .operator, timeout: operatorTimeout) {
-            await toolbox.activate()
+        let text: String
+        do {
+            text = try await run(executable, arguments: arguments, context: context, mode: .operator, timeout: operatorTimeout) {
+                await toolbox.activate()
+            }
+        } catch {
+            let steps = await toolbox.executedSteps()
+            guard !steps.isEmpty else { throw error }
+            throw AgentFailure.interrupted(error is CancellationError ? AgentFailure.cancelledByUser : error.localizedDescription, steps: steps)
         }
         return AgentReport(answer: AgentAnswer.parse(text), steps: await toolbox.executedSteps())
     }
@@ -95,7 +106,7 @@ public actor AgentRunner {
         } catch {
             throw AgentFailure.launchFailed(error.localizedDescription)
         }
-        let outputLimit = outputLimit
+        let outputLimit = mode == .operator ? operatorOutputLimit : outputLimit
         do {
             let text = try await withTaskCancellationHandler {
                 try await Self.supervise(process, mode: mode, timeout: timeout, outputLimit: outputLimit, onIsolated: onIsolated)
