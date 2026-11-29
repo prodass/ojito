@@ -3,6 +3,7 @@ import SwiftUI
 struct HistoryStatsRow: View {
     let series: [HistorySeries]
     let scale: HistoryScale
+    var latestTitle = "Ahora"
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.inner) {
@@ -18,7 +19,7 @@ struct HistoryStatsRow: View {
                             }
                             .frame(width: 110, alignment: .leading)
                         }
-                        stat("Ahora", stats.now, emphasized: true)
+                        stat(latestTitle, stats.now, emphasized: true)
                         stat("Mínimo", stats.minimum)
                         stat("Promedio", stats.average)
                         stat("Máximo", stats.maximum)
