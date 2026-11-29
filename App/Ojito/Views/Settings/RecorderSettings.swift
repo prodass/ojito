@@ -57,6 +57,8 @@ enum RecorderFailure {
             "No se tocó nada: la carpeta es un enlace simbólico."
         case ActionError.commandFailed(exitCode: 4, stderr: _):
             "No se pudo leer el crontab, no se tocó nada."
+        case ActionError.commandFailed(exitCode: 5, stderr: _):
+            "El script no corre en este servidor; se dejó el anterior y no se tocó el cron."
         case is RecorderInstaller.ValidationError:
             "El script no quedó bien instalado."
         default:
