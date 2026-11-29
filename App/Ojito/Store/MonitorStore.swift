@@ -13,14 +13,16 @@ final class MonitorStore {
 
     @ObservationIgnored private let repository: ServerRepository?
     @ObservationIgnored private let credentials: any CredentialStore
+    @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let forcedDemo: Bool
     @ObservationIgnored private let notifiesInDemo: Bool
-    @ObservationIgnored private var configured: [ServerConfig]
+    private(set) var configured: [ServerConfig]
     @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
 
     private init(
         repository: ServerRepository?,
         credentials: any CredentialStore,
+        defaults: UserDefaults?,
         configured: [ServerConfig],
         forcedDemo: Bool,
         notifiesInDemo: Bool,
@@ -28,6 +30,7 @@ final class MonitorStore {
     ) {
         self.repository = repository
         self.credentials = credentials
+        self.defaults = defaults
         self.configured = configured
         self.forcedDemo = forcedDemo
         self.notifiesInDemo = notifiesInDemo
@@ -36,6 +39,7 @@ final class MonitorStore {
         monitor = demo.monitor
         actions = demo.actions
         isDemo = true
+        if let defaults { apply(MonitorPreferences.load(from: defaults)) }
         if !forcedDemo, !configured.isEmpty { switchToLive() }
         wireNotifications()
     }
@@ -50,7 +54,7 @@ final class MonitorStore {
     }
 
     private static func preview() -> MonitorStore {
-        MonitorStore(repository: nil, credentials: InMemoryCredentialStore(), configured: [],
+        MonitorStore(repository: nil, credentials: InMemoryCredentialStore(), defaults: nil, configured: [],
                      forcedDemo: true, notifiesInDemo: false, persistenceError: nil)
     }
 
@@ -65,7 +69,7 @@ final class MonitorStore {
         } catch let loadError {
             error = "No se pudo leer \(ServerRepository.fileName): \(loadError.localizedDescription). No se va a sobrescribir."
         }
-        let store = MonitorStore(repository: repository, credentials: KeychainCredentialStore(), configured: configured,
+        let store = MonitorStore(repository: repository, credentials: KeychainCredentialStore(), defaults: .standard, configured: configured,
                                  forcedDemo: forcedDemo, notifiesInDemo: forcedDemo, persistenceError: error)
         store.observePowerChanges()
         return store
@@ -87,17 +91,38 @@ final class MonitorStore {
 
     var thresholds: Thresholds {
         get { monitor.thresholds }
-        set { monitor.thresholds = newValue }
+        set { update { $0.thresholds = newValue } }
     }
 
     var fastInterval: Duration {
         get { monitor.intervals.fast }
-        set { monitor.intervals.fast = newValue }
+        set { update { $0.fastSeconds = Int(newValue.components.seconds) } }
     }
 
     var slowInterval: Duration {
         get { monitor.intervals.slow }
-        set { monitor.intervals.slow = newValue }
+        set { update { $0.slowSeconds = Int(newValue.components.seconds) } }
+    }
+
+    var preferences: MonitorPreferences {
+        MonitorPreferences(
+            fastSeconds: Int(monitor.intervals.fast.components.seconds),
+            slowSeconds: Int(monitor.intervals.slow.components.seconds),
+            thresholds: monitor.thresholds)
+    }
+
+    private func update(_ change: (inout MonitorPreferences) -> Void) {
+        var next = preferences
+        change(&next)
+        guard next != preferences else { return }
+        apply(next)
+        if let defaults { next.save(to: defaults) }
+    }
+
+    private func apply(_ preferences: MonitorPreferences) {
+        monitor.intervals.fast = .seconds(max(preferences.fastSeconds, 1))
+        monitor.intervals.slow = .seconds(max(preferences.slowSeconds, 1))
+        if monitor.thresholds != preferences.thresholds { monitor.thresholds = preferences.thresholds }
     }
 
     func status(of id: UUID) -> ServerStatus {
@@ -149,6 +174,35 @@ final class MonitorStore {
         }
         configured = updated
         applyConfigured()
+    }
+
+    var canSave: Bool {
+        repository != nil && persistenceError == nil
+    }
+
+    func secretExists(_ kind: CredentialKey.Kind, for id: UUID) -> Bool {
+        (try? credentials.get(CredentialKey(serverID: id, kind: kind))) != nil
+    }
+
+    func testConnection(_ server: ServerConfig, secrets: [CredentialKey.Kind: String]) async throws -> String {
+        let drafts = DraftCredentialStore(base: credentials, serverID: server.id, drafts: secrets)
+        let pool = SSHConnectionPool(credentials: drafts, knownHosts: try KnownHostsStore.inApplicationSupport())
+        let probe = SSHActions(pool: pool, credentials: drafts)
+        do {
+            let osName = try await probe.testConnection(server)
+            await pool.disconnect(server.id)
+            return osName
+        } catch {
+            await pool.disconnect(server.id)
+            throw error
+        }
+    }
+
+    func testProvider(_ server: ServerConfig, secrets: [CredentialKey.Kind: String]) async throws -> ProviderMachineState? {
+        guard let ref = server.provider else { return nil }
+        let drafts = DraftCredentialStore(base: credentials, serverID: server.id, drafts: secrets)
+        guard let token = try drafts.get(CredentialKey(serverID: server.id, kind: .providerToken)) else { return nil }
+        return try await ProviderClientFactory.make(kind: ref.kind, token: token).machineState(ref)
     }
 
     func remove(_ id: UUID) throws {
