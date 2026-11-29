@@ -14,22 +14,30 @@ public actor SSHConnectionPool {
     }
 
     public static let connectTimeout: Duration = .seconds(10)
+    static let livenessCommand = "true"
 
     private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "ssh")
 
     private let connector: SSHConnector
     private let now: @Sendable () -> ContinuousClock.Instant
+    private let livenessTimeout: Duration
     private var slots: [UUID: Slot] = [:]
     private var backoffs: [UUID: Backoff] = [:]
+    private var probing: Set<ObjectIdentifier> = []
 
     public init(credentials: any CredentialStore, knownHosts: KnownHostsStore) {
         let connector = CitadelConnector(credentials: credentials, knownHosts: knownHosts, timeout: Self.connectTimeout)
         self.init(connect: { try await connector.connect($0) }, now: { .now })
     }
 
-    init(connect: @escaping SSHConnector, now: @escaping @Sendable () -> ContinuousClock.Instant) {
+    init(
+        connect: @escaping SSHConnector,
+        now: @escaping @Sendable () -> ContinuousClock.Instant,
+        livenessTimeout: Duration = .seconds(5)
+    ) {
         self.connector = connect
         self.now = now
+        self.livenessTimeout = livenessTimeout
     }
 
     public func run(
@@ -40,18 +48,18 @@ public actor SSHConnectionPool {
     ) async throws -> CommandResult {
         let session = try await session(for: server)
         do {
-            return try await withDeadline(timeout, onTimeout: { await session.close() }) {
+            return try await withDeadline(timeout) {
                 try await session.run(command, stdin: stdin)
             }
         } catch ActionError.timeout {
             Self.logger.notice("Timeout ejecutando un comando en \(server.name, privacy: .private)")
-            await discard(session, of: server.id)
+            await checkLiveness(of: session, server: server.id)
             throw ActionError.timeout
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             Self.logger.error("Se cayó el canal con \(server.name, privacy: .private): \(error, privacy: .private)")
-            await discard(session, of: server.id)
+            await checkLiveness(of: session, server: server.id)
             throw ActionError.notConnected
         }
     }
@@ -68,7 +76,7 @@ public actor SSHConnectionPool {
         }
     }
 
-    func session(for server: ServerConfig) async throws -> any SSHSession {
+    func session(for server: ServerConfig, ignoringBackoff: Bool = false) async throws -> any SSHSession {
         switch slots[server.id] {
         case .connected(let config, let session) where Self.sameEndpoint(config, server) && session.isConnected:
             return session
@@ -83,7 +91,7 @@ public actor SSHConnectionPool {
         case nil:
             break
         }
-        if let backoff = backoffs[server.id], now() < backoff.retryAt {
+        if !ignoringBackoff, let backoff = backoffs[server.id], now() < backoff.retryAt {
             throw backoff.hostKeyMismatch ?? ActionError.notConnected
         }
         return try await connect(server)
@@ -131,6 +139,26 @@ public actor SSHConnectionPool {
 
     private static func sameEndpoint(_ lhs: ServerConfig, _ rhs: ServerConfig) -> Bool {
         lhs.host == rhs.host && lhs.port == rhs.port && lhs.username == rhs.username && lhs.auth == rhs.auth
+    }
+
+    private func checkLiveness(of session: any SSHSession, server id: UUID) async {
+        guard session.isConnected else {
+            await discard(session, of: id)
+            return
+        }
+        guard probing.insert(ObjectIdentifier(session)).inserted else { return }
+        let timeout = livenessTimeout
+        Task {
+            let alive = (try? await withDeadline(timeout) { try await session.run(Self.livenessCommand, stdin: nil) }) != nil
+            await self.finishProbe(of: session, server: id, alive: alive)
+        }
+    }
+
+    private func finishProbe(of session: any SSHSession, server id: UUID, alive: Bool) async {
+        probing.remove(ObjectIdentifier(session))
+        guard !alive else { return }
+        Self.logger.notice("La conexión dejó de responder; se descarta")
+        await discard(session, of: id)
     }
 
     private func discard(_ session: any SSHSession, of id: UUID) async {

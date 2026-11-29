@@ -15,7 +15,7 @@ struct TransportPoolTests {
     private func pool(_ conector: FakeConnector? = nil) -> SSHConnectionPool {
         let conector = conector ?? self.conector
         let reloj = self.reloj
-        return SSHConnectionPool(connect: { try await conector.connect($0) }, now: { reloj.now() })
+        return SSHConnectionPool(connect: { try await conector.connect($0) }, now: { reloj.now() }, livenessTimeout: .milliseconds(50))
     }
 
     @Test func reutilizaLaConexionEntreComandos() async throws {
@@ -120,32 +120,84 @@ struct TransportPoolTests {
         #expect(conector.intentos == 2)
     }
 
-    @Test func unFalloDelCanalDescartaLaSesion() async throws {
+    @Test func unFalloDelCanalConLaConexionMuertaDescartaLaSesion() async throws {
         conector.encolar(.sesion(FakeSession(.fallaElCanal)))
         let pool = pool()
 
         await #expect(throws: ActionError.notConnected) {
             try await pool.run("uno", stdin: nil, on: servidor)
         }
+        #expect(await eventualmente { conector.sesiones[0].cerrada })
         _ = try await pool.run("dos", stdin: nil, on: servidor)
 
         #expect(conector.intentos == 2)
-        #expect(conector.sesiones[0].cerrada)
     }
 
-    @Test func timeoutCortaElComandoYCierraLaSesion() async throws {
-        conector.encolar(.sesion(FakeSession(.seCuelga)))
+    @Test func unFalloDeUnCanalNoCierraLaConexionCompartida() async throws {
+        let sesion = FakeSession(.fallaCon("docker logs"))
+        conector.encolar(.sesion(sesion))
         let pool = pool()
+
+        await #expect(throws: ActionError.notConnected) {
+            try await pool.run("docker logs", stdin: nil, on: servidor)
+        }
+        #expect(await eventualmente { sesion.comandos.map(\.0).contains("true") })
+        try await Task.sleep(for: .milliseconds(100))
+        _ = try await pool.run("uptime", stdin: nil, on: servidor)
+
+        #expect(!sesion.cerrada)
+        #expect(conector.intentos == 1)
+    }
+
+    @Test func timeoutDeUnComandoCortaSoloSuCanalYMantieneLaTerminal() async throws {
+        let pty = FakePTY()
+        let sesion = FakeSession(.seCuelgaCon("docker stats"), pty: pty)
+        conector.encolar(.sesion(sesion))
+        let pool = pool()
+        let terminal = try await pool.openTerminal(on: servidor, size: TerminalSize(cols: 80, rows: 24))
         let inicio = ContinuousClock.now
 
         await #expect(throws: ActionError.timeout) {
             try await pool.run("docker stats", stdin: nil, on: servidor, timeout: .milliseconds(50))
         }
-
         #expect(ContinuousClock.now - inicio < .seconds(2))
-        #expect(conector.sesiones[0].cerrada)
+        #expect(await eventualmente { sesion.comandos.map(\.0).contains("true") })
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(!sesion.cerrada)
+        #expect(!pty.cerrado)
+        _ = try await pool.run("uptime", stdin: nil, on: servidor)
+        #expect(conector.intentos == 1)
+        terminal.close()
+    }
+
+    @Test func timeoutConLaConexionColgadaDescartaLaSesionYReconecta() async throws {
+        conector.encolar(.sesion(FakeSession(.seCuelga)))
+        let pool = pool()
+
+        await #expect(throws: ActionError.timeout) {
+            try await pool.run("docker stats", stdin: nil, on: servidor, timeout: .milliseconds(50))
+        }
+
+        #expect(await eventualmente { conector.sesiones[0].cerrada })
         _ = try await pool.run("uptime", stdin: nil, on: servidor)
         #expect(conector.intentos == 2)
+    }
+
+    @Test func laTerminalReconectaAunqueElPoolEsteEnBackoff() async throws {
+        let caido = FakeConnector([.error(ActionError.notConnected)])
+        let pool = pool(caido)
+
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: ActionError.notConnected) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(caido.intentos == 1)
+
+        let terminal = try await pool.openTerminal(on: servidor, size: TerminalSize(cols: 80, rows: 24))
+
+        #expect(caido.intentos == 2)
+        _ = try await pool.run("a", stdin: nil, on: servidor)
+        #expect(caido.intentos == 2)
+        terminal.close()
     }
 
     @Test func backoffExponencialFallaRapidoEntreIntentos() async throws {

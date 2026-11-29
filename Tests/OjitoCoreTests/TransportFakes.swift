@@ -9,6 +9,8 @@ final class FakeSession: SSHSession {
         case responde(CommandResult)
         case seCuelga
         case fallaElCanal
+        case seCuelgaCon(String)
+        case fallaCon(String)
     }
 
     private struct Estado {
@@ -47,6 +49,13 @@ final class FakeSession: SSHSession {
             try await Task.sleep(for: .seconds(60))
             return CommandResult(stdout: "", stderr: "", exitCode: 0)
         case .fallaElCanal:
+            throw FallaDeTransporte()
+        case .seCuelgaCon(let lento):
+            guard command == lento else { return CommandResult(stdout: "ok", stderr: "", exitCode: 0) }
+            try await Task.sleep(for: .seconds(60))
+            return CommandResult(stdout: "", stderr: "", exitCode: 0)
+        case .fallaCon(let roto):
+            guard command == roto else { return CommandResult(stdout: "ok", stderr: "", exitCode: 0) }
             throw FallaDeTransporte()
         }
     }
