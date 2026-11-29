@@ -6,6 +6,8 @@ struct ShellWord: Equatable {
     var text = ""
     var quoting: [Quoting] = []
     var escaped = false
+    var expands = false
+    var parameters: [String] = []
 
     var isObfuscated: Bool {
         escaped || quoting.count >= 3 || (quoting.count == 2 && !quoting.contains(.bare))
@@ -13,6 +15,11 @@ struct ShellWord: Equatable {
 
     var isDescriptor: Bool {
         quoting == [.bare] && !escaped && !text.isEmpty && text.allSatisfy(\.isASCII) && text.allSatisfy(\.isNumber)
+    }
+
+    var soleParameter: String? {
+        guard parameters.count == 1, let name = parameters.first, text == "$\(name)" || text == "${\(name)}" else { return nil }
+        return name
     }
 }
 
@@ -25,6 +32,10 @@ struct ShellRedirect: Equatable {
         let duplicatesDescriptor = operation.hasSuffix("&") && !operation.hasPrefix("&")
         if duplicatesDescriptor, target.text == "-" || target.isDescriptor { return false }
         return target.text != "/dev/null"
+    }
+
+    var readsInput: Bool {
+        operation.contains("<")
     }
 }
 
@@ -50,6 +61,11 @@ struct ShellScanner {
     private var word: ShellWord?
     private var pendingRedirect: String?
     private var opaque = false
+    private var braceDepth = 0
+    private var braceHasList = false
+
+    private static let specialParameters = Set("0123456789*@#?$!-".unicodeScalars)
+    private static let arithmetic = Set("0123456789 \t+-*/%<>=!&|^~?:,()".unicodeScalars)
 
     static func scan(_ command: String) -> ShellScan {
         var scanner = ShellScanner(scalars: Array(command.unicodeScalars))
@@ -67,6 +83,7 @@ struct ShellScanner {
                 finishWord()
                 index += 1
             case "\n", "\r", ";", "(", ")":
+                if scalar == "(", peek(1) == "(" { opaque = true }
                 endSegment(piped: false)
                 index += 1
             case "&":
@@ -105,11 +122,10 @@ struct ShellScanner {
                 append(scalar, as: .bare)
                 index += 1
             case "$":
-                if let next = peek(1), next == "(" || next == "'" || next == "\"" { opaque = true }
-                append(scalar, as: .bare)
-                index += 1
+                readDollar(as: .bare)
             default:
                 append(scalar, as: .bare)
+                trackBraceExpansion(scalar)
                 index += 1
             }
         }
@@ -129,10 +145,32 @@ struct ShellScanner {
         word = updated
     }
 
+    private mutating func appendExpansion(_ raw: ArraySlice<Unicode.Scalar>, parameter: String?, as quoting: ShellWord.Quoting) {
+        for scalar in raw { append(scalar, as: quoting) }
+        word?.expands = true
+        if let parameter { word?.parameters.append(parameter) }
+    }
+
     private mutating func openQuote(_ quoting: ShellWord.Quoting) {
         var updated = word ?? ShellWord()
         updated.quoting.append(quoting)
         word = updated
+    }
+
+    private mutating func trackBraceExpansion(_ scalar: Unicode.Scalar) {
+        switch scalar {
+        case "{":
+            braceDepth += 1
+        case "," where braceDepth > 0:
+            braceHasList = true
+        case "." where braceDepth > 0 && peek(1) == ".":
+            braceHasList = true
+        case "}" where braceDepth > 0:
+            braceDepth -= 1
+            if braceHasList { word?.expands = true }
+        default:
+            break
+        }
     }
 
     private mutating func readEscape() {
@@ -162,31 +200,123 @@ struct ShellScanner {
         openQuote(.double)
         index += 1
         while let scalar = peek() {
-            index += 1
             switch scalar {
             case "\"":
+                index += 1
                 return
             case "\\":
-                guard let next = peek() else { continue }
-                if next == "\n" {
+                guard let next = peek(1) else {
                     index += 1
+                    continue
+                }
+                if next == "\n" {
+                    index += 2
                 } else if "$`\"\\".unicodeScalars.contains(next) {
                     append(next, as: .double)
-                    index += 1
+                    index += 2
                 } else {
                     append(scalar, as: .double)
+                    index += 1
                 }
             case "`":
                 opaque = true
                 append(scalar, as: .double)
+                index += 1
             case "$":
-                if peek() == "(" { opaque = true }
-                append(scalar, as: .double)
+                readDollar(as: .double)
             default:
                 append(scalar, as: .double)
+                index += 1
             }
         }
         opaque = true
+    }
+
+    private mutating func readDollar(as quoting: ShellWord.Quoting) {
+        switch peek(1) {
+        case "(" where peek(2) == "(":
+            readArithmetic(as: quoting)
+        case "(":
+            opaque = true
+            append("$", as: quoting)
+            index += 1
+        case "'" where quoting == .bare, "\"" where quoting == .bare:
+            opaque = true
+            append("$", as: quoting)
+            index += 1
+        case "{":
+            readBracedParameter(as: quoting)
+        case "[":
+            appendExpansion(scalars[index...index], parameter: nil, as: quoting)
+            index += 1
+        case let next? where Self.isNameStart(next):
+            var end = index + 2
+            while end < scalars.count, Self.isNameCharacter(scalars[end]) { end += 1 }
+            let name = String(String.UnicodeScalarView(scalars[(index + 1)..<end]))
+            appendExpansion(scalars[index..<end], parameter: name, as: quoting)
+            index = end
+        case let next? where Self.specialParameters.contains(next):
+            appendExpansion(scalars[index...(index + 1)], parameter: String(next), as: quoting)
+            index += 2
+        default:
+            append("$", as: quoting)
+            index += 1
+        }
+    }
+
+    private mutating func readBracedParameter(as quoting: ShellWord.Quoting) {
+        var end = index + 2
+        var depth = 1
+        while end < scalars.count {
+            if scalars[end] == "{" { depth += 1 }
+            if scalars[end] == "}" { depth -= 1 }
+            if depth == 0 { break }
+            end += 1
+        }
+        guard end < scalars.count else {
+            opaque = true
+            appendExpansion(scalars[index...], parameter: nil, as: quoting)
+            index = scalars.count
+            return
+        }
+        let inner = String(String.UnicodeScalarView(scalars[(index + 2)..<end]))
+        appendExpansion(scalars[index...end], parameter: Self.isParameterName(inner) ? inner : nil, as: quoting)
+        index = end + 1
+    }
+
+    private mutating func readArithmetic(as quoting: ShellWord.Quoting) {
+        var end = index + 1
+        var depth = 0
+        repeat {
+            if scalars[end] == "(" { depth += 1 }
+            if scalars[end] == ")" { depth -= 1 }
+            end += 1
+        } while depth > 0 && end < scalars.count
+        guard depth == 0 else {
+            opaque = true
+            appendExpansion(scalars[index...], parameter: nil, as: quoting)
+            index = scalars.count
+            return
+        }
+        let body = scalars[(index + 3)..<max(index + 3, end - 2)]
+        for scalar in scalars[index..<end] { append(scalar, as: quoting) }
+        if !body.allSatisfy(Self.arithmetic.contains) { word?.expands = true }
+        index = end
+    }
+
+    private static func isNameStart(_ scalar: Unicode.Scalar) -> Bool {
+        ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar) || scalar == "_"
+    }
+
+    private static func isNameCharacter(_ scalar: Unicode.Scalar) -> Bool {
+        isNameStart(scalar) || ("0"..."9").contains(scalar)
+    }
+
+    private static func isParameterName(_ text: String) -> Bool {
+        let scalars = Array(text.unicodeScalars)
+        guard let first = scalars.first else { return false }
+        if scalars.count == 1, specialParameters.contains(first) { return true }
+        return isNameStart(first) && scalars.allSatisfy(isNameCharacter)
     }
 
     private mutating func readRedirect(prefix: String) {
@@ -200,6 +330,8 @@ struct ShellScanner {
     }
 
     private mutating func finishWord() {
+        braceDepth = 0
+        braceHasList = false
         guard let finished = word else { return }
         word = nil
         if let operation = pendingRedirect {
