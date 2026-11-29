@@ -68,8 +68,30 @@ Todos los números con dígitos monoespaciados.
 - Encabezado del Detalle: anillos de CPU (load average), memoria, disco y swap.
 - Gráficos del Detalle: Swift Charts (`AreaMark` degradado + `LineMark` con interpolación monótona), 3 guías punteadas, sin ejes, punto de cabeza con brillo. El selector de rango (15 min / 1 h / 24 h / 7 d) cambia la ventana del historial; 7 d queda deshabilitado en la v1.
 - Card caída: reemplaza las métricas por el bloque «Sin respuesta» con «Encender» (solo si hay proveedor) y «Reintentar conexión».
-- Ícono de la barra de menú: SF Symbol `server.rack` más un punto con el peor estado.
+- Ícono de la barra de menú: el personaje (`OjitoGlyph`, 18 pt, dibujado con `NSBezierPath` desde `docs/design/brand/glifos/`) pone la cara del peor estado. Cuerpo en `labelColor`; el LED va en `labelColor` en calma y conectando (imagen plantilla) y en el color de estado en atención y caído. `.bounce` con alerta nueva.
 - «En vivo · hace N s»: el punto respira y se pone gris si pasaron más de 3 intervalos sin datos.
+
+## Marca
+**Concepto.** «Ojito, el personaje»: un servidor de vidrio con un solo ojo en forma de píldora, ranuras de rack arriba y un LED abajo. Mira los servidores por vos y pone cara según el peor estado. Tagline: «Te avisa antes que tus clientes.»
+
+**Expresiones por estado** (`MascotExpression`):
+
+| Estado | Expresión | Ojo | LED |
+|---|---|---|---|
+| `online` | `calma` | píldora abierta con pupila y brillo | `ok` |
+| `attention` (incluye conexión rechazada) | `atencion` | párpado a media asta y ceja | `warn` (`danger` si cambió la llave) |
+| `down` | `caido` | cerrado, con «z» | `danger` |
+| `unknown` | `conectando` | píldora entrecerrada | gris |
+
+**Paleta:** Petróleo `#0D3640`, Noche `#0B0C10`, Esclera `#F5F5F7`, LED `#30D158`, Ámbar `#FF9F0A`, Coral `#FF453A`.
+
+**Piezas** (`App/Ojito/Brand/`, fuentes en `docs/design/brand/`; las coordenadas de los SVG son la fuente de verdad):
+- Ícono de app: `App/Ojito/AppIcon.icon` (Icon Composer), 4 capas: fondo, cuerpo de vidrio (Liquid Glass), ojo y LED. En modo oscuro el fondo pasa a un degradado Petróleo → Noche. Es fijo: no cambia por estado.
+- Glifo de la barra: `OjitoGlyph`, ver § Comportamiento.
+- `OjitoMascot(expression:size:)`: solo `Shape`s (viewBox 100 del ícono). Cambia de cara con `Theme.Motion.state`; parpadea cada 4–7 s al azar solo si se ve, la ventana está activa y no hay «Reducir movimiento»; en calma la pupila sigue al puntero mientras pasa por encima.
+- `Wordmark(size:)`: «ojito» en SF Pro Rounded Black; las dos «o» son anillos con pupila (la primera mira a la derecha, la última a la izquierda) y el punto de la «i» es el LED (`ok`) sobre una «ı». Todo se mide en proporción al tamaño de la fuente.
+
+**Dónde se usa el personaje:** el estado vacío sin servidores del dashboard («Todavía no estoy mirando nada»), el wordmark y la versión en Preferencias › General › Acerca de, el ícono de app y el glifo de la barra. Los demás estados vacíos siguen con SF Symbols.
 
 ## Movimiento y rendimiento
 Muchas animaciones, todas medidas y baratas. Se usan los tokens de `Theme.Motion` y ningún valor suelto.
