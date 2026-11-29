@@ -37,6 +37,7 @@ public final class ServerMonitor {
     @ObservationIgnored private let providers: ProviderLookup
     @ObservationIgnored private let seed: Seeder
     @ObservationIgnored private let history: MetricsHistory
+    @ObservationIgnored private let persistence: HistoryStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let scheduleNow: () -> Date
     @ObservationIgnored private var health: [UUID: ServerHealth] = [:]
@@ -44,6 +45,7 @@ public final class ServerMonitor {
     @ObservationIgnored private var sparklines: [UUID: CPUSparkline] = [:]
     @ObservationIgnored private var alerts = AlertEngine()
     @ObservationIgnored private var eventLogs: [UUID: EventLog] = [:]
+    @ObservationIgnored private var preloaded: Set<UUID> = []
     @ObservationIgnored private var seeded: Set<UUID> = []
     @ObservationIgnored private var seedHorizons: [UUID: Date] = [:]
     @ObservationIgnored private var isPaused = false
@@ -59,6 +61,7 @@ public final class ServerMonitor {
         source: any MetricsSource,
         providers: @escaping ProviderLookup = { _ in nil },
         history: MetricsHistory = MetricsHistory(),
+        persistence: HistoryStore? = nil,
         thresholds: Thresholds = .default,
         cadences: PollCadences = .default,
         seed: @escaping Seeder = { _, _ in nil },
@@ -69,6 +72,7 @@ public final class ServerMonitor {
         self.providers = providers
         self.seed = seed
         self.history = history
+        self.persistence = persistence
         self.thresholds = thresholds
         self.cadences = cadences
         self.now = now
@@ -198,6 +202,7 @@ public final class ServerMonitor {
         pollers[id] = Task { [weak self] in
             await previous?.value
             await self?.seedIfNeeded(id)
+            await self?.preloadIfNeeded(id)
             while !Task.isCancelled {
                 guard let self, let delay = await self.tick(id) else { return }
                 await self.nap(id, for: delay, in: \.naps)
@@ -224,11 +229,14 @@ public final class ServerMonitor {
         poller?.cancel()
         guard poller != nil || release != .nothing else { return }
         let previous = retiring[id]
-        retiring[id] = Task { [source, history] in
+        retiring[id] = Task { [source, history, persistence] in
             await previous?.value
             await poller?.value
             if release != .nothing { await source.forget(id) }
-            if release == .everything { await history.forget(id) }
+            if release == .everything {
+                await history.forget(id)
+                await persistence?.forget(id)
+            }
         }
     }
 
@@ -242,6 +250,7 @@ public final class ServerMonitor {
         providerStates[id] = nil
         eventLogs[id] = nil
         events[id] = nil
+        preloaded.remove(id)
         seeded.remove(id)
         seedHorizons[id] = nil
         if interest.focusedServerID == id { interest.focusedServerID = nil }
@@ -286,6 +295,15 @@ public final class ServerMonitor {
         publishEvents(of: id)
     }
 
+    private func preloadIfNeeded(_ id: UUID) async {
+        guard !Task.isCancelled, !preloaded.contains(id), server(id) != nil, let persistence else { return }
+        let recent = await persistence.recent(server: id, since: now() - HistoryRange.hours24.duration)
+        guard !Task.isCancelled, server(id) != nil else { return }
+        await history.preload(recent, server: id)
+        guard !Task.isCancelled, server(id) != nil else { return }
+        preloaded.insert(id)
+    }
+
     private func poll(_ server: ServerConfig, sections: Set<MetricSection>, at date: Date, for interest: ServerInterest,
                       userInitiated: Bool) async -> Duration? {
         let id = server.id
@@ -294,13 +312,18 @@ public final class ServerMonitor {
             update = try await source.fetch(server, sections: sections, userInitiated: userInitiated)
         } catch {
             guard !Task.isCancelled else { return nil }
-            return recordFailure(error, of: server, at: now(), for: interest)
+            let failureDate = now()
+            await persistence?.noteUnreachable(server: id, at: failureDate)
+            guard !Task.isCancelled else { return nil }
+            return recordFailure(error, of: server, at: failureDate, for: interest)
         }
         guard !Task.isCancelled else { return nil }
         let previous = snapshots[id]
         let merged = previous?.merging(update) ?? update
         let sections = Set(update.sectionDates.keys)
         await history.record(merged, sections: sections)
+        guard !Task.isCancelled else { return nil }
+        await persistence?.record(merged, sections: sections)
         guard !Task.isCancelled else { return nil }
         if sections.contains(.core), let cpu = update.cpuPercent {
             sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: update.timestamp, value: cpu))

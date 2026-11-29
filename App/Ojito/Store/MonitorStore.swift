@@ -22,6 +22,7 @@ final class MonitorStore {
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let forcedDemo: Bool
     @ObservationIgnored private let notifiesInDemo: Bool
+    @ObservationIgnored private lazy var historyStore = HistoryStore.inApplicationSupport()
     private(set) var configured: [ServerConfig]
     @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
     @ObservationIgnored private var liveStates: [UUID: ServerLiveState] = [:]
@@ -319,6 +320,7 @@ final class MonitorStore {
         try repository.save(updated)
         configured = updated
         terminals.close(id)
+        Task { [historyStore] in await historyStore.forget(id) }
         applyConfigured()
         try credentials.deleteSecrets(of: id)
     }
@@ -348,7 +350,7 @@ final class MonitorStore {
             let pool = SSHConnectionPool(credentials: credentials, knownHosts: knownHosts, journal: journal)
             let source = SSHMetricsSource(pool: pool, journal: journal)
             replaceMonitor(
-                ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials)),
+                ServerMonitor(source: source, providers: ServerMonitor.credentialProviders(credentials), persistence: historyStore),
                 actions: SSHActions(pool: pool, credentials: credentials),
                 logs: SSHLogStream(pool: pool),
                 servers: configured,
