@@ -42,9 +42,10 @@ public actor AgentRunner {
         self.outputLimit = outputLimit
     }
 
-    public func analyze(_ context: String, for serverID: UUID, preferences: AgentPreferences) async throws -> AgentAnswer {
+    public func analyze(_ context: String, for serverID: UUID, preferences: AgentPreferences,
+                        systemPrompt: String = AgentPrompt.system) async throws -> AgentAnswer {
         let executable = try prepare(serverID, preferences: preferences)
-        let arguments = AgentCommand.arguments(systemPrompt: AgentPrompt.system)
+        let arguments = AgentCommand.arguments(systemPrompt: systemPrompt)
         return AgentAnswer.parse(try await run(executable, arguments: arguments, context: context, mode: .analyst, timeout: timeout))
     }
 

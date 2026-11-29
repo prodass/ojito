@@ -43,6 +43,10 @@ public enum OperatorRequest: Equatable, Sendable {
         }
     }
 
+    public static func command(_ text: String) -> OperatorRequest? {
+        parse(tool: Tool.runCommand.rawValue, input: ["command": .string(text)])
+    }
+
     static func parse(tool name: String, input: [String: JSONValue]) -> OperatorRequest? {
         guard let tool = Tool(rawValue: name) else { return nil }
         switch tool {
@@ -61,13 +65,12 @@ public enum OperatorRequest: Equatable, Sendable {
     }
 }
 
-private let fillers: Set<Unicode.Scalar> = ["\u{115F}", "\u{1160}", "\u{2800}", "\u{3164}", "\u{FFA0}"]
 private let maxBlankLines = 3
 
 private func isVisible(_ text: String, allowingLineBreaks: Bool) -> Bool {
     let scalarsAreVisible = text.unicodeScalars.allSatisfy { scalar in
         if allowingLineBreaks, scalar == "\n" || scalar == "\t" { return true }
-        if fillers.contains(scalar) { return false }
+        if invisibleFillers.contains(scalar) { return false }
         switch scalar.properties.generalCategory {
         case .spaceSeparator: return scalar == " "
         case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return false
@@ -90,6 +93,13 @@ public struct OperatorApproval: Identifiable, Equatable, Sendable {
     public let id = UUID()
     public let serverName: String
     public let request: OperatorRequest
+    public let requestedByUser: Bool
+
+    public init(serverName: String, request: OperatorRequest, requestedByUser: Bool = false) {
+        self.serverName = serverName
+        self.request = request
+        self.requestedByUser = requestedByUser
+    }
 
     public var title: String { request.title }
     public var detail: String { request.detail }
@@ -104,6 +114,13 @@ public struct OperatorStep: Identifiable, Equatable, Sendable {
     public let request: OperatorRequest
     public let output: String
     public let failed: Bool
+
+    public static func userCommand(_ command: String, output: OperatorOutput) -> OperatorStep {
+        let text = output.text + (output.exitCode.map { "\n[código de salida: \($0)]" } ?? "")
+        let preview = OperatorToolbox.bounded(text.trimmingCharacters(in: .newlines), limit: previewLimit)
+        return OperatorStep(request: .runCommand(command), output: preview.truncated ? preview.text + "\n…" : preview.text,
+                            failed: output.exitCode.map { $0 != 0 } ?? false)
+    }
 }
 
 public struct OperatorOutput: Equatable, Sendable {

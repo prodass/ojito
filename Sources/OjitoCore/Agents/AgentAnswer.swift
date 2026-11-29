@@ -9,16 +9,18 @@ public struct AgentFinding: Equatable, Sendable, Decodable {
     public var evidence: String
     public var action: String
     public var risk: AgentRisk
+    public var command: String?
 
-    public init(finding: String, evidence: String, action: String, risk: AgentRisk) {
+    public init(finding: String, evidence: String, action: String, risk: AgentRisk, command: String? = nil) {
         self.finding = finding
         self.evidence = evidence
         self.action = action
         self.risk = risk
+        self.command = command
     }
 
     private enum CodingKeys: String, CodingKey {
-        case finding, evidence, action, risk
+        case finding, evidence, action, risk, command
     }
 
     public init(from decoder: any Decoder) throws {
@@ -28,6 +30,8 @@ public struct AgentFinding: Equatable, Sendable, Decodable {
         action = try container.decodeIfPresent(String.self, forKey: .action) ?? ""
         let rawRisk = try container.decodeIfPresent(String.self, forKey: .risk)?.lowercased() ?? ""
         risk = AgentRisk(rawValue: rawRisk) ?? .medium
+        let rawCommand = try? container.decodeIfPresent(String.self, forKey: .command)
+        command = rawCommand.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     }
 }
 
