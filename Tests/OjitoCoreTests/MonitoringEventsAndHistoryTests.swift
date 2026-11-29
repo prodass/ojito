@@ -89,6 +89,50 @@ struct MonitoringEventsAndHistoryTests {
         #expect(await monitor.diskHistory(of: web.id)["/"]?.map(\.value) == [40])
     }
 
+    private func makeUnfocusedMonitor(_ source: ScriptedMetricsSource) -> ServerMonitor {
+        var cadences = PollCadences.uniform(.zero)
+        cadences.sections[.stats] = PollCadences.Cadence(focused: .zero, visible: nil, hidden: nil)
+        let clock = clock
+        return ServerMonitor(source: source, cadences: cadences, seed: { _, _ in nil }, now: { clock.now }, scheduleNow: { clock.now })
+    }
+
+    private func dockerPoll(_ containers: [ContainerInfo], withCgroups: Bool) -> MetricsSnapshot {
+        var update = snapshot(at: clock.now, containers: containers)
+        update.sectionDates = [.core: clock.now, .docker: clock.now]
+        if withCgroups { update.sectionDates[.stats] = clock.now }
+        return update
+    }
+
+    @Test func unServidorNoEnfocadoGrabaElHistorialDeContenedoresCuandoElPollDeDockerTraeCgroups() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeUnfocusedMonitor(source)
+        monitor.setServers([web])
+        monitor.start()
+        let app = ContainerInfo(id: "a1", name: "app", image: "img", state: .running, cpuPercent: 12, memoryBytes: 300)
+        await source.enqueue([.snapshot(dockerPoll([app], withCgroups: true))], for: web.id)
+        try await waitUntil("poll") { await source.isParked(web.id) }
+
+        let requested = await source.fetches.first { $0.id == web.id }?.sections ?? []
+        #expect(monitor.interest.server(web.id).level == .visible)
+        #expect(requested.contains(.docker))
+        #expect(!requested.contains(.stats))
+        #expect(await monitor.containerHistory(of: web.id)["a1"]?.cpu.map(\.value) == [12])
+        #expect(await monitor.containerHistory(of: web.id)["a1"]?.memory.map(\.value) == [300])
+    }
+
+    @Test func unPollDeDockerSinCgroupsNoInventaPuntosDeContenedores() async throws {
+        let source = ScriptedMetricsSource(clock: clock)
+        let monitor = makeUnfocusedMonitor(source)
+        monitor.setServers([web])
+        monitor.start()
+        let app = ContainerInfo(id: "a1", name: "app", image: "img", state: .running, cpuPercent: 12, memoryBytes: 300)
+        await source.enqueue([.snapshot(dockerPoll([app], withCgroups: false))], for: web.id)
+        try await waitUntil("poll") { await source.isParked(web.id) }
+
+        #expect(await monitor.containerHistory(of: web.id).isEmpty)
+        #expect(await monitor.series(.dockerCPU, server: web.id, range: .minutes15).isEmpty)
+    }
+
     @Test func unPollSinLaSeccionOsUsaLosNucleosYaConocidos() async throws {
         let source = ScriptedMetricsSource(clock: clock)
         let monitor = makeMonitor(source)
