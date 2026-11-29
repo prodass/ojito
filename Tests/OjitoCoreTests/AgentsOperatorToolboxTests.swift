@@ -218,6 +218,36 @@ struct AgentsOperatorToolboxTests {
         #expect(approver.requests.first?.detail.contains("web") == true)
     }
 
+    @Test func approveNoPuedeAprobarseASiMismoNiPreguntaAlUsuario() async throws {
+        let approver = ScriptedApprover([true])
+        let executor = FakeOperatorExecutor()
+        let box = await toolbox(approver, executor: executor)
+
+        let decision = try await approve(box, tool: "approve", input: ["tool_name": .string("mcp__ojito__run_command"), "input": .object(["command": .string("uptime")])])
+        let call = await box.call("approve", arguments: [:])
+
+        #expect(decision["behavior"]?.stringValue == "deny")
+        #expect(approver.requests.isEmpty)
+        #expect(try #require(try JSONDecoder().decode(JSONValue.self, from: Data(call.text.utf8)).objectValue)["behavior"]?.stringValue == "deny")
+        #expect(executor.calls.isEmpty)
+    }
+
+    @Test func unaAprobacionDeLogsNoSirveParaUnPedidoConOtrosParametros() async throws {
+        let approver = ScriptedApprover([true])
+        let executor = FakeOperatorExecutor()
+        let box = await toolbox(approver, executor: executor)
+
+        _ = try await approve(box, tool: "container_logs", input: ["name": .string("web"), "lines": .int(5)])
+        let otherLines = await box.call("container_logs", arguments: ["name": .string("web"), "lines": .int(50)])
+        let otherName = await box.call("container_logs", arguments: ["name": .string("db"), "lines": .int(5)])
+        let otherTool = await box.call("service_logs", arguments: ["name": .string("web"), "lines": .int(5)])
+        let exact = await box.call("container_logs", arguments: ["name": .string("web"), "lines": .int(5)])
+
+        #expect(otherLines.isError && otherName.isError && otherTool.isError)
+        #expect(exact.isError == false)
+        #expect(executor.calls == ["logs web 5"])
+    }
+
     @Test func unComandoConCaracteresInvisiblesSeDeniegaSinPreguntar() async throws {
         let approver = ScriptedApprover([true, true, true])
         let box = await toolbox(approver)
