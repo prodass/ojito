@@ -21,8 +21,8 @@ swift build                                   # compila OjitoCore
 swift test                                    # tests de OjitoCore
 xcodegen generate --spec App/project.yml      # genera App/Ojito.xcodeproj
 open App/Ojito.xcodeproj                      # Run en Xcode (previews, debugger, Instruments)
-./scripts/bundle.sh                           # arma build/Ojito.app (release)
-open build/Ojito.app --args --mock            # corre el .app con datos de ejemplo
+./scripts/bundle.sh                           # arma build.noindex/Ojito.app (release)
+open build.noindex/Ojito.app --args --mock            # corre el .app con datos de ejemplo
 ```
 
 Antes de dar una tarea por terminada: `swift build`, `swift test` y, si tocaste `App/`, `./scripts/bundle.sh` en verde, sin warnings nuevos. Si agregás archivos en `App/Ojito/`, no hace falta tocar `project.yml`: XcodeGen toma la carpeta entera.
@@ -66,6 +66,7 @@ Ojito tiene que verse excelente y moverse fluido sin pesar. Muchas animaciones y
 
 ## Reglas
 
+- **Cero basura en la Mac (regla principal).** El único build de la app es `./scripts/bundle.sh`, que deja todo en `build.noindex/` (Spotlight no lo indexa). No compiles la app en otras rutas (scratchpad, `/tmp`, DerivedData de Xcode) ni dejes copias de `Ojito.app`. No instales nada, no registres apps, no cierres instancias de Ojito que no lanzaste vos (medí por PID). Antes de terminar, borrá todo lo temporal que creaste.
 - **Contratos primero.** Los protocolos y modelos de `Models/` y `Sources/` son el contrato entre tareas paralelas. No los cambies en una tarea de feature; si hace falta, proponelo en el PR y avisá.
 - **Respetá tu carpeta.** Cada tarea en `docs/tasks/` dice qué carpetas le pertenecen. No edites archivos de otra tarea (evita conflictos entre worktrees).
 - **TDD** en `OjitoCore`: test rojo → implementación → verde → refactor. La UI no lleva tests unitarios, se valida contra los mockups.

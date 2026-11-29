@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 
 APP_NAME="Ojito"
 CONFIGURATION="${CONFIGURATION:-Release}"
-DERIVED="build/DerivedData"
+OUT="build.noindex"
+DERIVED="$OUT/DerivedData"
 
 command -v xcodegen >/dev/null || { echo "Falta XcodeGen: brew install xcodegen" >&2; exit 1; }
 if ! xcodebuild -version >/dev/null 2>&1; then
@@ -30,6 +31,6 @@ xcodebuild ${VERSION_SETTINGS[@]+"${VERSION_SETTINGS[@]}"} \
   -derivedDataPath "$DERIVED" \
   build
 
-rm -rf "build/$APP_NAME.app"
-cp -R "$DERIVED/Build/Products/$CONFIGURATION/$APP_NAME.app" "build/$APP_NAME.app"
-echo "Listo: build/$APP_NAME.app"
+rm -rf "$OUT/$APP_NAME.app"
+cp -R "$DERIVED/Build/Products/$CONFIGURATION/$APP_NAME.app" "$OUT/$APP_NAME.app"
+echo "Listo: $OUT/$APP_NAME.app"

@@ -64,6 +64,6 @@ SSHMetricsSource  SSHActions     Hetzner/DO/Vultr     umbrales → eventos
 ## Empaquetado
 
 - `OjitoCore` es un paquete SwiftPM. La app es el target `Ojito` de `App/project.yml`, que depende del paquete local. Xcode copia el bundle de recursos de `OjitoCore` (con `collector.sh`) dentro del `.app`, así que `Bundle.module` funciona sin trucos.
-- `scripts/bundle.sh` genera el proyecto con XcodeGen, compila con `xcodebuild` en Release y deja `build/Ojito.app`. `Info.plist` vive en `App/Ojito/Info.plist` (`LSUIElement = YES`: sin ícono en el Dock, solo menu bar; el Dashboard abre como ventana normal).
+- `scripts/bundle.sh` genera el proyecto con XcodeGen, compila con `xcodebuild` en Release y deja `build.noindex/Ojito.app`. `Info.plist` vive en `App/Ojito/Info.plist` (`LSUIElement = YES`: sin ícono en el Dock, solo menu bar; el Dashboard abre como ventana normal).
 - Firma ad-hoc (`CODE_SIGN_IDENTITY = -`) con hardened runtime y **sin App Sandbox**: la app lee llaves de `~/.ssh` y abre Terminal, y el sandbox lo complicaría sin aportar en una app personal. La firma con Developer ID y la notarización quedan para cuando se distribuya.
 - `Settings`, ícono (`Assets.xcassets`), login item (`SMAppService`) y notificaciones se prueban desde Xcode (Run) o desde el `.app`.
