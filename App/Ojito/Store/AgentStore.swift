@@ -26,17 +26,71 @@ final class AgentStore {
     }
 
     struct Disclosure: Identifiable {
+        enum Purpose {
+            case analysis(AgentMode, focus: String?)
+            case chat(question: String, includesTerminal: Bool)
+        }
+
         let id = UUID()
         let server: ServerConfig
-        let mode: AgentMode
-        let focus: String?
+        let purpose: Purpose
         let context: String
+    }
+
+    struct Conversation: Equatable {
+        struct Entry: Identifiable, Equatable {
+            enum Phase: Equatable {
+                case running
+                case answered(AgentAnswer)
+                case failed(String)
+            }
+
+            let id = UUID()
+            let question: String
+            let includesTerminal: Bool
+            var phase: Phase
+        }
+
+        var entries: [Entry] = []
+        var commands: [CommandKey: CommandRun] = [:]
+
+        var isRunning: Bool {
+            entries.last?.phase == .running
+        }
+
+        var turns: [AgentTurn] {
+            entries.compactMap { entry in
+                guard case .answered(let answer) = entry.phase else { return nil }
+                return AgentTurn(question: entry.question, answer: AgentConversation.summary(of: answer))
+            }
+        }
+    }
+
+    struct CommandKey: Hashable {
+        let entry: UUID
+        let finding: Int
+    }
+
+    enum CommandRun: Equatable {
+        case awaitingApproval
+        case running
+        case finished(OperatorStep)
+        case denied
+        case failed(String)
+
+        var isActive: Bool {
+            switch self {
+            case .awaitingApproval, .running: true
+            case .finished, .denied, .failed: false
+            }
+        }
     }
 
     private(set) var preferences: AgentPreferences
     private(set) var claudeLocation: URL?
     private(set) var runs: [UUID: Run] = [:]
     private(set) var approvals: [OperatorApproval] = []
+    private(set) var conversations: [UUID: Conversation] = [:]
     var pendingDisclosure: Disclosure?
     var showsAgentSettings = false
 
@@ -44,6 +98,8 @@ final class AgentStore {
     @ObservationIgnored private let locator = ClaudeLocator()
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var chatTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var commandTasks: [CommandKey: Task<Void, Never>] = [:]
     @ObservationIgnored private var answers: [UUID: CheckedContinuation<Bool, Never>] = [:]
 
     init(runner: AgentRunner?, defaults: UserDefaults?) {
@@ -69,7 +125,10 @@ final class AgentStore {
 
     func setEnabled(_ enabled: Bool, for serverID: UUID) {
         update { $0.setEnabled(enabled, for: serverID) }
-        if !enabled { cancel(serverID) }
+        if !enabled {
+            cancel(serverID)
+            endConversation(serverID)
+        }
     }
 
     var allowsLogs: Bool {
@@ -115,7 +174,7 @@ final class AgentStore {
             } else {
                 runs[server.id] = nil
                 tasks[server.id] = nil
-                pendingDisclosure = Disclosure(server: server, mode: mode, focus: focus, context: context)
+                pendingDisclosure = Disclosure(server: server, purpose: .analysis(mode, focus: focus), context: context)
             }
         }
     }
@@ -124,7 +183,12 @@ final class AgentStore {
         update { $0.acceptedDisclosure = true }
         pendingDisclosure = nil
         guard isEnabled(disclosure.server.id) else { return }
-        start(disclosure.server, mode: disclosure.mode, focus: disclosure.focus, context: disclosure.context, monitor: monitor)
+        switch disclosure.purpose {
+        case let .analysis(mode, focus):
+            start(disclosure.server, mode: mode, focus: focus, context: disclosure.context, monitor: monitor)
+        case let .chat(question, includesTerminal):
+            startChat(disclosure.server, question: question, includesTerminal: includesTerminal, message: disclosure.context)
+        }
     }
 
     func declineDisclosure() {
@@ -139,6 +203,126 @@ final class AgentStore {
     func dismiss(_ serverID: UUID) {
         guard runs[serverID]?.isActive == false else { return }
         runs[serverID] = nil
+    }
+
+    func conversation(for serverID: UUID) -> Conversation? {
+        conversations[serverID]
+    }
+
+    func isPreparingChat(_ serverID: UUID) -> Bool {
+        chatTasks[serverID] != nil && conversations[serverID]?.isRunning != true
+    }
+
+    func send(_ question: String, server: ServerConfig, scrollback: [UInt8]?, monitor: MonitorStore, openSettings: () -> Void) {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+        guard isEnabled(server.id) else {
+            showsAgentSettings = true
+            openSettings()
+            return
+        }
+        guard chatTasks[server.id] == nil else { return }
+        let history = conversations[server.id]?.turns ?? []
+        chatTasks[server.id] = Task { [weak self] in
+            async let context = Self.context(for: server, focus: nil, monitor: monitor)
+            async let terminal = Self.transcript(scrollback, server: server)
+            let message = AgentConversation.message(context: await context, history: history, terminal: await terminal,
+                                                    question: question, server: server)
+            guard let self, !Task.isCancelled else { return }
+            let includesTerminal = scrollback != nil
+            if preferences.acceptedDisclosure, !includesTerminal {
+                startChat(server, question: question, includesTerminal: false, message: message)
+            } else {
+                chatTasks[server.id] = nil
+                pendingDisclosure = Disclosure(server: server, purpose: .chat(question: question, includesTerminal: includesTerminal),
+                                               context: message)
+            }
+        }
+    }
+
+    func cancelChat(_ serverID: UUID) {
+        chatTasks.removeValue(forKey: serverID)?.cancel()
+        guard conversations[serverID]?.isRunning == true else { return }
+        conversations[serverID]?.entries.removeLast()
+    }
+
+    func endConversation(_ serverID: UUID) {
+        chatTasks.removeValue(forKey: serverID)?.cancel()
+        let entries = Set(conversations[serverID]?.entries.map(\.id) ?? [])
+        for key in commandTasks.keys where entries.contains(key.entry) {
+            commandTasks.removeValue(forKey: key)?.cancel()
+        }
+        conversations[serverID] = nil
+    }
+
+    func runCommand(_ command: String, key: CommandKey, server: ServerConfig, monitor: MonitorStore) {
+        guard isEnabled(server.id), let request = OperatorRequest.command(command), commandTasks[key] == nil,
+              conversations[server.id]?.entries.contains(where: { $0.id == key.entry }) == true
+        else { return }
+        guard let executor = Self.executor(for: server, monitor: monitor) else {
+            setCommand(.failed("No hay conexión SSH con este servidor."), for: key, on: server.id)
+            return
+        }
+        setCommand(.awaitingApproval, for: key, on: server.id)
+        let approval = OperatorApproval(serverName: server.name, request: request, requestedByUser: true)
+        commandTasks[key] = Task { [weak self] in
+            guard let allowed = await self?.ask(approval), !Task.isCancelled, let self else { return }
+            guard allowed else {
+                setCommand(.denied, for: key, on: server.id)
+                commandTasks[key] = nil
+                return
+            }
+            setCommand(.running, for: key, on: server.id)
+            let run: CommandRun
+            do {
+                run = .finished(.userCommand(command, output: try await executor.run(command)))
+            } catch {
+                run = .failed(ActionFailure.message(for: error))
+            }
+            guard !Task.isCancelled else { return }
+            setCommand(run, for: key, on: server.id)
+            commandTasks[key] = nil
+        }
+    }
+
+    private func setCommand(_ run: CommandRun, for key: CommandKey, on serverID: UUID) {
+        guard conversations[serverID]?.entries.contains(where: { $0.id == key.entry }) == true else { return }
+        conversations[serverID]?.commands[key] = run
+    }
+
+    private func startChat(_ server: ServerConfig, question: String, includesTerminal: Bool, message: String) {
+        let entry = Conversation.Entry(question: question, includesTerminal: includesTerminal, phase: .running)
+        conversations[server.id, default: Conversation()].entries.append(entry)
+        guard let runner else {
+            finishChat(entry.id, on: server.id, phase: .failed("No pude preparar la carpeta del agente en Application Support."))
+            return
+        }
+        let preferences = preferences
+        chatTasks[server.id] = Task { [weak self] in
+            let phase: Conversation.Entry.Phase
+            do {
+                phase = .answered(try await runner.analyze(message, for: server.id, preferences: preferences,
+                                                           systemPrompt: AgentPrompt.conversation))
+            } catch is CancellationError {
+                return
+            } catch {
+                phase = .failed(error.localizedDescription)
+            }
+            guard let self, !Task.isCancelled else { return }
+            finishChat(entry.id, on: server.id, phase: phase)
+            refreshLocation()
+        }
+    }
+
+    private func finishChat(_ entryID: UUID, on serverID: UUID, phase: Conversation.Entry.Phase) {
+        chatTasks[serverID] = nil
+        guard let index = conversations[serverID]?.entries.firstIndex(where: { $0.id == entryID }) else { return }
+        conversations[serverID]?.entries[index].phase = phase
+    }
+
+    private nonisolated static func transcript(_ scrollback: [UInt8]?, server: ServerConfig) async -> String? {
+        guard let scrollback else { return nil }
+        return TerminalTranscript.recentText(scrollback, server: server)
     }
 
     func resolve(_ approval: OperatorApproval, allowed: Bool) {

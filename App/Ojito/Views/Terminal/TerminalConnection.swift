@@ -50,6 +50,16 @@ final class TerminalConnection {
         session?.send(Array(data))
     }
 
+    var recentOutput: [UInt8] {
+        scrollback.replay
+    }
+
+    func insert(_ insertion: TerminalInsertion) {
+        guard phase == .connected, let session, !insertion.isEmpty else { return }
+        session.send(insertion.bytes)
+        focus()
+    }
+
     func resize(cols: Int, rows: Int, of source: TerminalView) {
         guard source === view, cols > 0, rows > 0 else { return }
         replayIfNeeded()
