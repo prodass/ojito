@@ -48,6 +48,7 @@ public final class ServerMonitor {
 
     public var intervals: Intervals
 
+    @ObservationIgnored public private(set) var isRunning = false
     @ObservationIgnored public var onAlertEvents: ([AlertEvent]) -> Void = { _ in }
 
     @ObservationIgnored private let source: any MetricsSource
@@ -56,7 +57,6 @@ public final class ServerMonitor {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var health: [UUID: ServerHealth] = [:]
     @ObservationIgnored private var alerts = AlertEngine()
-    @ObservationIgnored private var isRunning = false
     @ObservationIgnored private var isPaused = false
     @ObservationIgnored private var graceUntil = Date.distantPast
     @ObservationIgnored private var pollers: [UUID: Task<Void, Never>] = [:]
