@@ -147,7 +147,11 @@ fi
 
 if wants disk; then
     section DF
-    limit 2 df -P -B1 -x tmpfs -x devtmpfs -x overlay 2>/dev/null || limit 2 df -Pk 2>/dev/null
+    limit 2 df -P -B1 -x tmpfs -x devtmpfs -x overlay 2>/dev/null
+    case $? in
+        0 | 124 | 137 | 143) ;;
+        *) limit 2 df -Pk 2>/dev/null ;;
+    esac
 fi
 
 if wants os; then

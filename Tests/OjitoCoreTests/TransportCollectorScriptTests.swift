@@ -10,6 +10,7 @@ struct TransportCollectorScriptTests {
         var duracion: Duration
         var llamadasADocker: [String]
         var llamadasASystemctl: [String]
+        var llamadasADf: [String]
     }
 
     static let template = #"{"ID":{{json .ID}},"Names":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Status":{{json .Status}},"Ports":{{json .Ports}}}"#
@@ -27,7 +28,7 @@ struct TransportCollectorScriptTests {
     }
 
     private func correr(_ secciones: String?, docker: String = "exit 0", systemctl: String? = nil,
-                        servicios: [String] = ["ssh"], cgroups: String? = nil, proc: String? = nil) throws -> Corrida {
+                        servicios: [String] = ["ssh"], cgroups: String? = nil, proc: String? = nil, df: String? = nil) throws -> Corrida {
         let carpeta = FileManager.default.temporaryDirectory.appending(path: "ojito-collector-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: carpeta) }
         let bin = carpeta.appending(path: "bin")
@@ -36,10 +37,13 @@ struct TransportCollectorScriptTests {
         let registroSystemctl = carpeta.appending(path: "systemctl.log")
         try falso("docker", en: bin, registro: "OJITO_DOCKER_LOG", cuerpo: docker)
         if let systemctl { try falso("systemctl", en: bin, registro: "OJITO_SYSTEMCTL_LOG", cuerpo: systemctl) }
+        let registroDf = carpeta.appending(path: "df.log")
+        if let df { try falso("df", en: bin, registro: "OJITO_DF_LOG", cuerpo: df) }
 
         var entorno = ["PATH": "\(bin.path(percentEncoded: false)):/usr/bin:/bin:/usr/sbin:/sbin",
                        "OJITO_DOCKER_LOG": registroDocker.path(percentEncoded: false),
-                       "OJITO_SYSTEMCTL_LOG": registroSystemctl.path(percentEncoded: false)]
+                       "OJITO_SYSTEMCTL_LOG": registroSystemctl.path(percentEncoded: false),
+                       "OJITO_DF_LOG": registroDf.path(percentEncoded: false)]
         entorno["OJITO_SECTIONS"] = secciones
         entorno["OJITO_CGROUP_ROOT"] = cgroups ?? carpeta.appending(path: "sin-cgroups").path(percentEncoded: false)
         entorno["OJITO_PROC_ROOT"] = proc ?? carpeta.appending(path: "sin-proc").path(percentEncoded: false)
@@ -63,7 +67,7 @@ struct TransportCollectorScriptTests {
         }
         return Corrida(salida: String(decoding: datos, as: UTF8.self), codigo: proceso.terminationStatus,
                        duracion: ContinuousClock.now - inicio, llamadasADocker: llamadas(registroDocker),
-                       llamadasASystemctl: llamadas(registroSystemctl))
+                       llamadasASystemctl: llamadas(registroSystemctl), llamadasADf: llamadas(registroDf))
     }
 
     private func comandos(_ llamadas: [String]) -> [String] {
@@ -113,6 +117,22 @@ struct TransportCollectorScriptTests {
         #expect(corrida.duracion < SSHMetricsSource.timeout(for: [.core, .docker, .stats, .restarts]))
         #expect(try CollectorParser.split(corrida.salida)["DOCKER"] == ["timeout"])
         #expect(comandos(corrida.llamadasADocker) == ["ps"])
+    }
+
+    @Test func dfColgadoNoSeReintentaConElFallback() throws {
+        let corrida = try correr("disk", df: "exec sleep 30")
+
+        #expect(corrida.duracion < .seconds(3))
+        #expect(corrida.llamadasADf.count == 1)
+        #expect(corrida.salida.hasSuffix("===END===\n"))
+    }
+
+    @Test func dfQueFallaSinTimeoutCaeAlFormatoPortable() throws {
+        let cuerpo = "case \"$*\" in *-B1*) exit 1 ;; esac; echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'; echo '/dev/sda1 100 50 50 50% /'"
+        let corrida = try correr("disk", df: cuerpo)
+
+        #expect(corrida.llamadasADf == ["-P -B1 -x tmpfs -x devtmpfs -x overlay", "-Pk"])
+        #expect(try CollectorParser.split(corrida.salida)["DF"]?.contains { $0.hasPrefix("/dev/sda1") } == true)
     }
 
     @Test func dockerPsPideLosCamposUnoPorUnoSinSize() throws {
