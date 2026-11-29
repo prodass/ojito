@@ -33,6 +33,17 @@ final class NotificationService {
     private(set) var requestFailure: String?
 
     @ObservationIgnored private var pendingRequest: Task<Void, Never>?
+    @ObservationIgnored private let presenter = ForegroundPresenter()
+
+    enum TestOutcome: Equatable {
+        case sent
+        case blocked
+        case failed(String)
+    }
+
+    private init() {
+        center?.delegate = presenter
+    }
 
     var isBlocked: Bool {
         authorization == .denied || authorization == .notDetermined
@@ -82,6 +93,22 @@ final class NotificationService {
         }
     }
 
+    func postTest() async -> TestOutcome {
+        guard let center else { return .failed("Esta compilación no puede enviar notificaciones.") }
+        guard await ensureAuthorized() else { return .blocked }
+        let content = UNMutableNotificationContent()
+        content.title = "Notificación de prueba"
+        content.body = "Así te van a llegar las alertas de \(AppIdentity.name)."
+        content.sound = .default
+        do {
+            try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            return .sent
+        } catch {
+            Self.logger.error("No se pudo publicar la notificación de prueba: \(Self.describe(error), privacy: .public)")
+            return .failed("macOS no aceptó la notificación: \(error.localizedDescription)")
+        }
+    }
+
     private func ensureAuthorized() async -> Bool {
         await refresh()
         if authorization == .notDetermined {
@@ -116,5 +143,14 @@ final class NotificationService {
         content.threadIdentifier = event.server.id.uuidString
         if case .serverDown = event { content.sound = .default }
         return UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+    }
+}
+
+private final class ForegroundPresenter: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
     }
 }

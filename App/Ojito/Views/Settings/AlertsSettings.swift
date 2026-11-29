@@ -46,6 +46,10 @@ struct AlertsSettings: View {
             }
 
             Section {
+                NotificationTestRow(notifications: notifications)
+            }
+
+            Section {
                 Button("Restablecer valores") {
                     store.thresholds = .default
                 }
@@ -115,6 +119,50 @@ private struct NotificationsBlockedNotice: View {
             Button("Abrir Ajustes del Sistema") {
                 notifications.openSystemSettings()
             }
+        }
+    }
+}
+
+private struct NotificationTestRow: View {
+    let notifications: NotificationService
+    @State private var outcome: NotificationService.TestOutcome?
+    @State private var isSending = false
+
+    var body: some View {
+        LabeledContent {
+            Button("Enviar prueba") {
+                Task {
+                    isSending = true
+                    outcome = await notifications.postTest()
+                    isSending = false
+                }
+            }
+            .disabled(isSending)
+        } label: {
+            Text("Notificación de prueba")
+            if let outcome {
+                Text(message(for: outcome))
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(color(for: outcome))
+                    .contentTransition(.opacity)
+            }
+        }
+        .animation(Theme.Motion.state, value: outcome)
+    }
+
+    private func message(for outcome: NotificationService.TestOutcome) -> String {
+        switch outcome {
+        case .sent: "Enviada. Si no la ves, revisá el modo Concentración."
+        case .blocked: "macOS bloquea las notificaciones de \(AppIdentity.name)."
+        case let .failed(reason): reason
+        }
+    }
+
+    private func color(for outcome: NotificationService.TestOutcome) -> Color {
+        switch outcome {
+        case .sent: Theme.Colors.textSecondary
+        case .blocked: Theme.Colors.warnText
+        case .failed: Theme.Colors.dangerText
         }
     }
 }
