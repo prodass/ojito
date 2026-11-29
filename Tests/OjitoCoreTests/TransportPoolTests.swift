@@ -75,6 +75,51 @@ struct TransportPoolTests {
         #expect(conector.sesiones[0].cerrada)
     }
 
+    @Test func editarDatosQueNoSonDeConexionMantieneLaSesion() async throws {
+        let pool = pool()
+        _ = try await pool.run("uno", stdin: nil, on: servidor)
+        var editado = servidor
+        editado.name = "otro nombre"
+        editado.monitoredServices = ["nginx"]
+        editado.provider = ProviderRef(kind: .hetzner, machineID: "42")
+
+        _ = try await pool.run("dos", stdin: nil, on: editado)
+
+        #expect(conector.intentos == 1)
+        #expect(!conector.sesiones[0].cerrada)
+    }
+
+    @Test(arguments: [
+        { (s: inout ServerConfig) in s.port = 2222 },
+        { (s: inout ServerConfig) in s.username = "deploy" },
+        { (s: inout ServerConfig) in s.auth = .privateKeyInKeychain },
+    ] as [@Sendable (inout ServerConfig) -> Void])
+    func editarDatosDeConexionReconecta(_ editar: @Sendable (inout ServerConfig) -> Void) async throws {
+        let pool = pool()
+        _ = try await pool.run("uno", stdin: nil, on: servidor)
+        var editado = servidor
+        editar(&editado)
+
+        _ = try await pool.run("dos", stdin: nil, on: editado)
+
+        #expect(conector.intentos == 2)
+        #expect(conector.sesiones[0].cerrada)
+    }
+
+    @Test func unCambioDeHostKeySigueVisibleDuranteElBackoff() async throws {
+        let cambio = HostKeyMismatchError(host: "203.0.113.10", port: 22, expected: "SHA256:a", actual: "SHA256:b")
+        let conector = FakeConnector([.error(cambio), .error(cambio)])
+        let pool = pool(conector)
+
+        await #expect(throws: cambio) { try await pool.run("a", stdin: nil, on: servidor) }
+        await #expect(throws: cambio) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(conector.intentos == 1)
+
+        reloj.avanzar(.seconds(1))
+        await #expect(throws: cambio) { try await pool.run("a", stdin: nil, on: servidor) }
+        #expect(conector.intentos == 2)
+    }
+
     @Test func unFalloDelCanalDescartaLaSesion() async throws {
         conector.encolar(.sesion(FakeSession(.fallaElCanal)))
         let pool = pool()

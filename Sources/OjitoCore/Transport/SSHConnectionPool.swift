@@ -10,6 +10,7 @@ public actor SSHConnectionPool {
     private struct Backoff {
         var failures: Int
         var retryAt: ContinuousClock.Instant
+        var hostKeyMismatch: HostKeyMismatchError?
     }
 
     public static let connectTimeout: Duration = .seconds(10)
@@ -69,12 +70,12 @@ public actor SSHConnectionPool {
 
     private func session(for server: ServerConfig) async throws -> any SSHSession {
         switch slots[server.id] {
-        case .connected(let config, let session) where config == server && session.isConnected:
+        case .connected(let config, let session) where Self.sameEndpoint(config, server) && session.isConnected:
             return session
         case .connected(_, let session):
             slots[server.id] = nil
             Task { await session.close() }
-        case .connecting(_, let config, let task) where config == server:
+        case .connecting(_, let config, let task) where Self.sameEndpoint(config, server):
             return try await Self.mapped { try await task.value }
         case .connecting(_, _, let task):
             slots[server.id] = nil
@@ -83,7 +84,7 @@ public actor SSHConnectionPool {
             break
         }
         if let backoff = backoffs[server.id], now() < backoff.retryAt {
-            throw ActionError.notConnected
+            throw backoff.hostKeyMismatch ?? ActionError.notConnected
         }
         return try await connect(server)
     }
@@ -121,7 +122,15 @@ public actor SSHConnectionPool {
     private func registerFailure(of id: UUID, error: any Error) {
         if case ActionError.unsupported = error { return }
         let failures = (backoffs[id]?.failures ?? 0) + 1
-        backoffs[id] = Backoff(failures: failures, retryAt: now() + ConnectionBackoff.delay(afterFailures: failures))
+        backoffs[id] = Backoff(
+            failures: failures,
+            retryAt: now() + ConnectionBackoff.delay(afterFailures: failures),
+            hostKeyMismatch: error as? HostKeyMismatchError
+        )
+    }
+
+    private static func sameEndpoint(_ lhs: ServerConfig, _ rhs: ServerConfig) -> Bool {
+        lhs.host == rhs.host && lhs.port == rhs.port && lhs.username == rhs.username && lhs.auth == rhs.auth
     }
 
     private func discard(_ session: any SSHSession, of id: UUID) async {
