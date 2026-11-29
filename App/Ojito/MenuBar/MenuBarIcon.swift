@@ -4,12 +4,13 @@ import OjitoCore
 
 struct MenuBarIcon: View {
     let worst: ServerStatus
+    let newAlertCount: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Image(nsImage: StatusIconImage.make(dotColor: NSColor(Theme.statusColor(worst))))
-            .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : AlertMonitor.shared.newAlertCount)
+            .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : newAlertCount)
             .accessibilityLabel("\(AppIdentity.name): \(Theme.statusLabel(worst))")
     }
 }
@@ -46,10 +47,10 @@ enum StatusIconImage {
 
 #Preview {
     HStack(spacing: 16) {
-        MenuBarIcon(worst: .online)
-        MenuBarIcon(worst: .attention([]))
-        MenuBarIcon(worst: .down(since: .now))
-        MenuBarIcon(worst: .unknown)
+        MenuBarIcon(worst: .online, newAlertCount: 0)
+        MenuBarIcon(worst: .attention([]), newAlertCount: 0)
+        MenuBarIcon(worst: .down(since: .now), newAlertCount: 0)
+        MenuBarIcon(worst: .unknown, newAlertCount: 0)
     }
     .padding(20)
 }

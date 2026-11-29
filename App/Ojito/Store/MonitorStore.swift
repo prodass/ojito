@@ -46,7 +46,6 @@ final class MonitorStore {
     ) -> MonitorStore {
         let store = environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" ? preview() : launch(forcedDemo: arguments.contains("--mock"))
         store.monitor.start()
-        AlertMonitor.shared.start(store: store)
         return store
     }
 

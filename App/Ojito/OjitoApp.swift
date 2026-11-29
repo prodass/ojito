@@ -10,7 +10,7 @@ struct OjitoApp: App {
             MenuBarView()
                 .environment(store)
         } label: {
-            MenuBarIcon(worst: store.worstStatus)
+            MenuBarIcon(worst: store.worstStatus, newAlertCount: store.newAlertCount)
         }
         .menuBarExtraStyle(.window)
 

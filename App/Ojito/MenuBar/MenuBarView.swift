@@ -6,13 +6,11 @@ struct MenuBarView: View {
     @Environment(MonitorStore.self) private var store
     @Environment(\.openWindow) private var openWindow
 
-    private var monitor: AlertMonitor { .shared }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             MenuBarHeader()
-            if !monitor.activeAlerts.isEmpty {
-                AlertBanner(alerts: monitor.activeAlerts)
+            if !store.activeAlerts.isEmpty {
+                AlertBanner(alerts: store.activeAlerts)
                     .stateTransition()
             }
             ServerRowList(servers: store.servers, onSelect: openDetail)
@@ -25,10 +23,9 @@ struct MenuBarView: View {
         }
         .frame(width: MenuBarMetrics.width)
         .background(alignment: .top) { MenuBarMoodGlow() }
-        .animation(Theme.Motion.state, value: monitor.activeAlerts)
+        .animation(Theme.Motion.state, value: store.activeAlerts)
         .environment(\.locale, Format.locale)
         .preferredColorScheme(.dark)
-        .task { monitor.start(store: store) }
     }
 
     private func openDashboard() {
