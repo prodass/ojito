@@ -17,12 +17,25 @@ enum TerminalLauncher {
         components.scheme = "ssh"
         components.user = server.username
         if server.host.contains(":") {
-            components.encodedHost = "[\(server.host)]"
+            guard let host = bracketedIPv6(server.host) else { return nil }
+            components.encodedHost = host
         } else {
             components.host = server.host
         }
         components.port = server.port
         return components.url
+    }
+
+    private static let zoneCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+
+    static func bracketedIPv6(_ host: String) -> String? {
+        let parts = host.split(separator: "%", maxSplits: 1, omittingEmptySubsequences: false)
+        let address = parts[0]
+        guard address.count(where: { $0 == ":" }) >= 2,
+              address.allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }) else { return nil }
+        guard parts.count == 2 else { return "[\(address)]" }
+        guard !parts[1].isEmpty, let zone = parts[1].addingPercentEncoding(withAllowedCharacters: zoneCharacters) else { return nil }
+        return "[\(address)%25\(zone)]"
     }
 
     static func script(for server: ServerConfig, keyPath: String) -> String {
