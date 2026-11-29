@@ -125,6 +125,18 @@ struct HistoryStoreTests {
         #expect(filas == [["1800000120", "1800000360", "1"], ["1800000480", "1800000720", "0"]])
     }
 
+    @Test func lasSeriesQueSePolleanPocoNoAnotanHuecosDelServidor() async throws {
+        let archivo = ArchivoDeHistorial()
+        defer { archivo.limpiar() }
+        let almacen = HistoryStore(fileURL: archivo.url, now: { [fecha] in fecha })
+        for minuto in 0...25 {
+            let secciones: Set<MetricSection> = minuto.isMultiple(of: 10) ? [.core, .disk] : [.core]
+            await almacen.record(muestraHistorial(servidor, fecha + Double(minuto * 60)), sections: secciones)
+        }
+
+        #expect(await almacen.gaps(server: servidor, range: .days7, now: fecha + 1500).isEmpty)
+    }
+
     @Test func olvidaTodoDeUnServidorEIgnoraLosPollsTardios() async throws {
         let archivo = ArchivoDeHistorial()
         defer { archivo.limpiar() }

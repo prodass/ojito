@@ -50,6 +50,7 @@ public actor HistoryStore {
         var failures: [Int64] = []
     }
 
+    private static let heartbeat = SeriesKey(kind: .load)
     private static let stepSeconds: Int64 = 120
     private static let tenMinuteSeconds: Int64 = 600
     private let fileURL: URL?
@@ -103,9 +104,9 @@ public actor HistoryStore {
 
     public func noteUnreachable(server: UUID, at date: Date) {
         guard !forgotten.contains(server), status == .ready, let time = Self.seconds(date) else { return }
-        if servers[server]?.failures.last != time {
-            servers[server, default: ServerBuffer()].failures.append(time)
-        }
+        guard servers[server]?.failures.last != time else { return }
+        servers[server, default: ServerBuffer()].failures.removeAll { time - $0 > Int64(Range.days30.duration) }
+        servers[server, default: ServerBuffer()].failures.append(time)
     }
 
     public func series(kind: Kind, server: UUID, subject: String = "", range: Range, now: Date = .now) -> [HistoryPoint] {
@@ -190,7 +191,7 @@ public actor HistoryStore {
                     var cursor = try buffer.closed[key] ?? Self.cursor(for: key, server: server, in: database)
                     if let previous = cursor.bucket {
                         guard previous < bucket else { continue }
-                        if bucket - previous > 2 {
+                        if key == Self.heartbeat, bucket - previous > 2 {
                             try Self.insertGap(server: server, previous: previous, bucket: bucket, since: cursor.date,
                                                until: aggregate.first, failures: buffer.failures, in: database)
                         }
