@@ -55,12 +55,12 @@ final class UnixSocketListener: @unchecked Sendable {
     }
 
     deinit {
-        close()
+        teardown()
     }
 
     func send(_ line: Data) {
-        queue.async { [self] in
-            guard peer >= 0 else { return }
+        queue.async { [weak self] in
+            guard let self, peer >= 0 else { return }
             var data = line
             data.append(0x0A)
             data.withUnsafeBytes { buffer in
@@ -80,15 +80,17 @@ final class UnixSocketListener: @unchecked Sendable {
     }
 
     func close() {
-        queue.sync {
-            guard !closed else { return }
-            closed = true
-            listenSource.cancel()
-            peerSource?.cancel()
-            peerSource = nil
-            unlink(path)
-            continuation.finish()
-        }
+        queue.sync { teardown() }
+    }
+
+    private func teardown() {
+        guard !closed else { return }
+        closed = true
+        listenSource.cancel()
+        peerSource?.cancel()
+        peerSource = nil
+        unlink(path)
+        continuation.finish()
     }
 
     private func acceptPending(_ fd: Int32) {

@@ -90,6 +90,17 @@ struct AgentsMCPSocketTests {
         #expect(!FileManager.default.fileExists(atPath: listener.path))
     }
 
+    @Test func soltarElListenerConUnEnvioPendienteNoCuelgaNiRompe() throws {
+        let dir = try ShortDirectory()
+        for _ in 0..<300 {
+            var listener: UnixSocketListener? = try UnixSocketListener(directory: dir.url)
+            let path = try #require(listener?.path)
+            listener?.send(Data("x".utf8))
+            listener = nil
+            #expect(!FileManager.default.fileExists(atPath: path))
+        }
+    }
+
     @Test func cadaCorridaUsaUnSocketDistinto() throws {
         let dir = try ShortDirectory()
         let first = try UnixSocketListener(directory: dir.url)
