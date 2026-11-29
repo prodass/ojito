@@ -61,11 +61,22 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
                 ServiceInfo(name: "fail2ban", state: .active),
                 ServiceInfo(name: "ufw", state: .active),
             ] + (server.name == "web-prod-01" ? [ServiceInfo(name: "backup.timer", state: .failed)] : []),
+            processes: mode == .full ? Self.processes(jitter: jitter) : nil,
             traffic: mode == .full && server.name == "web-prod-01" ? Self.traffic() : nil
         )
     }
 
     public func forget(_ serverID: UUID) async {}
+
+    private static func processes(jitter: (Double, Double) -> Double) -> [ProcessUsage] {
+        [
+            ProcessUsage(pid: 1287, name: "java", cpuPercent: jitter(18, 5), memoryPercent: 22.4),
+            ProcessUsage(pid: 942, name: "nginx", cpuPercent: jitter(4, 2), memoryPercent: 1.1),
+            ProcessUsage(pid: 1530, name: "redis-server", cpuPercent: jitter(2, 1), memoryPercent: 3.2),
+            ProcessUsage(pid: 611, name: "dockerd", cpuPercent: jitter(1.5, 0.5), memoryPercent: 2.6),
+            ProcessUsage(pid: 1, name: "systemd", cpuPercent: 0.1, memoryPercent: 0.3),
+        ]
+    }
 
     private static func traffic(now: Date = .now) -> TrafficSummary {
         let currentMinute = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60)
