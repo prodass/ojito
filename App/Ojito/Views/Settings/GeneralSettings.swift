@@ -4,6 +4,13 @@ struct GeneralSettings: View {
     @Environment(MonitorStore.self) private var store
     @State private var launchAtLogin = LaunchAtLogin()
 
+    private static let version: String = {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return "Versión \(short) (\(build))"
+    }()
+
     var body: some View {
         Form {
             Section {
@@ -37,6 +44,24 @@ struct GeneralSettings: View {
                 Text("La demo muestra servidores de ejemplo. Se apaga sola cuando agregás tu primer servidor.")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Section {
+                VStack(spacing: 8) {
+                    Wordmark(size: 40)
+                    Text("Te avisa antes que tus clientes.")
+                        .font(Theme.Fonts.body)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                    Text(Self.version)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            } header: {
+                Text("Acerca de")
             }
         }
         .formStyle(.grouped)

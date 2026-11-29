@@ -7,6 +7,7 @@ struct ServerGrid: View {
     let onSelect: (UUID) -> Void
 
     @Environment(MonitorStore.self) private var store
+    @Environment(\.openSettings) private var openSettings
 
     private static let columns = [GridItem(.adaptive(minimum: Theme.Metrics.gridMinimum), spacing: Theme.Metrics.cardGap, alignment: .top)]
 
@@ -41,7 +42,11 @@ struct ServerGrid: View {
     @ViewBuilder
     private var emptyState: some View {
         if store.servers.isEmpty {
-            EmptyState(title: "Sin servidores", systemImage: "server.rack", message: "Agregá tu primer servidor en Ajustes › Servidores.")
+            EmptyState(
+                title: "Todavía no estoy mirando nada",
+                message: "Agregá un servidor y te aviso si algo se pone feo.",
+                mascot: .calma,
+                action: EmptyStateAction(title: "Agregar servidor", systemImage: "plus") { openSettings() })
         } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
             EmptyState(title: "Sin resultados", systemImage: "magnifyingglass", message: "Ningún servidor coincide con «\(query)».")
         } else if filter == .alerts {
