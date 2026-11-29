@@ -24,8 +24,12 @@ struct TransportCommandTests {
     }
 
     @Test func elScriptDelCollectorVieneDelBundle() throws {
+        let url = try CollectorInvocation.scriptURL()
         let script = try CollectorInvocation.script()
-        #expect(script.hasPrefix("#!/bin/sh"))
-        #expect(script.contains("===END==="))
+
+        #expect(url.lastPathComponent == "collector.sh")
+        #expect(url.pathComponents.contains { $0.hasSuffix(".bundle") })
+        #expect(script == (try String(contentsOf: url, encoding: .utf8)))
+        #expect(!script.isEmpty)
     }
 }

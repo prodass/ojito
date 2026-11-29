@@ -14,10 +14,14 @@ public enum CollectorInvocation {
     }
 
     public static func script() throws -> String {
+        try String(contentsOf: scriptURL(), encoding: .utf8)
+    }
+
+    static func scriptURL() throws -> URL {
         guard let url = Bundle.module.url(forResource: "collector", withExtension: "sh") else {
             throw ScriptError.missingResource
         }
-        return try String(contentsOf: url, encoding: .utf8)
+        return url
     }
 }
 
