@@ -70,6 +70,39 @@ struct ParsingDeltaCalculatorTests {
         #expect(snap.cpuPercent == 30)
     }
 
+    @Test func segundoPollDesglosaRoboYEsperaDeDisco() async {
+        let calc = DeltaCalculator()
+        let before = RawSample.CPUTimes(user: 100, nice: 0, system: 0, idle: 800, iowait: 50, irq: 0, softirq: 0, steal: 50)
+        let after = RawSample.CPUTimes(user: 150, nice: 0, system: 0, idle: 820, iowait: 60, irq: 0, softirq: 0, steal: 70)
+        _ = await calc.snapshot(from: raw(cpu: before), serverID: server, at: t0)
+        let snap = await calc.snapshot(from: raw(cpu: after), serverID: server, at: t0 + 2)
+
+        #expect(snap.cpuPercent == 70)
+        #expect(snap.cpuBreakdown == CPUBreakdown(stealPercent: 20, iowaitPercent: 10))
+    }
+
+    @Test func primerPollNoTieneDesgloseDeCPU() async {
+        let calc = DeltaCalculator()
+        let snap = await calc.snapshot(from: raw(cpu: cpu(busy: 100, idle: 900)), serverID: server, at: t0)
+
+        #expect(snap.cpuBreakdown == nil)
+    }
+
+    @Test func fusionarConservaElDesgloseSoloSiLlegaCore() async {
+        let calc = DeltaCalculator()
+        _ = await calc.snapshot(from: raw(cpu: cpu(busy: 100, idle: 900)), serverID: server, at: t0)
+        let base = await calc.snapshot(from: raw(cpu: cpu(busy: 150, idle: 940, iowait: 10)), serverID: server, at: t0 + 2)
+        var diskOnly = base
+        diskOnly.cpuBreakdown = nil
+        diskOnly.sectionDates = [.disk: t0 + 3]
+
+        #expect(base.cpuBreakdown == CPUBreakdown(stealPercent: 0, iowaitPercent: 10))
+        #expect(base.merging(diskOnly).cpuBreakdown == base.cpuBreakdown)
+        var coreUpdate = base
+        coreUpdate.cpuBreakdown = CPUBreakdown(stealPercent: 5, iowaitPercent: 0)
+        #expect(base.merging(coreUpdate).cpuBreakdown == CPUBreakdown(stealPercent: 5, iowaitPercent: 0))
+    }
+
     @Test func segundoPollCalculaBytesPorSegundo() async {
         let calc = DeltaCalculator()
         _ = await calc.snapshot(from: raw(cpu: cpu(busy: 0, idle: 100), rx: 1000, tx: 500), serverID: server, at: t0)

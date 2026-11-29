@@ -41,7 +41,8 @@ public actor DeltaCalculator {
             traffic: raw.traffic,
             dockerTimedOut: raw.dockerTimedOut,
             sections: raw.sections,
-            cpuCores: raw.cpuCores)
+            cpuCores: raw.cpuCores,
+            cpuBreakdown: last.flatMap { Self.cpuBreakdown(from: $0.cpu, to: raw.cpu) })
     }
 
     public func forget(_ id: UUID) {
@@ -120,6 +121,13 @@ public actor DeltaCalculator {
         let total = new.total - old.total
         guard total > 0 else { return nil }
         return Double(new.busyTotal - old.busyTotal) / Double(total) * 100
+    }
+
+    private static func cpuBreakdown(from old: RawSample.CPUTimes, to new: RawSample.CPUTimes) -> CPUBreakdown? {
+        let total = new.total - old.total
+        guard total > 0, new.steal >= old.steal, new.iowait >= old.iowait else { return nil }
+        return CPUBreakdown(stealPercent: Double(new.steal - old.steal) / Double(total) * 100,
+                            iowaitPercent: Double(new.iowait - old.iowait) / Double(total) * 100)
     }
 
     private static func networkRate(from old: RawSample, to new: RawSample) -> NetworkRate? {

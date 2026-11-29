@@ -21,6 +21,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
     public var dockerTimedOut: Bool
     public var sectionDates: [MetricSection: Date]
     public var cpuCores: Int?
+    public var cpuBreakdown: CPUBreakdown?
 
     public init(
         serverID: UUID,
@@ -39,7 +40,8 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         traffic: TrafficSummary? = nil,
         dockerTimedOut: Bool = false,
         sections: Set<MetricSection> = Set(MetricSection.allCases),
-        cpuCores: Int? = nil
+        cpuCores: Int? = nil,
+        cpuBreakdown: CPUBreakdown? = nil
     ) {
         self.serverID = serverID
         self.timestamp = timestamp
@@ -58,6 +60,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         self.dockerTimedOut = dockerTimedOut
         self.sectionDates = Dictionary(uniqueKeysWithValues: sections.map { ($0, timestamp) })
         self.cpuCores = cpuCores
+        self.cpuBreakdown = cpuBreakdown
     }
 
     /// Disco del punto de montaje raíz, o el más lleno si no hay "/".
@@ -93,6 +96,14 @@ public struct DiskUsage: Hashable, Codable, Sendable {
     }
     public var percent: Double {
         totalBytes == 0 ? 0 : Double(usedBytes) / Double(totalBytes) * 100
+    }
+}
+
+public struct CPUBreakdown: Hashable, Codable, Sendable {
+    public var stealPercent: Double
+    public var iowaitPercent: Double
+    public init(stealPercent: Double, iowaitPercent: Double) {
+        self.stealPercent = stealPercent; self.iowaitPercent = iowaitPercent
     }
 }
 
@@ -168,6 +179,7 @@ extension MetricsSnapshot {
         let sections = Set(update.sectionDates.keys)
         if sections.contains(.core) {
             merged.cpuPercent = update.cpuPercent
+            merged.cpuBreakdown = update.cpuBreakdown
             merged.load = update.load
             merged.memory = update.memory
             merged.swap = update.swap
