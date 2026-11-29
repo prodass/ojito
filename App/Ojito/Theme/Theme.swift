@@ -86,6 +86,18 @@ enum Theme {
         static let chartHeight: CGFloat = 120
     }
 
+    enum Spacing {
+        static let hairline: CGFloat = 4
+        static let tight: CGFloat = 8
+        static let inner: CGFloat = 12
+        static let group: CGFloat = 16
+        static let card: CGFloat = 20
+        static let column: CGFloat = 24
+        static let section: CGFloat = 32
+        static let contentMaxWidth: CGFloat = 1120
+        static let rowHeight: CGFloat = 32
+    }
+
     enum Motion {
         static let tap = Animation.snappy(duration: 0.2)
         static let state = Animation.smooth(duration: 0.35)

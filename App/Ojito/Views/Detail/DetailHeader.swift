@@ -2,152 +2,156 @@ import SwiftUI
 import OjitoCore
 
 struct DetailHeader: View {
-    let server: ServerConfig
-    @Binding var isTerminalOpen: Bool
-
-    @Environment(MonitorStore.self) private var store
+    let facts: DetailFacts
+    let lastUpdate: Date?
+    let interval: Duration
+    let openSummary: () -> Void
 
     var body: some View {
-        let state = store.live(server.id)
-        let status = state.status
-        let snapshot = state.snapshot
-        VStack(alignment: .leading, spacing: 28) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 16) {
-                    info(status: status, snapshot: snapshot)
-                    Spacer(minLength: 16)
-                    DetailActions(server: server, actions: store.actions, isTerminalOpen: $isTerminalOpen)
-                }
-                VStack(alignment: .leading, spacing: 16) {
-                    info(status: status, snapshot: snapshot)
-                    DetailActions(server: server, actions: store.actions, isTerminalOpen: $isTerminalOpen)
-                }
+        let status = facts.status
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: Theme.Spacing.inner) {
+                identity
+                meta
+                    .layoutPriority(-1)
+                Spacer(minLength: 16)
+                freshness
             }
-            if let rejection = status.connectionRejection {
-                RejectionBlock(server: server, rejection: rejection)
-                    .stateTransition()
+            HStack(alignment: .center, spacing: Theme.Spacing.inner) {
+                VStack(alignment: .leading, spacing: 4) {
+                    identity
+                    meta
+                }
+                Spacer(minLength: 16)
+                freshness
             }
-            HeaderGauges(snapshot: status.isReachable && status.connectionRejection == nil ? snapshot : nil)
-                .staggeredAppearance(index: 2)
         }
-        .padding(26)
+        .padding(.horizontal, Theme.Spacing.card)
+        .padding(.vertical, Theme.Spacing.group)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            SurfaceBackground(radius: Theme.Metrics.panelRadius, tint: status.isAlert ? Theme.statusColor(status) : nil)
-                .heroSource(server.id)
+            SurfaceBackground(tint: facts.problemCount > 0 ? Theme.statusColor(status) : nil)
+                .heroSource(facts.server.id)
         }
-        .animation(Theme.Motion.state, value: status.severity)
+        .animation(Theme.Motion.state, value: facts.problemCount)
     }
 
-    private func info(status: ServerStatus, snapshot: MetricsSnapshot?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(server.provider.map { [$0.kind.displayName, $0.planLabel].compactMap(\.self).joined(separator: " ") } ?? "Servidor")
-                .overlineStyle()
-            HStack(spacing: 12) {
-                StatusDot(status: status, size: 11)
-                Text(server.name)
-                    .font(Theme.Fonts.title)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                StatusBadge(status: status)
-            }
-            Text(metaLine(snapshot))
-                .font(Theme.Fonts.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var identity: some View {
+        HStack(spacing: Theme.Spacing.inner) {
+            StatusDot(status: facts.status, size: 10)
+            Text(facts.server.name)
+                .font(Theme.Fonts.headline)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            ProblemChip(count: facts.problemCount, severity: facts.issues.first?.severity ?? .critical, action: openSummary)
         }
+        .fixedSize()
     }
 
-    private func metaLine(_ snapshot: MetricsSnapshot?) -> AttributedString {
-        var host = AttributedString(server.host)
-        host.font = Theme.Fonts.mono
-        let memory = snapshot.map { Format.bytes($0.memory.totalBytes) }
-        let leading = [snapshot?.osName, memory].compactMap(\.self)
-        var line = AttributedString(leading.map { "\($0) · " }.joined())
-        line += host
-        if let snapshot {
-            line += AttributedString(" · uptime \(Format.uptime(snapshot.uptime))")
-        }
-        return line
+    private var meta: some View {
+        Text(metaLine)
+            .font(Theme.Fonts.caption)
+            .monospacedDigit()
+            .foregroundStyle(Theme.Colors.textSecondary)
+            .lineLimit(1)
+    }
+
+    private var freshness: some View {
+        LiveIndicator(lastUpdate: lastUpdate, interval: interval)
+            .fixedSize()
+    }
+
+    private var metaLine: String {
+        guard let snapshot = facts.snapshot else { return facts.server.host }
+        let parts = [
+            snapshot.osName,
+            "\(facts.cores) núcleos",
+            "\(Format.bytes(snapshot.memory.totalBytes)) RAM",
+            "uptime \(Format.uptime(snapshot.uptime))",
+        ]
+        return parts.compactMap(\.self).joined(separator: " · ")
     }
 }
 
-private struct HeaderGauges: View {
-    let snapshot: MetricsSnapshot?
+private struct ProblemChip: View {
+    let count: Int
+    let severity: IssueSeverity
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let memory = snapshot?.memory
-        let disk = snapshot?.rootDisk
-        HStack(alignment: .top, spacing: 40) {
-            HeroRing(label: "CPU", percent: snapshot?.cpuPercent, color: Theme.Colors.accent,
-                     caption: snapshot.map { Format.loadAverage($0.load) })
-            HeroRing(label: "Memoria", percent: memory?.percent, color: Theme.Colors.memory,
-                     caption: memory.map { "\(Format.bytes($0.usedBytes)) / \(Format.bytes($0.totalBytes))" })
-            HeroRing(label: "Disco", percent: disk?.percent, color: Theme.Colors.disk,
-                     caption: disk.map(Format.diskUsage))
-            HeroRing(label: "Swap", percent: snapshot.flatMap { $0.swap.totalBytes > 0 ? $0.swap.percent : nil }, color: Theme.Colors.textMuted,
-                     caption: snapshot.map { Format.bytes($0.swap.usedBytes) })
-            Spacer(minLength: 0)
+        Group {
+            if count > 0 {
+                Button(action: action) {
+                    HStack(spacing: 5) {
+                        Image(systemName: severity.symbol)
+                            .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : count)
+                        Text(count == 1 ? "1 problema" : "\(count) problemas")
+                            .contentTransition(.numericText(value: Double(count)))
+                    }
+                    .font(Theme.Fonts.badge)
+                    .foregroundStyle(severity.textColor)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(severity.color.opacity(Theme.badgeFillOpacity), in: Capsule())
+                    .overlay { Capsule().strokeBorder(severity.color.opacity(Theme.alertStrokeOpacity), lineWidth: 1) }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Ver los problemas en el Resumen (⌘1)")
+                .transition(.scale.combined(with: .opacity))
+            }
         }
+        .animation(reduceMotion ? nil : Theme.Motion.state, value: count)
     }
 }
 
-private struct DetailActions: View {
+struct DetailToolbar: ToolbarContent {
     let server: ServerConfig
     let actions: any ServerActions
     @Binding var isTerminalOpen: Bool
 
-    @Environment(MonitorStore.self) private var store
-    @State private var isShowingConnectionLog = false
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            TerminalToggleButton(isOpen: $isTerminalOpen)
+                .labelStyle(.titleAndIcon)
 
-    var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                TerminalToggleButton(isOpen: $isTerminalOpen)
-                    .buttonStyle(.glassProminent)
-
-                if let journal = store.journal, !store.isDemo {
-                    Button {
-                        isShowingConnectionLog = true
-                    } label: {
-                        Label("Registro", systemImage: "list.bullet.rectangle")
-                    }
-                    .buttonStyle(.glass)
-                    .help("Intentos de conexión, desconexiones y fallas con su causa")
-                    .sheet(isPresented: $isShowingConnectionLog) {
-                        ConnectionLogSheet(server: server, journal: journal)
-                    }
-                }
-
-                Button {
-                } label: {
-                    Label("Snapshot", systemImage: "camera.aperture")
-                }
-                .buttonStyle(.glass)
-                .disabled(true)
-                .help("Próximamente")
-
-                ConfirmedActionButton(
-                    title: "Reboot",
-                    systemImage: "arrow.clockwise",
-                    confirmation: "¿Reiniciar \(server.name)?",
-                    confirmLabel: "Reboot",
-                    isDestructive: true,
-                    appearance: .glass
-                ) {
-                    try await actions.reboot(server)
-                }
+            Button {
+            } label: {
+                Label("Snapshot", systemImage: "camera.aperture")
             }
-            .controlSize(.large)
+            .disabled(true)
+            .help("Snapshot: próximamente")
+
+            ConfirmedActionButton(
+                title: "Reboot",
+                systemImage: "power",
+                confirmation: "¿Reiniciar \(server.name)?",
+                confirmLabel: "Reboot",
+                isDestructive: true,
+                appearance: .plain
+            ) {
+                try await actions.reboot(server)
+            }
+            .help("Reiniciar el servidor")
         }
     }
 }
 
-#Preview {
-    DetailHeader(server: PreviewData.server, isTerminalOpen: .constant(false))
-        .environment(MonitorStore.bootstrap())
-        .environment(\.locale, Format.locale)
-        .padding(24)
-        .frame(width: 1000)
-        .background(AmbientBackground(mood: .calm))
+extension DetailFacts {
+    func level(_ value: Double?, threshold: Double) -> Color {
+        guard let value else { return Theme.Colors.textTertiary }
+        if value >= threshold { return Theme.Colors.danger }
+        if value >= threshold - DetailFacts.warningMargin { return Theme.Colors.warn }
+        return Theme.Colors.ok
+    }
+
+    func levelText(_ value: Double?, threshold: Double) -> Color {
+        guard let value else { return Theme.Colors.textPrimary }
+        if value >= threshold { return Theme.Colors.dangerText }
+        if value >= threshold - DetailFacts.warningMargin { return Theme.Colors.warnText }
+        return Theme.Colors.textPrimary
+    }
 }

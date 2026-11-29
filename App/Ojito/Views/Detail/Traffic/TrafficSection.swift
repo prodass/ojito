@@ -8,16 +8,13 @@ struct TrafficSection: View {
     var now = Date.now
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Tráfico de nginx", systemImage: "arrow.left.arrow.right")
-                .font(Theme.Fonts.cardTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        DetailCard(title: "Tráfico de nginx") {
+            Text("Últimos 60 min")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        } content: {
             content
         }
-        .padding(Theme.Metrics.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
     }
 
     @ViewBuilder
@@ -48,7 +45,7 @@ private struct TrafficDeniedHelp: View {
     let username: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.inner) {
             Label("Sin permiso para leer /var/log/nginx/access.log", systemImage: "lock.fill")
                 .font(Theme.Fonts.bodyMedium)
                 .foregroundStyle(Theme.Colors.warnText)
@@ -60,7 +57,7 @@ private struct TrafficDeniedHelp: View {
                 .font(Theme.Fonts.mono)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .textSelection(.enabled)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, Theme.Spacing.inner)
                 .padding(.vertical, 8)
                 .background(Theme.Colors.canvas.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Metrics.buttonRadius, style: .continuous))
             Text("Ojito no ejecuta este comando: lo corrés vos con un usuario que tenga sudo.")
@@ -77,22 +74,31 @@ private struct TrafficOverview: View {
 
     var body: some View {
         let requests = traffic.requestsPerMinute(at: now)
-        VStack(alignment: .leading, spacing: 18) {
+        let errors = traffic.serverErrorPercent(at: now)
+        VStack(alignment: .leading, spacing: Theme.Spacing.column) {
             if traffic.isStale(at: now) {
                 StaleNotice(lastActivity: traffic.lastActivity, now: now)
             }
-            HStack(alignment: .top, spacing: 28) {
+            HStack(alignment: .top, spacing: Theme.Spacing.section) {
                 TrafficFigure(title: "Pedidos/min", value: "\(requests)", numeric: Double(requests))
-                TrafficFigure(title: "5xx (5 min)", value: Format.percent(serverErrorPercent), numeric: serverErrorPercent ?? 0,
-                              tint: (serverErrorPercent ?? 0) >= ServerHealth.serverErrorPercent ? Theme.Colors.dangerText : Theme.Colors.textPrimary)
+                TrafficFigure(title: "5xx (5 min)", value: Format.percent(errors), numeric: errors ?? 0,
+                              tint: (errors ?? 0) >= ServerHealth.serverErrorPercent ? Theme.Colors.dangerText : Theme.Colors.textPrimary)
                 TrafficFigure(title: "Servido", value: Format.bytes(traffic.bytesServed), numeric: Double(traffic.bytesServed))
+                Spacer(minLength: 16)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Tasa de error por minuto").overlineStyle()
+                    MiniSparkline(values: traffic.minutes.map { $0.requests == 0 ? 0 : Double($0.serverErrors * 100) / Double($0.requests) },
+                                  color: (errors ?? 0) >= ServerHealth.serverErrorPercent ? Theme.Colors.danger : Theme.Colors.warn,
+                                  maxValue: max(5, ServerHealth.serverErrorPercent * 1.5))
+                        .frame(width: 220, height: 34)
+                }
             }
             RequestsChart(minutes: traffic.minutes)
                 .frame(height: Theme.Metrics.chartHeight)
             StatusBar(statuses: traffic.statuses)
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: Theme.Metrics.cardGap) { rankings }
-                VStack(alignment: .leading, spacing: Theme.Metrics.cardGap) { rankings }
+                HStack(alignment: .top, spacing: Theme.Spacing.column) { rankings }
+                VStack(alignment: .leading, spacing: Theme.Spacing.column) { rankings }
             }
         }
     }
@@ -102,9 +108,11 @@ private struct TrafficOverview: View {
         RankingList(title: "Rutas más pedidas", items: traffic.topPaths, monospaced: true)
         RankingList(title: "IPs más activas", items: traffic.topClients, monospaced: true)
     }
+}
 
-    private var serverErrorPercent: Double? {
-        let window = traffic.window(ServerHealth.serverErrorWindow, endingAt: now)
+extension TrafficSummary {
+    func serverErrorPercent(at now: Date) -> Double? {
+        let window = window(ServerHealth.serverErrorWindow, endingAt: now)
         guard window.requests > 0 else { return nil }
         return Double(window.serverErrors * 100) / Double(window.requests)
     }
@@ -132,7 +140,7 @@ private struct StaleNotice: View {
     }
 }
 
-private struct TrafficFigure: View {
+struct TrafficFigure: View {
     let title: String
     let value: String
     let numeric: Double
@@ -151,8 +159,9 @@ private struct TrafficFigure: View {
     }
 }
 
-private struct RequestsChart: View {
+struct RequestsChart: View {
     let minutes: [TrafficSummary.Minute]
+    var isCompact = false
 
     var body: some View {
         Chart(minutes, id: \.date) { minute in
@@ -174,6 +183,8 @@ private struct RequestsChart: View {
                 AxisValueLabel(format: .dateTime.hour().minute()).foregroundStyle(Theme.Colors.textTertiary)
             }
         }
+        .chartXAxis(isCompact ? .hidden : .automatic)
+        .chartYAxis(isCompact ? .hidden : .automatic)
         .accessibilityLabel("Pedidos por minuto")
         .accessibilityValue("\(minutes.last?.requests ?? 0) en el último minuto, \(minutes.last?.serverErrors ?? 0) con error 5xx")
     }
@@ -200,7 +211,7 @@ private struct StatusBar: View {
                 .animation(Theme.Motion.state, value: statuses)
             }
             .frame(height: Theme.Metrics.barHeight)
-            HStack(spacing: 16) {
+            HStack(spacing: Theme.Spacing.group) {
                 ForEach(segments, id: \.label) { segment in
                     HStack(spacing: 6) {
                         Circle().fill(segment.color).frame(width: 6, height: 6)

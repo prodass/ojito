@@ -1,44 +1,129 @@
 import SwiftUI
 import OjitoCore
 
+enum ContainerSort: CaseIterable, Hashable {
+    case cpu, memory, restarts
+
+    var title: String {
+        switch self {
+        case .cpu: "CPU"
+        case .memory: "RAM"
+        case .restarts: "Reinicios"
+        }
+    }
+}
+
+struct ContainersTab: View {
+    let server: ServerConfig
+    let containers: [ContainerInfo]?
+    let dockerTimedOut: Bool
+    let memoryTotal: UInt64
+    let scenario: PrototypeScenario
+    let actions: any ServerActions
+    let logs: any LogStreaming
+
+    var body: some View {
+        DetailPage {
+            if let containers, !containers.isEmpty {
+                ContainerKPIs(containers: containers, memoryTotal: memoryTotal, scenario: scenario)
+            }
+            ContainersSection(server: server, containers: containers, dockerTimedOut: dockerTimedOut, memoryTotal: memoryTotal,
+                              scenario: scenario, actions: actions, logs: logs)
+        }
+    }
+}
+
+private struct ContainerKPIs: View {
+    let containers: [ContainerInfo]
+    let memoryTotal: UInt64
+    let scenario: PrototypeScenario
+
+    private static let columns = [GridItem(.adaptive(minimum: 140), spacing: Theme.Spacing.group, alignment: .top)]
+
+    var body: some View {
+        let running = containers.count { $0.state == .running }
+        let unhealthy = containers.count { $0.health == .unhealthy }
+        let restarting = containers.count { $0.state == .restarting }
+        let recent = containers.reduce(0) { $0 + PrototypeData.containerExtras($1.name, scenario: scenario).restartsLastHour }
+        let cpu = containers.compactMap(\.cpuPercent).reduce(0, +)
+        let memory = containers.compactMap(\.memoryBytes).reduce(0, +)
+        LazyVGrid(columns: Self.columns, spacing: Theme.Spacing.group) {
+            StatTile(label: "Corriendo", value: "\(running)", caption: "de \(containers.count)", state: running == containers.count ? nil : Theme.Colors.warn)
+            StatTile(label: "Unhealthy", value: "\(unhealthy)", caption: "health check", state: unhealthy == 0 ? nil : Theme.Colors.danger)
+            StatTile(label: "Reiniciándose", value: "\(restarting)", caption: "ahora", state: restarting == 0 ? nil : Theme.Colors.danger)
+            StatTile(label: "Reinicios", value: "\(recent)", caption: "última hora", state: recent == 0 ? nil : Theme.Colors.warn)
+            StatTile(label: "CPU Docker", value: Format.percent(cpu), caption: "suma de contenedores", state: nil)
+            StatTile(label: "RAM Docker", value: Format.bytes(memory), caption: "\(Format.percent(Double(memory) / Double(max(memoryTotal, 1)) * 100)) del total", state: nil)
+        }
+    }
+}
+
+struct StatTile: View {
+    let label: String
+    let value: String
+    let caption: String
+    let state: Color?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.hairline) {
+            HStack(spacing: Theme.Spacing.tight) {
+                Text(label).overlineStyle()
+                if let state {
+                    Circle().fill(state).frame(width: 6, height: 6)
+                }
+            }
+            Text(value)
+                .font(Theme.Fonts.metricBig)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(caption)
+                .font(Theme.Fonts.small)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .lineLimit(1)
+        }
+        .padding(Theme.Spacing.group)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surface()
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct ContainersSection: View {
     let server: ServerConfig
     let containers: [ContainerInfo]?
     var dockerTimedOut = false
+    let memoryTotal: UInt64
+    let scenario: PrototypeScenario
     let actions: any ServerActions
     let logs: any LogStreaming
-    var onVisibleChange: (Set<String>) -> Void = { _ in }
-    var onInspect: (String?) -> Void = { _ in }
 
     @State private var inspected: ContainerInfo?
-    @State private var visible: Set<String> = []
+    @State private var sort = ContainerSort.cpu
+    @State private var onlyProblems = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("Contenedores Docker", systemImage: "shippingbox")
-                    .font(Theme.Fonts.cardTitle)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Text(summary)
-                    .font(Theme.Fonts.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .contentTransition(.opacity)
+        DetailCard(title: "Contenedores Docker") {
+            if let containers, !containers.isEmpty {
+                HStack(spacing: Theme.Spacing.inner) {
+                    Toggle("Solo con problemas", isOn: $onlyProblems)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .fixedSize()
+                    GlassSegments(options: ContainerSort.allCases, selection: $sort, style: .title, compact: true) {
+                        GlassSegmentLabel(title: $0.title, symbol: nil, badge: nil)
+                    }
+                    .accessibilityLabel("Ordenar por")
+                }
             }
+        } content: {
             content
         }
-        .padding(Theme.Metrics.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
         .sheet(item: $inspected) { container in
             ContainerInsightsSheet(server: server, containerID: container.id, logs: logs)
-        }
-        .onChange(of: inspected?.id) { onInspect(inspected?.id) }
-        .onChange(of: visible) { onVisibleChange(visible) }
-        .onDisappear {
-            onVisibleChange([])
-            onInspect(nil)
         }
     }
 
@@ -52,18 +137,51 @@ struct ContainersSection: View {
         case let list? where list.isEmpty:
             emptyMessage("Sin contenedores.", systemImage: "tray")
         case let list?:
-            LazyVStack(spacing: 2) {
-                ContainerColumnsHeader()
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, container in
-                    ContainerRow(container: container, server: server, actions: actions) {
-                        inspected = container
-                    }
-                    .staggeredAppearance(index: index)
-                    .onAppear { visible.insert(container.id) }
-                    .onDisappear { visible.remove(container.id) }
+            let rows = ordered(list)
+            ViewThatFits(in: .horizontal) {
+                table(rows)
+                ScrollView(.horizontal) {
+                    table(rows).frame(width: ContainerColumns.minimumWidth)
                 }
             }
         }
+    }
+
+    private func table(_ rows: [ContainerInfo]) -> some View {
+        LazyVStack(spacing: 2) {
+            ContainerColumnsHeader()
+            if rows.isEmpty {
+                emptyMessage("Ningún contenedor con problemas.", systemImage: "checkmark.circle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+            }
+            ForEach(rows) { container in
+                ContainerRow(container: container, server: server, extras: PrototypeData.containerExtras(container.name, scenario: scenario),
+                             memoryTotal: memoryTotal, actions: actions) {
+                    inspected = container
+                }
+                .transition(.opacity)
+            }
+        }
+        .frame(minWidth: ContainerColumns.minimumWidth)
+        .animation(Theme.Motion.layout, value: rows.map(\.id))
+    }
+
+    private func ordered(_ list: [ContainerInfo]) -> [ContainerInfo] {
+        let filtered = onlyProblems ? list.filter(DetailFacts.needsAttention) : list
+        return filtered.sorted { lhs, rhs in
+            let left = DetailFacts.needsAttention(lhs), right = DetailFacts.needsAttention(rhs)
+            if left != right { return left }
+            switch sort {
+            case .cpu: return (lhs.cpuPercent ?? -1) > (rhs.cpuPercent ?? -1)
+            case .memory: return (lhs.memoryBytes ?? 0) > (rhs.memoryBytes ?? 0)
+            case .restarts: return restarts(lhs) > restarts(rhs)
+            }
+        }
+    }
+
+    private func restarts(_ container: ContainerInfo) -> Int {
+        container.restartCount ?? PrototypeData.containerExtras(container.name, scenario: scenario).totalRestarts
     }
 
     private func emptyMessage(_ text: String, systemImage: String) -> some View {
@@ -72,25 +190,18 @@ struct ContainersSection: View {
             .foregroundStyle(Theme.Colors.textSecondary)
             .padding(.vertical, 8)
     }
-
-    private var summary: String {
-        guard let containers, !containers.isEmpty else { return "" }
-        let running = containers.count { $0.state == .running }
-        let restarting = containers.count { $0.state == .restarting }
-        let other = containers.count - running - restarting
-        var parts = ["\(running) corriendo"]
-        if restarting > 0 { parts.append("\(restarting) reiniciando") }
-        if other > 0 { parts.append("\(other) detenidos") }
-        return parts.joined(separator: " · ")
-    }
 }
 
 private enum ContainerColumns {
-    static let state: CGFloat = 110
-    static let cpu: CGFloat = 96
-    static let memory: CGFloat = 72
-    static let actions: CGFloat = 196
-    static let spacing: CGFloat = 14
+    static let state: CGFloat = 124
+    static let uptime: CGFloat = 60
+    static let restarts: CGFloat = 70
+    static let cpu: CGFloat = 104
+    static let memory: CGFloat = 138
+    static let ports: CGFloat = 92
+    static let actions: CGFloat = 60
+    static let spacing: CGFloat = 12
+    static let minimumWidth: CGFloat = 900
 }
 
 private struct ContainerColumnsHeader: View {
@@ -98,11 +209,15 @@ private struct ContainerColumnsHeader: View {
         HStack(spacing: ContainerColumns.spacing) {
             Text("Nombre").frame(maxWidth: .infinity, alignment: .leading)
             Text("Estado").frame(width: ContainerColumns.state, alignment: .leading)
+            Text("Uptime").frame(width: ContainerColumns.uptime, alignment: .leading)
+            Text("Reinicios").frame(width: ContainerColumns.restarts, alignment: .leading)
             Text("CPU").frame(width: ContainerColumns.cpu, alignment: .leading)
-            Text("RAM").frame(width: ContainerColumns.memory, alignment: .trailing)
+            Text("RAM / límite").frame(width: ContainerColumns.memory, alignment: .leading)
+            Text("Puertos").frame(width: ContainerColumns.ports, alignment: .leading)
             Color.clear.frame(width: ContainerColumns.actions, height: 1)
         }
         .overlineStyle()
+        .lineLimit(1)
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
         .accessibilityHidden(true)
@@ -112,12 +227,15 @@ private struct ContainerColumnsHeader: View {
 private struct ContainerRow: View {
     let container: ContainerInfo
     let server: ServerConfig
+    let extras: PrototypeContainerExtras
+    let memoryTotal: UInt64
     let actions: any ServerActions
-    let showLogs: () -> Void
+    let showDetail: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
+        let needsAttention = DetailFacts.needsAttention(container)
         HStack(spacing: ContainerColumns.spacing) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(container.name)
@@ -130,49 +248,130 @@ private struct ContainerRow: View {
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            ContainerStateLabel(state: container.state)
-                .frame(width: ContainerColumns.state, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                ContainerStateLabel(state: container.state)
+                if let health = container.health {
+                    Text(Self.healthLabel(health))
+                        .font(Theme.Fonts.small)
+                        .foregroundStyle(health == .unhealthy ? Theme.Colors.dangerText : Theme.Colors.textTertiary)
+                }
+            }
+            .frame(width: ContainerColumns.state, alignment: .leading)
+            Text(container.startedAt.map { DetailTime.duration(from: $0, to: .now) } ?? "—")
+                .font(Theme.Fonts.caption)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .frame(width: ContainerColumns.uptime, alignment: .leading)
+            HStack(spacing: 4) {
+                Text("\(container.restartCount ?? extras.totalRestarts)")
+                    .font(Theme.Fonts.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                if extras.restartsLastHour > 0 {
+                    Text("+\(extras.restartsLastHour)")
+                        .font(Theme.Fonts.badge)
+                        .foregroundStyle(Theme.Colors.dangerText)
+                        .padding(.horizontal, 5)
+                        .background(Theme.Colors.danger.opacity(Theme.badgeFillOpacity), in: Capsule())
+                        .help("\(extras.restartsLastHour) reinicios en la última hora")
+                }
+            }
+            .frame(width: ContainerColumns.restarts, alignment: .leading)
             HStack(spacing: 8) {
-                UsageTrack(percent: container.cpuPercent ?? 0)
-                    .frame(width: 44)
+                if let cpu = container.cpuPercent {
+                    MiniSparkline(values: PrototypeData.containerTrend(container.name, current: cpu) + [cpu], color: Theme.Colors.textTertiary, filled: false)
+                        .frame(width: 40, height: 16)
+                }
                 Text(Format.percent(container.cpuPercent))
                     .font(Theme.Fonts.metricSmall)
                     .foregroundStyle(Theme.usageTextColor(container.cpuPercent))
                     .numericTransition(container.cpuPercent ?? 0)
             }
             .frame(width: ContainerColumns.cpu, alignment: .leading)
-            Text(container.memoryBytes.map(Format.bytes) ?? "—")
-                .font(Theme.Fonts.caption)
-                .monospacedDigit()
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .frame(width: ContainerColumns.memory, alignment: .trailing)
-            HStack(spacing: 6) {
-                Button(action: showLogs) {
-                    Label("Detalle", systemImage: "waveform.path.ecg.text")
+            memory
+                .frame(width: ContainerColumns.memory, alignment: .leading)
+            ports
+                .frame(width: ContainerColumns.ports, alignment: .leading)
+            HStack(spacing: 4) {
+                Button(action: showDetail) {
+                    Image(systemName: "waveform.path.ecg.text")
                 }
                 .buttonStyle(RowActionButtonStyle())
+                .help("Detalle y logs de \(container.name)")
                 ConfirmedActionButton(
-                    title: "Reiniciar",
-                    systemImage: "arrow.clockwise",
                     confirmation: "¿Reiniciar \(container.name) en \(server.name)?",
                     confirmLabel: "Reiniciar"
-                ) {
+                ) { isRunning, completions in
+                    ActionLabel(title: "Reiniciar", systemImage: "arrow.clockwise", isRunning: isRunning, completions: completions)
+                        .labelStyle(.iconOnly)
+                } perform: {
                     try await actions.restartContainer(container.name, on: server)
                 }
+                .help("Reiniciar \(container.name)")
             }
             .frame(width: ContainerColumns.actions, alignment: .trailing)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(isHovered ? Theme.Colors.surfaceHover : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.vertical, 8)
+        .background(rowFill(needsAttention), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { isHovered = $0 }
         .animation(Theme.Motion.tap, value: isHovered)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(container.name)
     }
+
+    @ViewBuilder
+    private var memory: some View {
+        if let used = container.memoryBytes ?? extras.lastMemory {
+            let limit = extras.memoryLimit ?? memoryTotal
+            let fraction = Double(used) / Double(max(limit, 1))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(Format.bytes(used)) / \(Format.bytes(limit))")
+                    .font(Theme.Fonts.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(fraction >= 0.9 ? Theme.Colors.dangerText : Theme.Colors.textSecondary)
+                    .lineLimit(1)
+                    .help(container.memoryBytes == nil ? "Último valor antes de que el contenedor saliera" : "Uso contra el límite del contenedor")
+                CapacityBar(fraction: fraction, color: Theme.usageColor(fraction * 100))
+            }
+        } else {
+            Text("—")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textTertiary)
+        }
+    }
+
+    private var ports: some View {
+        HStack(spacing: 4) {
+            Text(container.ports.first ?? "—")
+                .font(Theme.Fonts.mono)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if container.ports.count > 1 {
+                Text("+\(container.ports.count - 1)")
+                    .font(Theme.Fonts.small)
+                    .foregroundStyle(Theme.Colors.textTertiary)
+            }
+        }
+        .help(container.ports.joined(separator: "\n"))
+    }
+
+    private func rowFill(_ needsAttention: Bool) -> Color {
+        if isHovered { return Theme.Colors.surfaceHover }
+        return needsAttention ? Theme.Colors.danger.opacity(0.07) : .clear
+    }
+
+    static func healthLabel(_ health: ContainerInfo.Health) -> String {
+        switch health {
+        case .healthy: "healthy"
+        case .unhealthy: "unhealthy"
+        case .starting: "iniciando"
+        }
+    }
 }
 
-private struct ContainerStateLabel: View {
+struct ContainerStateLabel: View {
     let state: ContainerInfo.State
 
     var body: some View {
@@ -214,12 +413,4 @@ private struct ContainerStateLabel: View {
         case .exited, .created, .unknown: Theme.Colors.textTertiary
         }
     }
-}
-
-#Preview {
-    ContainersSection(server: PreviewData.server, containers: PreviewData.snapshot.containers, actions: MockMetricsSource(), logs: MockLogStream())
-        .environment(\.locale, Format.locale)
-        .padding(24)
-        .frame(width: 820)
-        .background(AmbientBackground(mood: .calm))
 }

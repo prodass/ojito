@@ -4,77 +4,122 @@ import OjitoCore
 struct ServicesSection: View {
     let server: ServerConfig
     let services: [ServiceInfo]
-    let disks: [DiskUsage]
     let actions: any ServerActions
     let logs: any LogStreaming
 
     @State private var logsTarget: ServiceInfo?
 
-    private static let columns = [GridItem(.adaptive(minimum: 128), spacing: 8, alignment: .leading)]
+    private static let columns = [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                sectionTitle("Servicios systemd", systemImage: "gearshape.2")
-                Spacer(minLength: 8)
-                if !services.isEmpty {
-                    Menu {
-                        ForEach(services) { service in
-                            Button(service.name) { logsTarget = service }
-                        }
-                    } label: {
-                        Label("Logs", systemImage: "text.alignleft")
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(RowActionButtonStyle())
-                    .fixedSize()
-                    .help("Ver los logs de un servicio en vivo")
-                }
-            }
+        let failed = services.filter { $0.state == .failed }
+        let others = services.filter { $0.state != .failed }
+        DetailCard(title: "Servicios systemd", tint: failed.isEmpty ? nil : Theme.Colors.danger) {
+            Text("\(services.count { $0.state == .active }) de \(services.count) activos")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        } content: {
             if services.isEmpty {
                 Text("Sin servicios para mostrar.")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
             } else {
-                LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 8) {
-                    ForEach(services) { service in
-                        ConfirmedActionButton(
-                            confirmation: "¿Reiniciar \(service.name) en \(server.name)?",
-                            confirmLabel: "Reiniciar",
-                            appearance: .plain
-                        ) { isRunning, completions in
-                            ServiceChip(service: service, isRunning: isRunning, completions: completions)
-                        } perform: {
-                            try await actions.restartService(service.name, on: server)
+                VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+                    if !failed.isEmpty {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                            Text("Caídos").overlineStyle()
+                            ForEach(failed) { service in
+                                FailedServiceRow(service: service, server: server, actions: actions) { logsTarget = service }
+                            }
                         }
-                        .help("Reiniciar \(service.name)")
-                        .contextMenu {
-                            Button("Ver logs", systemImage: "text.alignleft") { logsTarget = service }
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                        Text(failed.isEmpty ? "Todos" : "Resto").overlineStyle()
+                        LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 8) {
+                            ForEach(others) { service in
+                                ConfirmedActionButton(
+                                    confirmation: "¿Reiniciar \(service.name) en \(server.name)?",
+                                    confirmLabel: "Reiniciar",
+                                    appearance: .plain
+                                ) { isRunning, completions in
+                                    ServiceChip(service: service, isRunning: isRunning, completions: completions)
+                                } perform: {
+                                    try await actions.restartService(service.name, on: server)
+                                }
+                                .help("Reiniciar \(service.name)")
+                                .contextMenu {
+                                    Button("Ver logs", systemImage: "text.alignleft") { logsTarget = service }
+                                }
+                            }
                         }
                     }
                 }
             }
-            sectionTitle("Disco", systemImage: "internaldrive")
-                .padding(.top, 10)
-            VStack(spacing: 12) {
-                ForEach(disks, id: \.mountPoint) { disk in
-                    DiskRow(disk: disk)
-                }
-            }
         }
-        .padding(Theme.Metrics.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
         .sheet(item: $logsTarget) { service in
             ServiceLogsSheet(service: service, server: server, logs: logs)
         }
     }
+}
 
-    private func sectionTitle(_ text: String, systemImage: String) -> some View {
-        Label(text, systemImage: systemImage)
-            .font(Theme.Fonts.cardTitle)
-            .foregroundStyle(Theme.Colors.textPrimary)
-            .accessibilityAddTraits(.isHeader)
+private struct FailedServiceRow: View {
+    let service: ServiceInfo
+    let server: ServerConfig
+    let actions: any ServerActions
+    let showLogs: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "xmark.octagon.fill")
+                .foregroundStyle(Theme.Colors.danger)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(service.name)
+                    .font(Theme.Fonts.mono)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text("failed según systemd")
+                    .font(Theme.Fonts.small)
+                    .foregroundStyle(Theme.Colors.dangerText)
+            }
+            Spacer(minLength: 8)
+            Button("Ver logs", systemImage: "text.alignleft", action: showLogs)
+                .buttonStyle(RowActionButtonStyle())
+            ConfirmedActionButton(
+                title: "Reiniciar", systemImage: "arrow.clockwise",
+                confirmation: "¿Reiniciar \(service.name) en \(server.name)?", confirmLabel: "Reiniciar"
+            ) {
+                try await actions.restartService(service.name, on: server)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.inner)
+        .padding(.vertical, 8)
+        .background(Theme.Colors.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+struct DisksSection: View {
+    let disks: [DiskUsage]
+    let threshold: Double
+
+    var body: some View {
+        DetailCard(title: "Discos") {
+            Text(disks.count == 1 ? "1 punto de montaje" : "\(disks.count) puntos de montaje")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        } content: {
+            if disks.isEmpty {
+                Text("Sin discos para mostrar.")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            } else {
+                VStack(spacing: Theme.Spacing.column) {
+                    ForEach(disks.sorted { $0.percent > $1.percent }, id: \.mountPoint) { disk in
+                        DiskRow(disk: disk, threshold: threshold)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -163,9 +208,12 @@ private struct ServiceChip: View {
 
 private struct DiskRow: View {
     let disk: DiskUsage
+    let threshold: Double
 
     var body: some View {
-        VStack(spacing: 7) {
+        let trend = PrototypeData.diskTrend(percent: disk.percent)
+        let days = PrototypeData.daysUntilFull(percent: disk.percent)
+        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
             HStack(alignment: .firstTextBaseline) {
                 Text(disk.mountPoint)
                     .font(Theme.Fonts.mono)
@@ -177,20 +225,36 @@ private struct DiskRow: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Text(Format.percent(disk.percent))
                     .font(Theme.Fonts.metricSmall)
-                    .foregroundStyle(Theme.usageTextColor(disk.percent))
+                    .foregroundStyle(disk.percent >= threshold ? Theme.Colors.dangerText : Theme.usageTextColor(disk.percent))
                     .numericTransition(disk.percent)
             }
             UsageTrack(percent: disk.percent)
+            HStack(spacing: 10) {
+                MiniSparkline(values: trend, color: Theme.Colors.disk)
+                    .frame(width: 120, height: 22)
+                Text("30 días · \(Trend(trend).label)")
+                    .font(Theme.Fonts.small)
+                    .foregroundStyle(Theme.Colors.textTertiary)
+                Spacer()
+                if let days {
+                    Text("se llena en ~\(days) días")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(days < 14 ? Theme.Colors.warnText : Theme.Colors.textSecondary)
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Disco \(disk.mountPoint)")
-        .accessibilityValue("\(Format.diskUsage(disk)), \(Format.percent(disk.percent))")
+        .accessibilityValue("\(Format.diskUsage(disk)), \(Format.percent(disk.percent))\(days.map { ", se llena en unos \($0) días" } ?? "")")
     }
 }
 
 #Preview {
-    ServicesSection(server: PreviewData.server, services: PreviewData.snapshot.services, disks: PreviewData.snapshot.disks, actions: MockMetricsSource(), logs: MockLogStream())
-        .padding(24)
-        .frame(width: 360)
-        .background(AmbientBackground(mood: .calm))
+    DetailColumns {
+        ServicesSection(server: PreviewData.server, services: PreviewData.snapshot.services, actions: MockMetricsSource(), logs: MockLogStream())
+        DisksSection(disks: PreviewData.snapshot.disks, threshold: 90)
+    }
+    .padding(24)
+    .frame(width: 900)
+    .background(AmbientBackground(mood: .calm))
 }

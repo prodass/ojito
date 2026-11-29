@@ -5,16 +5,13 @@ struct ProcessesSection: View {
     let processes: [ProcessUsage]?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Procesos", systemImage: "cpu")
-                .font(Theme.Fonts.cardTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        DetailCard(title: "Procesos") {
+            Text("Los que más CPU usan")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        } content: {
             content
         }
-        .padding(Theme.Metrics.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
     }
 
     @ViewBuilder
@@ -58,7 +55,7 @@ private struct ProcessColumnsHeader: View {
             Text("RAM").frame(width: ProcessColumns.usage, alignment: .leading)
         }
         .overlineStyle()
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Theme.Spacing.inner)
         .padding(.bottom, 4)
         .accessibilityHidden(true)
     }
@@ -84,7 +81,7 @@ private struct ProcessRow: View {
             UsageCell(percent: process.cpuPercent)
             UsageCell(percent: process.memoryPercent)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Theme.Spacing.inner)
         .padding(.vertical, 7)
         .background(isHovered ? Theme.Colors.surfaceHover : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { isHovered = $0 }

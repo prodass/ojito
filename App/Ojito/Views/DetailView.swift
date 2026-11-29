@@ -5,82 +5,98 @@ struct DetailView: View {
     @Environment(MonitorStore.self) private var store
     let serverID: UUID
 
+    @State private var model: DetailModel?
+    @State private var tab: DetailTab = .summary
     @State private var range: HistoryRange = .fifteenMinutes
     @State private var isTerminalOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
-            if let server = store.server(serverID) {
-                TerminalSplit(server: server, pool: store.terminalPool, isOpen: $isTerminalOpen) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Theme.Metrics.sectionGap) {
-                            DetailHeader(server: server, isTerminalOpen: $isTerminalOpen)
-                            HStack(spacing: 12) {
-                                SegmentedRange(selection: $range)
-                                Spacer(minLength: 12)
-                                DetailLiveIndicator(serverID: serverID)
+            if let facts = model?.facts {
+                TerminalSplit(server: facts.server, pool: store.terminalPool, isOpen: $isTerminalOpen) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+                            DetailHeader(facts: facts, lastUpdate: store.live(facts.server.id).lastUpdate, interval: store.fastInterval) {
+                                open(.summary)
                             }
-                            .staggeredAppearance(index: 3)
-                            DetailCharts(serverID: serverID, range: range)
-                                .staggeredAppearance(index: 5)
-                            DetailBottomSections(server: server)
-                                .staggeredAppearance(index: 7)
+                            DetailTabBar(selection: $tab, problems: facts.problemTabs)
                         }
-                        .padding(Theme.Metrics.windowPadding)
+                        .contentColumn()
+                        .padding(.top, Theme.Spacing.column)
+                        .padding(.bottom, Theme.Spacing.group)
+                        DetailTabContent(facts: facts, tab: tab, range: $range, open: open)
+                            .id(tab)
+                            .transition(.opacity)
+                            .frame(maxHeight: .infinity, alignment: .top)
                     }
-                    .scrollEdgeEffectStyle(.soft, for: .top)
                 }
-                .navigationTitle(server.name)
-            } else {
+                .navigationTitle(facts.server.name)
+                .toolbar {
+                    DetailToolbar(server: facts.server, actions: store.actions, isTerminalOpen: $isTerminalOpen)
+                }
+            } else if model?.serverID == serverID {
                 EmptyState(title: "Servidor no encontrado", systemImage: "questionmark.circle", message: "Puede que lo hayan quitado de la lista.")
+            } else {
+                Color.clear
             }
         }
         .environment(\.locale, Format.locale)
         .background { TerminalShortcut(isOpen: $isTerminalOpen) }
-        .onChange(of: serverID) { isTerminalOpen = false }
-        .onAppear { store.interest = store.interest.focusing(serverID, visibleSections: [.processes, .nginx]) }
-        .onDisappear { if store.interest.focusedServerID == serverID { store.interest = store.interest.focusing(nil) } }
-    }
-}
-
-private struct DetailLiveIndicator: View {
-    let serverID: UUID
-    @Environment(MonitorStore.self) private var store
-
-    var body: some View {
-        LiveIndicator(lastUpdate: store.live(serverID).lastUpdate, interval: store.fastInterval, style: .cadence)
-    }
-}
-
-private struct DetailBottomSections: View {
-    let server: ServerConfig
-    @Environment(MonitorStore.self) private var store
-
-    var body: some View {
-        let snapshot = store.live(server.id).snapshot
-        VStack(spacing: Theme.Metrics.cardGap) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: Theme.Metrics.cardGap) {
-                    containers(snapshot).frame(minWidth: 600)
-                    services(snapshot).frame(minWidth: 280, maxWidth: 360)
-                }
-                VStack(spacing: Theme.Metrics.cardGap) {
-                    containers(snapshot)
-                    services(snapshot)
-                }
-            }
-            ProcessesSection(processes: snapshot?.processes)
-            TrafficSection(server: server, traffic: snapshot?.traffic, now: snapshot?.timestamp ?? .now)
+        .task(id: serverID) {
+            model?.stop()
+            let next = DetailModel(store: store, serverID: serverID)
+            next.start()
+            model = next
+            store.interest = store.interest.focusing(serverID, visibleSections: [.processes, .nginx])
+        }
+        .onChange(of: serverID) {
+            isTerminalOpen = false
+            tab = .summary
+        }
+        .onDisappear {
+            model?.stop()
+            if store.interest.focusedServerID == serverID { store.interest = store.interest.focusing(nil) }
         }
     }
 
-    private func containers(_ snapshot: MetricsSnapshot?) -> some View {
-        ContainersSection(
-            server: server, containers: snapshot?.containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false, actions: store.actions, logs: store.logs)
+    private func open(_ next: DetailTab) {
+        withAnimation(reduceMotion ? nil : Theme.Motion.emphasis) { tab = next }
     }
+}
 
-    private func services(_ snapshot: MetricsSnapshot?) -> some View {
-        ServicesSection(server: server, services: snapshot?.services ?? [], disks: snapshot?.disks ?? [], actions: store.actions, logs: store.logs)
+private struct DetailTabContent: View {
+    let facts: DetailFacts
+    let tab: DetailTab
+    @Binding var range: HistoryRange
+    let open: (DetailTab) -> Void
+
+    @Environment(MonitorStore.self) private var store
+
+    var body: some View {
+        let server = facts.server
+        let snapshot = facts.snapshot
+        switch tab {
+        case .summary:
+            SummaryTab(facts: facts, range: $range, open: open)
+        case .containers:
+            ContainersTab(
+                server: server, containers: snapshot?.containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false,
+                memoryTotal: snapshot?.memory.totalBytes ?? 1, scenario: facts.scenario, actions: store.actions, logs: store.logs)
+        case .servicesAndDisks:
+            DetailPage {
+                DetailColumns {
+                    ServicesSection(server: server, services: snapshot?.services ?? [], actions: store.actions, logs: store.logs)
+                    DisksSection(disks: snapshot?.disks ?? [], threshold: facts.thresholds.diskPercent)
+                }
+            }
+        case .processes:
+            DetailPage { ProcessesSection(processes: snapshot?.processes) }
+        case .traffic:
+            DetailPage { TrafficSection(server: server, traffic: snapshot?.traffic, now: snapshot?.timestamp ?? .now) }
+        case .log:
+            LogTab(facts: facts)
+        }
     }
 }
 
@@ -90,6 +106,6 @@ private struct DetailBottomSections: View {
     }
     .environment(MonitorStore.bootstrap())
     .preferredColorScheme(.dark)
-    .frame(width: 1180, height: 900)
-    .background(AmbientBackground(mood: .calm))
+    .frame(width: 1070, height: 748)
+    .background(AmbientBackground(mood: .attention))
 }
