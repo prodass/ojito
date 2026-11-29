@@ -50,6 +50,7 @@ public actor AgentRunner {
 
     public func investigate(_ context: String, for serverID: UUID, preferences: AgentPreferences, toolbox: OperatorToolbox) async throws -> AgentReport {
         let executable = try prepare(serverID, preferences: preferences)
+        UnixSocketListener.removeOrphans(in: workspace)
         let listener: UnixSocketListener
         do {
             listener = try UnixSocketListener(directory: workspace)

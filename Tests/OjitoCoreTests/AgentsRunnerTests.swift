@@ -358,6 +358,22 @@ struct AgentsRunnerOperatorTests {
         }
     }
 
+    @Test func alArrancarBorraSocketsHuerfanosDeCorridasAnteriores() async throws {
+        let dir = try TemporaryDirectory()
+        let short = try ShortDirectory()
+        let claude = try dir.executable("bin/claude")
+        let workspace = short.url.appending(path: "agent")
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let orphan = workspace.appending(path: "mcp-0rphan00.sock").path
+        makeOrphanSocket(at: orphan)
+        let launcher = SocketProbingLauncher(lines: [Self.operatorInit, Self.result], messages: [])
+
+        _ = try await runner(launcher, workspace: workspace, claudeHome: dir.url)
+            .investigate("contexto", for: server.id, preferences: preferences(claude: claude), toolbox: toolbox(executor: FakeOperatorExecutor()))
+
+        #expect(!FileManager.default.fileExists(atPath: orphan))
+    }
+
     @Test func elOperadorTambienRespetaElOptInPorServidor() async throws {
         let dir = try TemporaryDirectory()
         let short = try ShortDirectory()
