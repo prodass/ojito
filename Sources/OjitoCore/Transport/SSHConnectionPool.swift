@@ -68,7 +68,7 @@ public actor SSHConnectionPool {
         }
     }
 
-    private func session(for server: ServerConfig) async throws -> any SSHSession {
+    func session(for server: ServerConfig) async throws -> any SSHSession {
         switch slots[server.id] {
         case .connected(let config, let session) where Self.sameEndpoint(config, server) && session.isConnected:
             return session

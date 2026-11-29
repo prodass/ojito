@@ -19,9 +19,17 @@ final class FakeSession: SSHSession {
 
     private let estado = Mutex(Estado())
     private let comportamiento: Comportamiento
+    private let pty: FakePTY
+    private let compuertaPTY: Compuerta?
 
-    init(_ comportamiento: Comportamiento = .responde(CommandResult(stdout: "ok", stderr: "", exitCode: 0))) {
+    init(
+        _ comportamiento: Comportamiento = .responde(CommandResult(stdout: "ok", stderr: "", exitCode: 0)),
+        pty: FakePTY = FakePTY(),
+        compuertaPTY: Compuerta? = nil
+    ) {
         self.comportamiento = comportamiento
+        self.pty = pty
+        self.compuertaPTY = compuertaPTY
     }
 
     var isConnected: Bool { estado.withLock { $0.conectada && !$0.cerrada } }
@@ -43,8 +51,64 @@ final class FakeSession: SSHSession {
         }
     }
 
+    func openPTY(_ size: TerminalSize) async throws -> any PTYChannel {
+        await compuertaPTY?.esperar()
+        pty.abrir(size)
+        return pty
+    }
+
     func close() async {
         estado.withLock { $0.cerrada = true }
+    }
+}
+
+final class FakePTY: PTYChannel {
+    enum Evento: Equatable, Sendable {
+        case escribe(String)
+        case redimensiona(TerminalSize)
+    }
+
+    private struct Estado {
+        var tamanoInicial: TerminalSize?
+        var eventos: [Evento] = []
+        var cierres = 0
+    }
+
+    let output: AsyncStream<[UInt8]>
+    private let salida: AsyncStream<[UInt8]>.Continuation
+    private let estado = Mutex(Estado())
+
+    init() {
+        (output, salida) = AsyncStream.makeStream()
+    }
+
+    var tamanoInicial: TerminalSize? { estado.withLock { $0.tamanoInicial } }
+    var eventos: [Evento] { estado.withLock { $0.eventos } }
+    var cerrado: Bool { estado.withLock { $0.cierres > 0 } }
+
+    func abrir(_ size: TerminalSize) {
+        estado.withLock { $0.tamanoInicial = size }
+    }
+
+    func emitir(_ texto: String) {
+        salida.yield(Array(texto.utf8))
+    }
+
+    func terminarRemoto() {
+        salida.finish()
+    }
+
+    func write(_ bytes: [UInt8]) async throws {
+        estado.withLock { $0.eventos.append(.escribe(String(decoding: bytes, as: UTF8.self))) }
+    }
+
+    func resize(_ size: TerminalSize) async throws {
+        estado.withLock { $0.eventos.append(.redimensiona(size)) }
+    }
+
+    func close() async {
+        estado.withLock { $0.cierres += 1 }
+        salida.finish()
     }
 }
 
