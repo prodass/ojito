@@ -84,6 +84,19 @@ struct RecorderParserTests {
         #expect(RecorderBatch.parse(["H \(hash) 1 0 0", "R -1"]) == nil)
     }
 
+    @Test func unContenedorConLaRedDelHostQuedaSinTrafico() throws {
+        let good = try fixture()
+        let hostNetwork = good.replacingOccurrences(of: " 648280 57327 ", with: " - - ")
+        #expect(hostNetwork != good)
+
+        let container = try #require(RecorderLine.parse(hostNetwork)?.containers.first)
+
+        #expect(container.networkRx == nil)
+        #expect(container.networkTx == nil)
+        #expect(container.pids == 42)
+        #expect(container.name == "web-1")
+    }
+
     private func fixture() throws -> String {
         let url = try #require(Bundle.module.url(forResource: "recorder-v1", withExtension: "txt", subdirectory: "Fixtures"))
         return try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .newlines)
