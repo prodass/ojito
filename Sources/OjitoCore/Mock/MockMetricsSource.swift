@@ -20,13 +20,18 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
                      provider: ProviderRef(kind: .vultr, machineID: "4", planLabel: "2 GB")),
     ]
 
-    private struct Base { var cpu: Double; var ramPct: Double; var ramGB: Double; var diskPct: Double; var diskGB: Double; var rx: Double; var tx: Double; var uptimeDays: Double }
+    struct Base {
+        var cpu: Double, ramPct: Double, ramGB: Double, diskPct: Double, diskGB: Double, rx: Double, tx: Double, uptimeDays: Double
+        var cores: Int, diskGrowthPerDay: Double
+    }
 
-    private static let bases: [String: Base] = [
-        "web-prod-01": Base(cpu: 34, ramPct: 61, ramGB: 8, diskPct: 48, diskGB: 80, rx: 2.4, tx: 0.8, uptimeDays: 42),
-        "api-prod-01": Base(cpu: 58, ramPct: 72, ramGB: 4, diskPct: 39, diskGB: 40, rx: 3.1, tx: 1.9, uptimeDays: 42),
-        "db-01": Base(cpu: 22, ramPct: 81, ramGB: 4, diskPct: 91, diskGB: 80, rx: 0.6, tx: 0.4, uptimeDays: 118),
+    static let bases: [String: Base] = [
+        "web-prod-01": Base(cpu: 34, ramPct: 61, ramGB: 8, diskPct: 48, diskGB: 80, rx: 2.4, tx: 0.8, uptimeDays: 42, cores: 4, diskGrowthPerDay: 0.6),
+        "api-prod-01": Base(cpu: 58, ramPct: 72, ramGB: 4, diskPct: 39, diskGB: 40, rx: 3.1, tx: 1.9, uptimeDays: 42, cores: 2, diskGrowthPerDay: 0),
+        "db-01": Base(cpu: 22, ramPct: 81, ramGB: 4, diskPct: 91, diskGB: 80, rx: 0.6, tx: 0.4, uptimeDays: 118, cores: 2, diskGrowthPerDay: 1.4),
     ]
+
+    static let launch = Date.now
 
     public func fetch(_ server: ServerConfig, sections: Set<MetricSection>, userInitiated: Bool) async throws -> MetricsSnapshot {
         try await Task.sleep(for: .milliseconds(Int.random(in: 40...160)))
@@ -46,15 +51,7 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
                                  txBytesPerSecond: b.tx * 1_048_576 * Double.random(in: 0.8...1.2)),
             uptime: b.uptimeDays * 86_400,
             osName: "Ubuntu 24.04.1 LTS",
-            containers: server.name == "web-prod-01" ? [
-                ContainerInfo(id: "a1", name: "nginx", image: "nginx:1.27-alpine", state: .running, cpuPercent: jitter(2, 1),
-                              memoryBytes: 38 << 20, restartCount: 0, ports: ["80→80/tcp", "443→443/tcp"], startedAt: .now - 3 * 86_400),
-                ContainerInfo(id: "a2", name: "app", image: "ghcr.io/simix/app:2.4.1", state: .running, cpuPercent: jitter(24, 8),
-                              memoryBytes: 1_288_490_188, restartCount: 1, health: .healthy, ports: ["8080/tcp"], startedAt: .now - 26 * 3_600),
-                ContainerInfo(id: "a3", name: "redis", image: "redis:7.4", state: .running, cpuPercent: jitter(1, 0.5),
-                              memoryBytes: 96 << 20, restartCount: 0, health: .healthy, ports: ["6379/tcp"], startedAt: .now - 3 * 86_400),
-                ContainerInfo(id: "a4", name: "worker", image: "ghcr.io/simix/worker:2.4.1", state: .restarting),
-            ] : [],
+            containers: Self.containers(for: server.name, now: .now, wave: { jitter($0, $0 * 0.3) }),
             services: [
                 ServiceInfo(name: "docker", state: .active),
                 ServiceInfo(name: "ssh", state: .active),
@@ -62,8 +59,9 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
                 ServiceInfo(name: "ufw", state: .active),
             ] + (server.name == "web-prod-01" ? [ServiceInfo(name: "backup.timer", state: .failed)] : []),
             processes: sections.contains(.processes) ? Self.processes(jitter: jitter) : nil,
-            traffic: sections.contains(.nginx) && server.name == "web-prod-01" ? Self.traffic() : nil,
-            sections: sections
+            traffic: sections.contains(.nginx) ? Self.traffic(for: server.name) : nil,
+            sections: sections,
+            cpuCores: b.cores
         )
     }
 
@@ -79,7 +77,77 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
         ]
     }
 
-    private static func traffic(now: Date = .now) -> TrafficSummary {
+    static func containers(for name: String, now: Date, wave: (Double) -> Double) -> [ContainerInfo] {
+        let mib: UInt64 = 1 << 20
+        let gib: UInt64 = 1 << 30
+        switch name {
+        case "web-prod-01":
+            return [
+                ContainerInfo(id: "a1", name: "nginx", image: "nginx:1.27-alpine", state: .running, cpuPercent: wave(2),
+                              memoryBytes: 38 * mib, restartCount: 0, ports: ["80→80/tcp", "443→443/tcp"], startedAt: launch - 3 * 86_400,
+                              memoryLimitBytes: 256 * mib),
+                ContainerInfo(id: "a2", name: "app", image: "ghcr.io/simix/app:2.4.1", state: .running, cpuPercent: wave(24),
+                              memoryBytes: 1_288_490_188, restartCount: 1, health: .healthy, ports: ["8080/tcp"], startedAt: launch - 200 * 60,
+                              memoryLimitBytes: 2 * gib),
+                ContainerInfo(id: "a3", name: "redis", image: "redis:7.4", state: .running, cpuPercent: wave(1),
+                              memoryBytes: 96 * mib, restartCount: 0, health: .healthy, ports: ["6379/tcp"], startedAt: launch - 3 * 86_400,
+                              memoryLimitBytes: 512 * mib),
+                ContainerInfo(id: "a4", name: "worker", image: "ghcr.io/simix/worker:2.4.1", state: .restarting,
+                              restartCount: workerRestarts(at: now), startedAt: launch - 4 * 60, memoryLimitBytes: 512 * mib),
+            ]
+        case "api-prod-01":
+            let started = launch - 540 * 60
+            return [
+                ContainerInfo(id: "b1", name: "api", image: "ghcr.io/simix/api:3.8.0", state: .running, cpuPercent: wave(31),
+                              memoryBytes: 1_610_612_736, restartCount: 1, health: .healthy, ports: ["3000/tcp"], startedAt: started,
+                              memoryLimitBytes: 3 * gib),
+                ContainerInfo(id: "b2", name: "postgres", image: "postgres:17-alpine", state: .running, cpuPercent: wave(8),
+                              memoryBytes: 612 * mib, restartCount: 0, health: .healthy, ports: ["5432/tcp"], startedAt: launch - 9 * 86_400,
+                              memoryLimitBytes: gib),
+                ContainerInfo(id: "b3", name: "redis", image: "redis:7.4", state: .running, cpuPercent: wave(1.1),
+                              memoryBytes: 74 * mib, restartCount: 0, health: .healthy, ports: ["6379/tcp"], startedAt: launch - 9 * 86_400,
+                              memoryLimitBytes: 512 * mib),
+                ContainerInfo(id: "b4", name: "caddy", image: "caddy:2.9-alpine", state: .running, cpuPercent: wave(0.6),
+                              memoryBytes: 42 * mib, restartCount: 0, ports: ["80→80/tcp", "443→443/tcp"], startedAt: launch - 9 * 86_400,
+                              memoryLimitBytes: 128 * mib),
+            ]
+        default:
+            return []
+        }
+    }
+
+    static func workerRestarts(at now: Date) -> Int {
+        14 + max(0, Int(now.timeIntervalSince(launch) / 480))
+    }
+
+    private static func traffic(for name: String) -> TrafficSummary? {
+        switch name {
+        case "web-prod-01": troubledTraffic()
+        case "api-prod-01": healthyTraffic()
+        default: nil
+        }
+    }
+
+    private static func healthyTraffic(now: Date = .now) -> TrafficSummary {
+        let currentMinute = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60)
+        let minutes = (0..<30).map { offset in
+            let requests = 920 + Int(140 * sin(Double(offset) / 5)) + Int.random(in: -40...40)
+            return TrafficSummary.Minute(date: currentMinute - Double(29 - offset) * 60, requests: requests, serverErrors: offset % 9 == 0 ? 1 : 0)
+        }
+        let total = minutes.reduce(0) { $0 + $1.requests }
+        let errors = minutes.reduce(0) { $0 + $1.serverErrors }
+        return TrafficSummary(
+            access: .available,
+            minutes: minutes,
+            statuses: .init(success: total * 91 / 100, redirect: total * 4 / 100, clientError: total * 5 / 100 - errors, serverError: errors),
+            topPaths: [.init(value: "/v1/orders", count: total * 38 / 100), .init(value: "/v1/catalog", count: total * 21 / 100),
+                       .init(value: "/v1/auth/refresh", count: total * 9 / 100), .init(value: "/healthz", count: total * 6 / 100)],
+            topClients: [.init(value: "198.51.100.20", count: total * 17 / 100), .init(value: "203.0.113.61", count: total * 9 / 100),
+                         .init(value: "198.51.100.45", count: total * 5 / 100)],
+            bytesServed: UInt64(total) * 9_800)
+    }
+
+    private static func troubledTraffic(now: Date = .now) -> TrafficSummary {
         let currentMinute = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60)
         let minutes = (0..<30).map { offset in
             let requests = 380 + Int(120 * sin(Double(offset) / 4)) + Int.random(in: -30...30)
