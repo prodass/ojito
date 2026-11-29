@@ -33,7 +33,8 @@ enum RecorderCommand: Hashable {
 
     static func available(for status: RecorderStatus?) -> [Self] {
         switch status {
-        case nil, .absent: [.install]
+        case nil: []
+        case .absent: [.install]
         case .outdated: [.update, .uninstall]
         case .modified, .cronMissing: [.reinstall, .uninstall]
         case .installed, .full, .stale: [.uninstall]
