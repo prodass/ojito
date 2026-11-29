@@ -7,6 +7,7 @@ struct DashboardView: View {
     @State private var selection: UUID?
     @State private var scrollPosition = ScrollPosition(idType: UUID.self)
     @Namespace private var hero
+    @Environment(MonitorStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -50,6 +51,9 @@ struct DashboardView: View {
             guard selection != nil else { return }
             withAnimation(transitionAnimation) { selection = nil }
         }
+        .onChange(of: MenuBarNavigation.shared.pendingServerID, initial: true) {
+            openPendingDetail()
+        }
     }
 
     @ViewBuilder
@@ -80,6 +84,11 @@ struct DashboardView: View {
 
     private func openDetail(_ id: UUID) {
         withAnimation(transitionAnimation) { selection = id }
+    }
+
+    private func openPendingDetail() {
+        guard let id = MenuBarNavigation.shared.consume(), store.server(id) != nil else { return }
+        openDetail(id)
     }
 
     private func closeDetail() {
