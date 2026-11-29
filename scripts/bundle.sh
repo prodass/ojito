@@ -33,4 +33,5 @@ xcodebuild ${VERSION_SETTINGS[@]+"${VERSION_SETTINGS[@]}"} \
 
 rm -rf "$OUT/$APP_NAME.app"
 cp -R "$DERIVED/Build/Products/$CONFIGURATION/$APP_NAME.app" "$OUT/$APP_NAME.app"
+"/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" -u "$DERIVED/Build/Products/$CONFIGURATION/$APP_NAME.app" 2>/dev/null || true
 echo "Listo: $OUT/$APP_NAME.app"
