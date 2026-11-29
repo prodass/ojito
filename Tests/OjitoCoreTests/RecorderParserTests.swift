@@ -10,7 +10,17 @@ struct RecorderParserTests {
         let digest = SHA256.hash(data: Data(script.text.utf8)).map { String(format: "%02x", $0) }.joined()
         #expect(script.text.hasPrefix("#!/bin/sh\n"))
         #expect(script.hash == digest)
-        #expect(RecorderScript.knownHashes.isEmpty)
+        #expect(!RecorderScript.knownHashes.contains(script.hash))
+    }
+
+    @Test func laVersionYaInstaladaSeOfreceActualizarYNoSeVeModificada() throws {
+        let current = try RecorderScript.load().hash
+        let installed = "9c47b7fa9e95430f6572d964e9e1f62d4308ab9db2d35c93ddf9422f2d3c857e"
+        let header = RecorderHeader.installed(hash: installed, cronEntries: 1, full: false, usedKiB: 36)
+
+        #expect(!RecorderScript.knownHashes.contains(current))
+        #expect(RecorderStatus.evaluate(header, currentHash: current, knownHashes: RecorderScript.knownHashes,
+                                        lastSample: nil, observedSince: nil, at: .now) == .outdated)
     }
 
     @Test func leeLaMuestraConTodasSusUnidades() throws {

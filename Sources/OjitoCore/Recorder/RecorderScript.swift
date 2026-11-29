@@ -5,7 +5,9 @@ public struct RecorderScript: Sendable {
     public let text: String
     public let hash: String
 
-    public static let knownHashes: Set<String> = []
+    public static let knownHashes: Set<String> = [
+        "9c47b7fa9e95430f6572d964e9e1f62d4308ab9db2d35c93ddf9422f2d3c857e",
+    ]
 
     private static let resource = Result {
         guard let url = Bundle.module.url(forResource: "recorder", withExtension: "sh") else {

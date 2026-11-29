@@ -38,6 +38,8 @@ fi
 set -- $(date -u '+%s %Y%m%d')
 now=$1
 day=$2
+first=
+[ -e "$data/m-$day" ] || first=1
 
 cgroups=
 signature=
@@ -305,7 +307,7 @@ directives=$({
         state = "T " now "\nB " boot "\n" state
         if (known && oldBoot != "" && boot != oldBoot) event("r", boot)
         sockets()
-        full = size >= cap
+        full = size + length(line) + length(events) + 262144 >= cap
         print "full " (full ? 1 : 0)
         printf "%s", logs
         if (!full) {
@@ -374,5 +376,5 @@ for file in "$data"/m-* "$data"/e-*; do
     esac
     gzip -f "$file" 2>/dev/null && rotated=1
 done
-{ [ -n "$rotated" ] || [ "$full" = 1 ]; } && find "$data" -maxdepth 1 -name '[me]-*.gz' -mtime +30 -delete 2>/dev/null
+{ [ -n "$rotated" ] || [ -n "$first" ] || [ "$full" = 1 ]; } && find "$data" -maxdepth 1 -name '[me]-*.gz' -mtime +30 -delete 2>/dev/null
 exit 0
