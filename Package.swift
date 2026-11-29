@@ -27,6 +27,7 @@ let package = Package(
             ],
             resources: [
                 .copy("Resources/collector.sh"),
+                .copy("Resources/recorder.sh"),
             ]
         ),
         .testTarget(

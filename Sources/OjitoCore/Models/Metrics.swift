@@ -175,7 +175,7 @@ public struct ProcessUsage: Identifiable, Hashable, Codable, Sendable {
 }
 
 public enum MetricSection: String, CaseIterable, Hashable, Codable, Sendable {
-    case core, disk, os, docker, restarts, services, processes, nginx, stats
+    case core, disk, os, docker, restarts, services, processes, nginx, stats, recorder
 }
 
 extension MetricsSnapshot {

@@ -210,6 +210,7 @@ public enum AgentContext {
         case let .containerRestartLoop(name, restarts): "contenedor \(name) reiniciando en bucle (\(restarts) reinicios)"
         case .containerHealthCheckFailed(let name): "contenedor \(name) con health check fallido"
         case .serverErrorsHigh(let value): "errores 5xx al \(percent(value)) de los pedidos"
+        case .recorderModified: "el script del grabador cambió por fuera de Ojito"
         case .connectionRejected(let rejection): "conexión SSH rechazada (\(describe(rejection)))"
         }
     }

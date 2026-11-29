@@ -4,6 +4,7 @@ extension HistoryStore {
     public enum Kind: String, Hashable, Sendable {
         case cpu, memory, networkRx, networkTx, load, dockerCPU, dockerMemory
         case swap, steal, iowait, disk, containerCPU, containerMemory
+        case psiCPU, psiMemory, psiIO, containerNetworkRx, containerNetworkTx, containerDiskRead, containerDiskWrite
 
         init(_ metric: HistoryMetric) {
             self = switch metric {
@@ -19,8 +20,9 @@ extension HistoryStore {
 
         private var scale: Double {
             switch self {
-            case .cpu, .memory, .load, .dockerCPU, .steal, .iowait, .disk, .containerCPU: 100
-            case .networkRx, .networkTx, .dockerMemory, .swap, .containerMemory: 1
+            case .cpu, .memory, .load, .dockerCPU, .steal, .iowait, .disk, .containerCPU, .psiCPU, .psiMemory, .psiIO: 100
+            case .networkRx, .networkTx, .dockerMemory, .swap, .containerMemory,
+                 .containerNetworkRx, .containerNetworkTx, .containerDiskRead, .containerDiskWrite: 1
             }
         }
 
@@ -87,6 +89,7 @@ extension HistoryStore {
         public enum Reason: Int64, Sendable {
             case notMonitored = 0
             case unreachable = 1
+            case recorderStopped = 2
         }
 
         public let start: Date

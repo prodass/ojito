@@ -109,6 +109,7 @@ extension StatusCard {
         case .containerRestartLoop: "Una aplicación se reinicia una y otra vez sin quedar estable."
         case .containerHealthCheckFailed: "Una aplicación no pasa su control de salud: puede estar respondiendo mal."
         case .serverErrorsHigh: "Muchos pedidos al sitio terminan en error del servidor."
+        case .recorderModified: "Verificá el script antes de actualizarlo."
         case .connectionRejected: nil
         }
     }

@@ -86,6 +86,8 @@ struct DetailFacts: Equatable {
         switch reason {
         case .connectionRejected:
             return nil
+        case .recorderModified:
+            return DetailIssue(id: key, severity: .critical, title: reason.summary, detail: nil, since: since, tab: .summary, subject: .tab)
         case .cpuHigh, .memoryHigh:
             return DetailIssue(id: key, severity: .warning, title: reason.summary, detail: "Mirá qué procesos la usan", since: since, tab: .processes, subject: .tab)
         case .diskHigh:
@@ -124,6 +126,7 @@ struct DetailFacts: Equatable {
         case let .serviceFailed(name): "service:\(name)"
         case let .containerUnhealthy(name, _), let .containerRestartLoop(name, _), let .containerHealthCheckFailed(name): "container:\(name)"
         case .serverErrorsHigh: "nginx:5xx"
+        case .recorderModified: "recorder:integrity"
         case .connectionRejected: "connection"
         }
     }

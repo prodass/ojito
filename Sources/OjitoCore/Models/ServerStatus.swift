@@ -26,6 +26,7 @@ public enum AttentionReason: Hashable, Sendable {
     case containerRestartLoop(name: String, restarts: Int)
     case containerHealthCheckFailed(name: String)
     case serverErrorsHigh(percent: Double)
+    case recorderModified
     case connectionRejected(ConnectionRejection)
 }
 

@@ -5,7 +5,7 @@ import OjitoCore
 
 @Suite("HistoryStore: archivo")
 struct PersistenceHistoryDatabaseTests {
-    @Test func creaElEsquemaV1ConDiarioDeleteYPermisosPrivados() async throws {
+    @Test func creaElEsquemaV2ConDiarioDeleteYPermisosPrivados() async throws {
         let archivo = ArchivoDeHistorial()
         defer { archivo.limpiar() }
         let almacen = HistoryStore(fileURL: archivo.url)
@@ -22,11 +22,13 @@ struct PersistenceHistoryDatabaseTests {
             let esquema = try base.filas("""
                 SELECT name, sql FROM sqlite_schema WHERE type = 'table' ORDER BY name
                 """)
-            #expect(version == [["1"]])
+            #expect(version == [["2"]])
             #expect(diario == [["delete"]])
             #expect(vacuum == [["2"]])
             #expect(esquema == [
+                    ["cursor", "CREATE TABLE cursor (server TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (server, name)) WITHOUT ROWID"],
                     ["gap", "CREATE TABLE gap (server TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, reason INTEGER NOT NULL, PRIMARY KEY (server, start)) WITHOUT ROWID"],
+                    ["processSample", "CREATE TABLE processSample (server TEXT NOT NULL, bucket INTEGER NOT NULL, rank INTEGER NOT NULL, cpu INTEGER NOT NULL, memory INTEGER NOT NULL, user TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (server, bucket, rank)) WITHOUT ROWID"],
                     ["series", "CREATE TABLE series (id INTEGER PRIMARY KEY, server TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', UNIQUE (server, kind, subject))"],
                     ["step", "CREATE TABLE step (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID"],
                     ["tenMinute", "CREATE TABLE tenMinute (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID"],
@@ -41,13 +43,44 @@ struct PersistenceHistoryDatabaseTests {
         defer { archivo.limpiar() }
         try archivo.prepararDirectorio()
         try archivo.abrir { base in
-            try base.ejecutar("CREATE TABLE future (content TEXT); PRAGMA user_version = 2;")
+            try base.ejecutar("CREATE TABLE future (content TEXT); PRAGMA user_version = 3;")
         }
         let antes = try Data(contentsOf: archivo.url)
         let almacen = HistoryStore(fileURL: archivo.url)
-        #expect(await almacen.status == .disabled(.unsupportedVersion(2)))
+        #expect(await almacen.status == .disabled(.unsupportedVersion(3)))
         let despues = try Data(contentsOf: archivo.url)
         #expect(despues == antes)
+    }
+
+    @Test func migraV1SinCambiarLasFilasPrevias() async throws {
+        let archivo = ArchivoDeHistorial()
+        defer { archivo.limpiar() }
+        try archivo.prepararDirectorio()
+        let fecha = Date(timeIntervalSince1970: 1_800_000_000)
+        try archivo.abrir { base in
+            try base.ejecutar("""
+                PRAGMA auto_vacuum = INCREMENTAL;
+                CREATE TABLE series (id INTEGER PRIMARY KEY, server TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', UNIQUE (server, kind, subject));
+                CREATE TABLE step (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID;
+                CREATE TABLE tenMinute (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID;
+                CREATE TABLE gap (server TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, reason INTEGER NOT NULL, PRIMARY KEY (server, start)) WITHOUT ROWID;
+                INSERT INTO series VALUES (1, 'fixture', 'load', '');
+                INSERT INTO step VALUES (1, 15000000, 150, 200, 0);
+                INSERT INTO tenMinute VALUES (1, 2999999, 250, 300, 0);
+                INSERT INTO gap VALUES ('fixture', 1799999760, 1800000000, 1);
+                PRAGMA user_version = 1;
+                """)
+        }
+        let tablas = ["series", "step", "tenMinute", "gap"]
+        let antes = try archivo.abrir { base in try tablas.map { try base.filas("SELECT * FROM " + $0) } }
+        let almacen = HistoryStore(fileURL: archivo.url, now: { fecha })
+        try #require(await almacen.status == .ready)
+        try archivo.abrir { base throws in
+            #expect(try base.filas("PRAGMA user_version") == [["2"]])
+            #expect(try tablas.map { try base.filas("SELECT * FROM " + $0) } == antes)
+            #expect(try base.filas("SELECT count(*) FROM cursor") == [["0"]])
+            #expect(try base.filas("SELECT count(*) FROM processSample") == [["0"]])
+        }
     }
 
     @Test func unArchivoBasuraDesactivaElAlmacenSinCambiarBytes() async throws {
