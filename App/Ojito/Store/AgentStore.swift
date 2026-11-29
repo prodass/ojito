@@ -50,6 +50,7 @@ final class AgentStore {
             let includesTerminal: Bool
             var phase: Phase
             var steps: [OperatorStep] = []
+            var readOnly = false
         }
 
         var entries: [Entry] = []
@@ -306,18 +307,16 @@ final class AgentStore {
     }
 
     private func startChat(_ server: ServerConfig, question: String, includesTerminal: Bool, message: String, monitor: MonitorStore) {
-        let entry = Conversation.Entry(question: question, includesTerminal: includesTerminal, phase: .running)
+        var entry = Conversation.Entry(question: question, includesTerminal: includesTerminal, phase: .running)
         let entryID = entry.id
         let serverID = server.id
+        let toolbox = toolbox(for: server, monitor: monitor, onStep: { [weak self] step in
+            await self?.recordStep(step, entry: entryID, on: serverID)
+        })
+        entry.readOnly = toolbox == nil
         conversations[serverID, default: Conversation()].entries.append(entry)
         guard let runner else {
             finishChat(entryID, on: serverID, phase: .failed("No pude preparar la carpeta del agente en Application Support."))
-            return
-        }
-        guard let toolbox = toolbox(for: server, monitor: monitor, onStep: { [weak self] step in
-            await self?.recordStep(step, entry: entryID, on: serverID)
-        }) else {
-            finishChat(entryID, on: serverID, phase: .failed("No hay conexión SSH con este servidor."))
             return
         }
         let preferences = preferences
@@ -325,10 +324,15 @@ final class AgentStore {
             let phase: Conversation.Entry.Phase
             var steps: [OperatorStep]?
             do {
-                let report = try await runner.investigate(message, for: serverID, preferences: preferences, toolbox: toolbox,
-                                                          systemPrompt: AgentPrompt.conversation)
-                phase = .answered(report.answer)
-                steps = report.steps
+                if let toolbox {
+                    let report = try await runner.investigate(message, for: serverID, preferences: preferences, toolbox: toolbox,
+                                                              systemPrompt: AgentPrompt.conversation)
+                    phase = .answered(report.answer)
+                    steps = report.steps
+                } else {
+                    phase = .answered(try await runner.analyze(message, for: serverID, preferences: preferences,
+                                                               systemPrompt: AgentPrompt.readOnlyConversation))
+                }
             } catch let AgentFailure.interrupted(reason, executed) {
                 phase = .failed(reason)
                 steps = executed

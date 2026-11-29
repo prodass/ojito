@@ -170,6 +170,12 @@ private struct AgentChatEntry: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, Theme.Spacing.column)
+            if entry.readOnly {
+                Label("Sin conexión SSH en vivo: respondo con los datos del monitoreo y no puedo ejecutar comandos.", systemImage: "eye")
+                    .font(Theme.Fonts.small)
+                    .foregroundStyle(Theme.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !entry.steps.isEmpty {
                 AgentChatSteps(steps: entry.steps)
             }
@@ -181,7 +187,7 @@ private struct AgentChatEntry: View {
     private var answer: some View {
         switch entry.phase {
         case .running:
-            AgentWorkingLine(mode: .operator, focus: nil)
+            AgentWorkingLine(mode: entry.readOnly ? .analyst : .operator, focus: nil)
         case .failed(let message):
             AgentFailureLine(message: message)
         case .answered(.text(let text)):
