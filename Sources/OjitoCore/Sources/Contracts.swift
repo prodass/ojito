@@ -15,6 +15,8 @@ public protocol MetricsSource: Sendable {
 /// Acciones sobre un servidor. Todas pueden fallar con `ActionError`.
 public protocol ServerActions: Sendable {
     func restartContainer(_ name: String, on server: ServerConfig) async throws
+    func stopContainer(_ name: String, on server: ServerConfig) async throws
+    func startContainer(_ name: String, on server: ServerConfig) async throws
     func containerLogs(_ name: String, lines: Int, on server: ServerConfig) async throws -> String
     func restartService(_ name: String, on server: ServerConfig) async throws
     func reboot(_ server: ServerConfig) async throws

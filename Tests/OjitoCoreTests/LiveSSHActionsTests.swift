@@ -28,6 +28,31 @@ struct LiveSSHActionsTests {
         #expect(sesion.comandos == ["docker restart -- \(nombreEscapado)"])
     }
 
+    @Test func detenerUnContenedorEscapaElNombre() async throws {
+        let sesion = SesionGuionada([resultado()])
+
+        try await acciones(sesion).stopContainer(nombrePeligroso, on: servidor)
+
+        #expect(sesion.comandos == ["docker stop -- \(nombreEscapado)"])
+    }
+
+    @Test func iniciarUnContenedorEscapaElNombre() async throws {
+        let sesion = SesionGuionada([resultado()])
+
+        try await acciones(sesion).startContainer(nombrePeligroso, on: servidor)
+
+        #expect(sesion.comandos == ["docker start -- \(nombreEscapado)"])
+    }
+
+    @Test func detenerSinPermisoDeDockerEsPermissionDenied() async throws {
+        let stderr = "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock"
+        let sesion = SesionGuionada([resultado(stderr: stderr, codigo: 1)])
+
+        await #expect(throws: ActionError.permissionDenied(SSHActions.dockerDeniedMessage)) {
+            try await acciones(sesion).stopContainer("web", on: servidor)
+        }
+    }
+
     @Test func losLogsPidenLasUltimasLineasConElNombreEscapado() async throws {
         let sesion = SesionGuionada([resultado("línea 1\nlínea 2\n")])
 

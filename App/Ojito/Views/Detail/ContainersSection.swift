@@ -272,7 +272,7 @@ private enum ContainerColumns {
     static let cpu: CGFloat = 104
     static let memory: CGFloat = 138
     static let ports: CGFloat = 92
-    static let actions: CGFloat = 60
+    static let actions: CGFloat = 90
     static let server: CGFloat = 120
     static let spacing: CGFloat = 12
 
@@ -408,6 +408,7 @@ private struct ContainerRow: View, Equatable {
                     try await actions.restartContainer(container.name, on: server)
                 }
                 .help("Reiniciar \(container.name)")
+                powerButton
             }
             .frame(width: ContainerColumns.actions, alignment: .trailing)
         }
@@ -419,6 +420,32 @@ private struct ContainerRow: View, Equatable {
         .animation(Theme.Motion.tap, value: isHovered)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(container.name)
+    }
+
+    @ViewBuilder
+    private var powerButton: some View {
+        if container.state == .exited || container.state == .created || container.state == .dead {
+            ConfirmedActionButton(confirmation: nil, confirmLabel: "Iniciar") { isRunning, completions in
+                ActionLabel(title: "Iniciar", systemImage: "play.fill", isRunning: isRunning, completions: completions)
+                    .labelStyle(.iconOnly)
+            } perform: {
+                try await actions.startContainer(container.name, on: server)
+            }
+            .help("Iniciar \(container.name)")
+        } else {
+            ConfirmedActionButton(
+                confirmation: "¿Detener \(container.name) en \(server.name)?",
+                confirmationMessage: "Queda apagado hasta que lo inicies de nuevo. Lo que dependa de él deja de responder.",
+                confirmLabel: "Detener",
+                isDestructive: true
+            ) { isRunning, completions in
+                ActionLabel(title: "Detener", systemImage: "stop.fill", isRunning: isRunning, completions: completions)
+                    .labelStyle(.iconOnly)
+            } perform: {
+                try await actions.stopContainer(container.name, on: server)
+            }
+            .help("Detener \(container.name)")
+        }
     }
 
     @ViewBuilder

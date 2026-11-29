@@ -29,6 +29,16 @@ public struct SSHActions: ServerActions {
         try Self.requireDockerSuccess(result)
     }
 
+    public func stopContainer(_ name: String, on server: ServerConfig) async throws {
+        let result = try await run("docker stop -- \(ShellQuote.quote(name))", on: server, timeout: .seconds(30))
+        try Self.requireDockerSuccess(result)
+    }
+
+    public func startContainer(_ name: String, on server: ServerConfig) async throws {
+        let result = try await run("docker start -- \(ShellQuote.quote(name))", on: server, timeout: .seconds(30))
+        try Self.requireDockerSuccess(result)
+    }
+
     public func containerLogs(_ name: String, lines: Int, on server: ServerConfig) async throws -> String {
         let command = "docker logs --tail \(max(lines, 0)) -- \(ShellQuote.quote(name)) 2>&1"
         let result = try await run(command, on: server, timeout: .seconds(10))

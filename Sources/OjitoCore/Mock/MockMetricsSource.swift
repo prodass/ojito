@@ -171,6 +171,8 @@ public struct MockMetricsSource: MetricsSource, ServerActions {
 
     // MARK: ServerActions (no-op con demora, para probar la UI)
     public func restartContainer(_ name: String, on server: ServerConfig) async throws { try await Task.sleep(for: .seconds(1)) }
+    public func stopContainer(_ name: String, on server: ServerConfig) async throws { try await Task.sleep(for: .seconds(1)) }
+    public func startContainer(_ name: String, on server: ServerConfig) async throws { try await Task.sleep(for: .seconds(1)) }
     public func containerLogs(_ name: String, lines: Int, on server: ServerConfig) async throws -> String {
         "2026-11-28T22:20:01Z \(name) listo\n2026-11-28T22:20:03Z GET /health 200 3ms"
     }
