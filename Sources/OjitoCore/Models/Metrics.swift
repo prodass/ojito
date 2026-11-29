@@ -20,6 +20,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
     public var traffic: TrafficSummary?
     public var dockerTimedOut: Bool
     public var sectionDates: [MetricSection: Date]
+    public var cpuCores: Int?
 
     public init(
         serverID: UUID,
@@ -37,7 +38,8 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         processes: [ProcessUsage]? = nil,
         traffic: TrafficSummary? = nil,
         dockerTimedOut: Bool = false,
-        sections: Set<MetricSection> = Set(MetricSection.allCases)
+        sections: Set<MetricSection> = Set(MetricSection.allCases),
+        cpuCores: Int? = nil
     ) {
         self.serverID = serverID
         self.timestamp = timestamp
@@ -55,6 +57,7 @@ public struct MetricsSnapshot: Hashable, Codable, Sendable {
         self.traffic = traffic
         self.dockerTimedOut = dockerTimedOut
         self.sectionDates = Dictionary(uniqueKeysWithValues: sections.map { ($0, timestamp) })
+        self.cpuCores = cpuCores
     }
 
     /// Disco del punto de montaje raíz, o el más lleno si no hay "/".
@@ -112,19 +115,21 @@ public struct ContainerInfo: Identifiable, Hashable, Codable, Sendable {
     public var name: String
     public var image: String
     public var state: State
-    /// Solo disponibles cuando el poll incluye la sección `stats`.
     public var cpuPercent: Double?
     public var memoryBytes: UInt64?
     public var restartCount: Int?
     public var health: Health?
     public var ports: [String]
     public var startedAt: Date?
+    public var memoryLimitBytes: UInt64?
 
     public init(id: String, name: String, image: String, state: State, cpuPercent: Double? = nil, memoryBytes: UInt64? = nil,
-                restartCount: Int? = nil, health: Health? = nil, ports: [String] = [], startedAt: Date? = nil) {
+                restartCount: Int? = nil, health: Health? = nil, ports: [String] = [], startedAt: Date? = nil,
+                memoryLimitBytes: UInt64? = nil) {
         self.id = id; self.name = name; self.image = image; self.state = state
         self.cpuPercent = cpuPercent; self.memoryBytes = memoryBytes; self.restartCount = restartCount
         self.health = health; self.ports = ports; self.startedAt = startedAt
+        self.memoryLimitBytes = memoryLimitBytes
     }
 }
 
@@ -170,7 +175,10 @@ extension MetricsSnapshot {
             merged.uptime = update.uptime
         }
         if sections.contains(.disk) { merged.disks = update.disks }
-        if sections.contains(.os) { merged.osName = update.osName }
+        if sections.contains(.os) {
+            merged.osName = update.osName
+            merged.cpuCores = update.cpuCores
+        }
         if sections.contains(.services) { merged.services = update.services }
         if sections.contains(.processes) { merged.processes = update.processes }
         if sections.contains(.nginx) { merged.traffic = update.traffic }
@@ -197,6 +205,7 @@ extension MetricsSnapshot {
             if stats {
                 kept.cpuPercent = old.cpuPercent
                 kept.memoryBytes = old.memoryBytes
+                kept.memoryLimitBytes = old.memoryLimitBytes
             }
             return kept
         }
