@@ -59,20 +59,22 @@ struct LiveSSHMetricsSourceTests {
         #expect(SSHMetricsSource.timeout(for: [.processes]) == .seconds(15))
     }
 
-    @Test func registraLaDuracionDelExecConSusSecciones() async throws {
+    @Test func elJournalSoloRecibeLosPollsQueFallanSiSonRapidos() async throws {
         let carpeta = FileManager.default.temporaryDirectory.appending(path: "ojito-poll-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: carpeta) }
         let archivo = carpeta.appending(path: "connections.log")
         let journal = ConnectionJournal(fileURL: archivo)
-        let sesion = SesionGuionada(salidas: [try LiveFixture.texto("debian12-light")])
+        let sesion = SesionGuionada([resultado(try LiveFixture.texto("debian12-light")), resultado("===STAT===\n", stderr: "sh: falló", codigo: 2)])
         let fuente = SSHMetricsSource(pool: ConectorGuionado([.sesion(sesion)]).pool(), journal: journal, now: { reloj.ahora() })
 
         _ = try await fuente.fetch(servidor, sections: [.core, .docker], userInitiated: false)
+        #expect(!FileManager.default.fileExists(atPath: archivo.path(percentEncoded: false)))
+        await #expect(throws: ActionError.self) { try await fuente.fetch(servidor, sections: [.core], userInitiated: false) }
 
         let lineas = try String(contentsOf: archivo, encoding: .utf8).split(separator: "\n")
         #expect(lineas.count == 1)
-        #expect(lineas.first?.contains(" Poll core,docker: ") == true)
-        #expect(lineas.first?.hasSuffix(" ms") == true)
+        #expect(lineas.first?.contains(" Poll core falló en ") == true)
+        #expect(lineas.first?.hasSuffix(" ms: El collector terminó con código 2.") == true)
         #expect(await journal.events(for: servidor.id).isEmpty)
     }
 

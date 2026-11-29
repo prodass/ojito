@@ -20,20 +20,31 @@ public actor SSHMetricsSource: MetricsSource {
 
     public func fetch(_ server: ServerConfig, sections: Set<MetricSection>, userInitiated: Bool) async throws -> MetricsSnapshot {
         let started = ContinuousClock.now
+        let raw: RawSample
+        do {
+            raw = try await collect(sections, on: server, userInitiated: userInitiated)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            await journal?.recordPoll(sections, duration: ContinuousClock.now - started, failure: error, for: server)
+            throw error
+        }
+        await journal?.recordPoll(sections, duration: ContinuousClock.now - started, for: server)
+        return await deltas.snapshot(from: raw, serverID: server.id, at: now())
+    }
+
+    private func collect(_ sections: Set<MetricSection>, on server: ServerConfig, userInitiated: Bool) async throws -> RawSample {
         let result: CommandResult
         do {
             result = try await pool.runCollector(sections, on: server, timeout: Self.timeout(for: sections), ignoringBackoff: userInitiated)
         } catch {
             throw LiveError.mapped(error)
         }
-        await journal?.recordPoll(sections, duration: ContinuousClock.now - started, for: server)
-        let raw: RawSample
         do {
-            raw = try CollectorParser.parse(result.stdout)
+            return try CollectorParser.parse(result.stdout)
         } catch where result.exitCode != 0 {
             throw ActionError.commandFailed(exitCode: result.exitCode, stderr: result.stderr)
         }
-        return await deltas.snapshot(from: raw, serverID: server.id, at: now())
     }
 
     public func forget(_ serverID: UUID) async {

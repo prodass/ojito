@@ -97,13 +97,32 @@ struct ConnectionJournalTests {
                 == "No se pudo leer el Llavero.")
     }
 
-    @Test func registraLaDuracionDeCadaPollConSusSeccionesSoloEnElArchivo() async throws {
+    @Test func registraLaDuracionDeLosPollsLentosConSusSeccionesSoloEnElArchivo() async throws {
         defer { cleanUp() }
         let journal = journal()
 
-        await journal.recordPoll([.docker, .core, .stats], duration: .milliseconds(312.4), for: servidor)
+        await journal.recordPoll([.docker, .core, .stats], duration: .milliseconds(1_312.4), for: servidor)
 
-        #expect(try lines() == ["2027-01-15T08:00:00Z smx deploy@203.0.113.20:22432 Poll core,docker,stats: 312 ms"])
+        #expect(try lines() == ["2027-01-15T08:00:00Z smx deploy@203.0.113.20:22432 Poll core,docker,stats: 1312 ms"])
+        #expect(await journal.events(for: servidor.id).isEmpty)
+    }
+
+    @Test func losPollsRapidosNoSeEscriben() async throws {
+        defer { cleanUp() }
+        let journal = journal()
+
+        await journal.recordPoll([.core], duration: .milliseconds(999), for: servidor)
+
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)))
+    }
+
+    @Test func losPollsQueFallanSeEscribenConSuDuracionYLaCausa() async throws {
+        defer { cleanUp() }
+        let journal = journal()
+
+        await journal.recordPoll([.core, .docker], duration: .milliseconds(240), failure: ActionError.timeout, for: servidor)
+
+        #expect(try lines() == ["2027-01-15T08:00:00Z smx deploy@203.0.113.20:22432 Poll core,docker falló en 240 ms: No respondió a tiempo."])
         #expect(await journal.events(for: servidor.id).isEmpty)
     }
 }
