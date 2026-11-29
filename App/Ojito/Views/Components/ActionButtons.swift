@@ -158,6 +158,7 @@ enum ActionFailure {
         case let .commandFailed(exitCode, stderr): "El comando falló (código \(exitCode)). \(stderr)"
         case let .permissionDenied(detail): "Permiso denegado: \(detail)"
         case let .unsupported(detail): "No soportado: \(detail)"
+        case let .hostKeyChanged(host, expected, actual): "La llave de \(host) cambió (esperada \(expected), recibida \(actual)). Verificá el servidor antes de volver a confiar en él."
         }
     }
 }
