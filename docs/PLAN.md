@@ -23,7 +23,9 @@ W5 va después de W4 para reusar `App/Views/Components/` (`StatusDot`, `UsageBar
 | I1a | `SSHMetricsSource` + `SSHActions` | W1, W2, W3 | `Core/Live/`, `Tests/…/Live*` |
 | I1b | Store real: historial, alertas, persistencia, bootstrap, proveedor, sueño/despertar | I1a, W5 | `App/Store/`, `App/OjitoApp.swift`, `Core/Persistence/`, `Tests/…/Persistence*`, `Tests/…/Store*` |
 | I1c | Alta y edición de servidores, Preferencias, navegación menu bar → Detalle, acciones con confirmación | I1b | `App/` |
-| R1 | Revisión ciega (jueces) de I1a–I1c contra SPEC/ARCHITECTURE | I1c | ninguno (solo reporta) |
+| D1 | Rediseño visual: Liquid Glass, fondo vivo, transiciones (pedido del usuario) | W5 | `App/Ojito/Theme/`, `App/Ojito/Views/`, vistas de `MenuBar/`, `docs/DESIGN.md` |
+| W6 | Alertas sin rebote, contenedores en bucle, top de procesos (ideas de davish, reimplementadas) | I1b | ver `docs/tasks/W6.md` |
+| R1 | Revisión ciega (jueces) de I1a–I1c y W6 contra SPEC/ARCHITECTURE | I1c, W6 | ninguno (solo reporta) |
 | V1 | Validación visual contra los mockups e iteración | R1 | `App/` |
 
 `Core/` = `Sources/OjitoCore/`, `App/` = `App/Ojito/`, `Tests/…/` = `Tests/OjitoCoreTests/`.
@@ -51,7 +53,7 @@ Para arrancar en una sesión nueva: «Arrancá la ola 1 de Ojito según `docs/PL
 
 | Tarea | Modelo | Por qué |
 |---|---|---|
-| W1, W3, W5, I1c | sonnet | implementación acotada con contratos ya decididos |
+| W1, W3, W5, I1c, W6 | sonnet | implementación acotada con contratos ya decididos |
 | W2, I1a | opus | SSH, credenciales, host keys e inyección de comandos |
 | I1b | opus | concurrencia: polling, cancelación, sueño/despertar |
 | W4 | opus | define la identidad visual y el sistema de animación que reusan W5 y V1 |
