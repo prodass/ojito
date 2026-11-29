@@ -17,6 +17,7 @@ public final class ServerMonitor {
     }
 
     public static let wakeGrace: TimeInterval = 10
+    public static let launchGrace: TimeInterval = 30
 
     public private(set) var servers: [ServerConfig] = []
     public private(set) var snapshots: [UUID: MetricsSnapshot] = [:]
@@ -47,6 +48,7 @@ public final class ServerMonitor {
     @ObservationIgnored private let persistence: HistoryStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let scheduleNow: () -> Date
+    @ObservationIgnored private let launchGrace: TimeInterval
     @ObservationIgnored private var health: [UUID: ServerHealth] = [:]
     @ObservationIgnored private var planners: [UUID: PollPlanner] = [:]
     @ObservationIgnored private var sparklines: [UUID: CPUSparkline] = [:]
@@ -78,7 +80,8 @@ public final class ServerMonitor {
         cadences: PollCadences = .default,
         seed: @escaping Seeder = { _, _ in nil },
         now: @escaping () -> Date = { .now },
-        scheduleNow: @escaping () -> Date = ServerMonitor.monotonicNow
+        scheduleNow: @escaping () -> Date = ServerMonitor.monotonicNow,
+        launchGrace: TimeInterval = ServerMonitor.launchGrace
     ) {
         self.source = source
         self.recorderSource = recorderSource
@@ -92,6 +95,7 @@ public final class ServerMonitor {
         self.cadences = enabledCadences
         self.now = now
         self.scheduleNow = scheduleNow
+        self.launchGrace = launchGrace
     }
 
     private nonisolated static let monotonicOrigin = ContinuousClock.now
@@ -161,6 +165,7 @@ public final class ServerMonitor {
     }
 
     public func start() {
+        if graceUntil == .distantPast { graceUntil = now() + launchGrace }
         isRunning = true
         isPaused = false
         servers.forEach { spawn($0.id) }
