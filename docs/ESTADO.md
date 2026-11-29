@@ -1,8 +1,10 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 · **main:** después de V1 (PR #12) · **Tests:** 301 en verde
+**Última actualización:** 2026-11-29 · **main:** Fase A del plan 02 cerrada (local, sin push) · **Tests:** 481 en verde
 
 ## Hecho
+
+### Plan 01 (`docs/PLAN.md`)
 
 | Tarea | Qué | PR |
 |---|---|---|
@@ -20,32 +22,54 @@
 | I2 | Correcciones de R1 (Core #10, App #9 y #11) | #9–#11 |
 | V1 | Validación visual, Docker colgado, datos entre polls: `docs/review/V1-ui-diff.md` | #12 |
 
-Medido en Release con `--mock` y la ventana cerrada: 0,03 % de CPU y 20 MB.
+### Plan 02, Fase A (`docs/planes/plan-02-rendimiento-ui-terminal-agentes.md`)
+
+Mergeado a `main` local, sin push. Cada tarea tiene su `docs/tasks/<ID>.md`.
+
+| Tarea | Qué |
+|---|---|
+| P1 | Firma estable con `App/Signing.local.xcconfig` (ignorado por git): el Llavero no vuelve a preguntar en cada build |
+| P2 | `ActionError.localCredentialUnavailable`: una credencial ilegible en la Mac ya no se muestra como rechazo del servidor |
+| M0 | Medición base en un servidor real: `docs/review/M0-medicion.md` |
+| M1 | Collector por secciones con cadencias según quién mira (`PollPlanner`, `MonitorInterest`), `pollNow` que saltea el backoff, snapshot por secciones con marca de tiempo. Verificador independiente aprobado |
+| M2 | CPU y RAM de contenedores leídas de cgroups con un solo `awk` (fallback a `docker stats`), límite de RAM y núcleos. `dockerd`: de 66 a 6,5 llamadas por minuto con el servidor enfocado |
+| M3 | Visibilidad de la app (ventana y popover) → cadencias de app oculta; «Actualizar ahora» con ⌘R; datos vencidos atenuados |
+| M4 | CPU actual de los procesos por delta de `/proc/<pid>/stat` (antes era el promedio de vida) |
+| U0 | Prototipo del Detalle con pestañas, iterado con el usuario en vivo |
+| U1 | Detalle con pestañas y datos reales: Estado, signos vitales, eventos, cargas con Docker; registro de eventos, historial por contenedor, de disco y de load, «se llena en ~N días». Verificador independiente aprobado |
+| U2 | Vista global de Contenedores en la sidebar; sale «Llaves SSH» |
+| B1 | Marca: ícono Liquid Glass, personaje en la barra según el estado, `OjitoMascot`, wordmark |
+| N1 | Aviso en Ajustes → Alertas cuando macOS bloquea las notificaciones; el permiso se vuelve a consultar en cada envío |
+
+Medido en Release con `--mock` y la ventana cerrada: CPU en reposo igual que antes de la Fase A.
 
 ## Próximo
 
-`docs/planes/plan-02-rendimiento-ui-terminal-agentes.md`: firma estable, error de Llavero, carga de datos por secciones, Detalle con pestañas, terminal inmersiva y agentes de IA.
+Plan 02, **Fase B**: T0 (propuesta de UI de la terminal, panel lateral abierto por defecto), T1, T2, T3 (opcional), IA0, IA1, IA2, IA3. Ver el plan.
+
+Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
 ## Pendiente
 
-- El popover con macOS en modo claro: en el render offscreen queda ilegible. Verificarlo en la app real.
+- Probar con un servidor real el `awk` de cgroups y procesos (validado con `mawk` y busybox en contenedores locales).
 - Necesitan GUI: CPU con el Dashboard abierto, hitches con interacción (Instruments) y VoiceOver.
 - Capturas reales para `docs/design/screenshots`.
-- Deuda conocida (ver los PRs): el PTY comparte la conexión del pool; Citadel no cierra el canal si el pedido de PTY falla; `pcpu` de `ps` es el promedio de vida del proceso.
+- Deuda conocida: el PTY comparte la conexión del pool (lo resuelve T1); Citadel no cierra el canal si el pedido de PTY falla; los eventos y el historial viven solo en memoria y se pierden al cerrar la app.
+- La rama local `prodass/u0-detalle` (prototipo, con PNG en su historia) no se mergea; su contenido ya está en `main` vía U1.
 
 ## Cómo funciona (resumen)
 
 `Servidor ──SSH──► collector.sh ──► Parser ──► Deltas ──► Historial ──► Estado ──► Alertas ──► UI`
 
 - Una conexión SSH persistente por servidor (backoff 1–30 s) y un solo exec por poll: `collector.sh` por stdin, sin nada instalado en el servidor.
-- Poll **light** para todos; poll **full** (docker stats de los contenedores visibles, procesos, nginx) solo para el servidor en el Detalle, cada 10 s.
-- Historial en memoria: 15 min a 2 s y 24 h a 1 min. Estados: Online, Atención, Caído, Rechazado.
+- Secciones con cadencia propia según el interés: enfocado, visible o app oculta (core 5/30/60 s, docker 10/60/120 s, services 30/60/120 s…). Procesos solo con su pestaña visible; nginx con Resumen o Tráfico.
+- Historial en memoria: servidor (15 min fino y 24 h por minuto), por contenedor (15 min), disco (24 h) y registro de eventos (200 por servidor).
 - Alertas: CPU ≥ 90 % sostenido 2 min, RAM ≥ 85 %, disco ≥ 90 % (con histéresis de 5 puntos), caído tras 3 fallos, contenedor `unhealthy` o 3 reinicios en 5 min, 5xx de nginx ≥ 5 % en 5 min.
 - Seguridad: credenciales en el Keychain, host keys TOFU con «Volver a confiar…» confirmado, nombres remotos escapados con `ShellQuote`, terminal sobre la conexión ya verificada.
-- Observation granular: un `ServerLiveState` por servidor, así un poll redibuja solo ese servidor.
+- Observation granular: un estado observable por servidor y un modelo por Detalle, así un poll redibuja solo ese servidor.
 
 ## Cómo seguir en una sesión nueva
 
-1. Leé `CLAUDE.md` (regla principal: cero basura en la Mac), este archivo y `docs/PLAN.md`.
-2. Para trabajo nuevo: crear `docs/tasks/<ID>.md`, lanzar workers de Orca con worktrees desde `main` y mergear por PR con rebase. Al cerrar cada worktree: borrar builds y temporales, `lsregister -u` y `-gc`, y verificar que `mdfind "kMDItemFSName == 'Ojito*.app'"` dé 0.
-3. Builds: `CONFIGURATION=Debug ./scripts/bundle.sh` para iterar; `./scripts/bundle.sh` (Release) solo para medir y cerrar.
+1. Leé `CLAUDE.md` (regla principal: cero basura en la Mac), este archivo y el plan 02.
+2. Para trabajo nuevo: crear `docs/tasks/<ID>.md`, lanzar workers de Orca con worktrees desde `main` y mergear a `main`. Al cerrar cada worktree: borrar builds y temporales, `lsregister -u` y `-gc`, y verificar que `mdfind "kMDItemFSName == 'Ojito*.app'"` dé 0.
+3. Builds: `CONFIGURATION=Debug ./scripts/bundle.sh` para iterar; `./scripts/bundle.sh` (Release) solo para medir y cerrar. La firma estable necesita `App/Signing.local.xcconfig` (ver `App/Signing.example.xcconfig`).
