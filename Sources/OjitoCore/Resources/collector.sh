@@ -71,15 +71,16 @@ containers=
 if wants docker; then
     section DOCKER
     if has docker; then
-        containers=$(limit 2 docker ps -a --format "$docker_format" 2>/dev/null)
+        containers=$(limit 2 docker ps -a --format "$docker_format" 2>&1)
         status=$?
-        case $status in
-            0 | 124 | 137 | 143) ;;
-            *)
+        case $status:$containers in
+            0:* | 124:* | 137:* | 143:*) ;;
+            *template*)
                 containers=$(limit 2 docker ps -a --format '{{json .}}' 2>/dev/null)
                 status=$?
                 ;;
         esac
+        [ $status -eq 0 ] || containers=
         case $status in
             0)
                 docker_ok=true
@@ -94,7 +95,7 @@ fi
 if wants stats; then
     section DOCKERSTATS
     case $containers in
-        *'"State":"running"'*)
+        *'"State":"running"'* | *'"Status":"Up'*)
             [ "$docker_ok" = true ] && limit 6 docker stats --no-stream --format '{{json .}}' 2>/dev/null
             ;;
     esac
@@ -115,7 +116,7 @@ if wants services; then
         if [ $# -gt 0 ]; then
             systemctl is-active "$@" 2>/dev/null | {
                 for svc in "$@"; do
-                    IFS= read -r state || state=
+                    IFS= read -r state || state=$(systemctl is-active "$svc" 2>/dev/null)
                     printf '%s %s\n' "$svc" "${state:-unknown}"
                 done
             }

@@ -117,17 +117,47 @@ struct TransportCollectorScriptTests {
         #expect(try CollectorParser.split(corrida.salida)["DOCKER"] == ["available"])
     }
 
+    static let errorDeTemplate = #"echo 'template: :1:84: executing "" at <.State>: can'"'"'t evaluate field State in type *formatter.ContainerContext' >&2; exit 1"#
+    static let viejoCorriendo = #"{"ID":"0123456789ab","Names":"web","Image":"nginx","Status":"Up 2 hours"}"#
+
     @Test func unDockerQueNoEntiendeElTemplateCaeAlJSONCompleto() throws {
         let docker = """
         case "$*" in
             *'{{json .}}'*) printf '%s\\n' '\(Self.corriendo)' ;;
-            *) exit 1 ;;
+            *) \(Self.errorDeTemplate) ;;
         esac
         """
         let corrida = try correr("docker", docker: docker)
 
         #expect(corrida.llamadasADocker == [Self.psConTemplate, "ps -a --format {{json .}}"])
         #expect(try CollectorParser.split(corrida.salida)["DOCKER"] == ["available", Substring(Self.corriendo)])
+    }
+
+    @Test(arguments: [
+        "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock",
+        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+    ])
+    func sinAccesoADockerHayUnaSolaLlamadaPorPoll(_ error: String) throws {
+        let corrida = try correr("docker,stats,restarts", docker: "echo '\(error)' >&2; exit 1")
+
+        #expect(corrida.llamadasADocker == [Self.psConTemplate])
+        let secciones = try CollectorParser.split(corrida.salida)
+        #expect(secciones["DOCKER"]?.isEmpty ?? true)
+        #expect(try CollectorParser.parse(corrida.salida).containers == nil)
+    }
+
+    @Test func conElJSONCompletoDeUnDockerViejoLasStatsSiguenDetectandoLosQueCorren() throws {
+        let docker = """
+        case "$*" in
+            ps*'{{json .}}'*) printf '%s\\n' '\(Self.viejoCorriendo)' ;;
+            ps*) \(Self.errorDeTemplate) ;;
+            stats*) echo '{"ID":"0123456789ab","Name":"web","CPUPerc":"2.00%","MemUsage":"10MiB / 1GiB"}' ;;
+        esac
+        """
+        let corrida = try correr("docker,stats", docker: docker)
+
+        #expect(corrida.llamadasADocker == [Self.psConTemplate, "ps -a --format {{json .}}", "stats --no-stream --format {{json .}}"])
+        #expect(try CollectorParser.parse(corrida.salida).containers?.first?.cpuPercent == 2)
     }
 
     @Test func losReiniciosSalenDeLosIDsDelMismoDockerPs() throws {
@@ -197,5 +227,25 @@ struct TransportCollectorScriptTests {
         let corrida = try correr("services", systemctl: "exit 1", servicios: ["ssh", "cron"])
 
         #expect(try CollectorParser.split(corrida.salida)["SYSTEMD"] == ["ssh unknown", "cron unknown"])
+    }
+
+    @Test func siSystemctlCortaEnUnaUnidadInvalidaLasQueFaltanSePreguntanUnaPorUna() throws {
+        let systemctl = """
+        case "$1" in
+            is-active)
+                shift
+                for unidad in "$@"; do
+                    case $unidad in
+                        ssh | docker) echo active ;;
+                        *) echo "Failed to get unit file state for $unidad: Invalid unit name" >&2; exit 1 ;;
+                    esac
+                done
+                ;;
+        esac
+        """
+        let corrida = try correr("services", systemctl: systemctl, servicios: ["ssh", "badunit", "docker"])
+
+        #expect(corrida.llamadasASystemctl == ["is-active ssh badunit docker", "is-active badunit", "is-active docker", "--failed --plain --no-legend"])
+        #expect(try CollectorParser.split(corrida.salida)["SYSTEMD"] == ["ssh active", "badunit unknown", "docker active"])
     }
 }
