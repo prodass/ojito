@@ -61,6 +61,7 @@ private struct DetailBottomSections: View {
             VStack(spacing: Theme.Metrics.cardGap) {
                 containers(snapshot)
                 services(snapshot)
+                ProcessesSection(processes: snapshot?.processes)
             }
         }
     }
