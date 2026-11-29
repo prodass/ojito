@@ -216,9 +216,7 @@ struct RecorderScriptShellTests {
         let run = try RecorderRun()
         defer { run.remove() }
         for index in 1...6 { try run.filler("e-2020010\(index).gz", bytes: 150_000) }
-        let noise = "1795981300\tj\t" + String(repeating: "x", count: 288) + "\n"
-        let lines = 10_240_020 / noise.utf8.count + 1
-        try String(repeating: noise, count: lines).write(to: run.data.appending(path: "e-" + run.previousDay), atomically: true, encoding: .utf8)
+        try run.sparse("e-" + run.previousDay, megabytes: 10)
         try "e\n".write(to: run.data.appending(path: "full"), atomically: true, encoding: .utf8)
         try run.journal([Self.accepted])
 
