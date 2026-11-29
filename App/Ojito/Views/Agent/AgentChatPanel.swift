@@ -71,7 +71,7 @@ struct AgentChatPanel: View {
             }
             .scrollIndicators(.never)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            AgentChatComposer(draft: $draft, includesTerminal: $includesTerminal, isBusy: isBusy,
+            AgentChatComposer(server: server, draft: $draft, includesTerminal: $includesTerminal, isBusy: isBusy,
                               terminalUnavailable: terminalUnavailableReason, send: { send(agent) }, cancel: { agent.cancelChat(server.id) })
         }
     }
@@ -115,7 +115,7 @@ private struct AgentChatIntro: View {
             Image(systemName: "sparkles")
                 .foregroundStyle(Theme.Colors.accent)
                 .accessibilityHidden(true)
-            Text("Preguntale a Claude por este servidor. Ve las métricas, alertas y eventos que ve Ojito; la salida de la terminal solo si la incluís. Si propone comandos, los insertás sin Enter o los ejecutás con tu aprobación.")
+            Text("Preguntale a Claude por este servidor. Ve las métricas, alertas y eventos que ve Ojito, la salida de la terminal solo si la incluís, y para responder puede pedir logs y ejecutar comandos: cada pedido te pide permiso, salvo que actives «Ejecutar comandos sin preguntar».")
                 .font(Theme.Fonts.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -170,6 +170,9 @@ private struct AgentChatEntry: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, Theme.Spacing.column)
+            if !entry.steps.isEmpty {
+                AgentChatSteps(steps: entry.steps)
+            }
             answer
         }
     }
@@ -178,7 +181,7 @@ private struct AgentChatEntry: View {
     private var answer: some View {
         switch entry.phase {
         case .running:
-            AgentWorkingLine(mode: .analyst, focus: nil)
+            AgentWorkingLine(mode: .operator, focus: nil)
         case .failed(let message):
             AgentFailureLine(message: message)
         case .answered(.text(let text)):
@@ -204,13 +207,40 @@ private struct AgentChatEntry: View {
     }
 }
 
+private struct AgentChatSteps: View {
+    let steps: [OperatorStep]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+            Label(steps.count == 1 ? "1 pedido ejecutado" : "\(steps.count) pedidos ejecutados", systemImage: "terminal")
+                .font(Theme.Fonts.small)
+                .foregroundStyle(Theme.Colors.textTertiary)
+                .contentTransition(.numericText())
+            ForEach(steps) { step in
+                AgentStepRow(step: step)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(Theme.Spacing.inner)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Theme.Colors.hairline, lineWidth: 1)
+        }
+    }
+}
+
 private struct AgentChatComposer: View {
+    let server: ServerConfig
     @Binding var draft: String
     @Binding var includesTerminal: Bool
     let isBusy: Bool
     let terminalUnavailable: String?
     let send: () -> Void
     let cancel: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
@@ -223,28 +253,31 @@ private struct AgentChatComposer: View {
             .controlSize(.mini)
             .disabled(terminalUnavailable != nil)
             .help(terminalUnavailable ?? "Suma las últimas \(TerminalTranscript.lineLimit) líneas, filtradas. Antes de enviarlas te muestro el texto.")
+            AgentAutoApproveToggle(server: server, compact: true)
             HStack(alignment: .bottom, spacing: Theme.Spacing.tight) {
                 TextField("Preguntá por este servidor…", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(Theme.Fonts.body)
                     .lineLimit(1...4)
                     .onSubmit(submit)
-                Group {
-                    if isBusy {
-                        Button("Cancelar", systemImage: "stop.circle.fill", action: cancel)
-                            .help("Cancelar la respuesta")
-                    } else {
-                        Button("Enviar", systemImage: "arrow.up.circle.fill", action: submit)
-                            .disabled(isEmpty)
-                            .help("Enviar la pregunta a Claude")
-                    }
+                if isBusy {
+                    Button("Detener", systemImage: "stop.fill", action: cancel)
+                        .buttonStyle(RowActionButtonStyle())
+                        .keyboardShortcut(".", modifiers: .command)
+                        .help("Corta la corrida ya y conserva los comandos que ya corrieron (⌘.)")
+                        .transition(.opacity)
+                } else {
+                    Button("Enviar", systemImage: "arrow.up.circle.fill", action: submit)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .imageScale(.large)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .disabled(isEmpty)
+                        .help("Enviar la pregunta a Claude")
+                        .transition(.opacity)
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .imageScale(.large)
-                .foregroundStyle(Theme.Colors.accent)
-                .contentTransition(.symbolEffect(.replace))
             }
+            .animation(reduceMotion ? nil : Theme.Motion.tap, value: isBusy)
             .padding(.horizontal, Theme.Spacing.inner)
             .padding(.vertical, Theme.Spacing.tight)
             .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

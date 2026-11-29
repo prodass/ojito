@@ -68,11 +68,11 @@ struct AgentApprovalSheet: View {
 
     private var note: String {
         if approval.requestedByUser {
-            return "Lo propuso el agente. Se ejecuta tal cual por la conexión SSH de Ojito, con 30 s de límite. La salida queda en Ojito: no se le manda al agente."
+            return "Lo propuso el agente. Se ejecuta tal cual por la conexión SSH de Ojito, con \(OperatorToolbox.commandTimeoutText) de límite. La salida queda en Ojito: no se le manda al agente."
         }
         return approval.request.isLogs
             ? "Las líneas viajan a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
-            : "Se ejecuta tal cual por la conexión SSH de Ojito, con 30 s de límite. La salida viaja a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
+            : "Se ejecuta tal cual por la conexión SSH de Ojito, con \(OperatorToolbox.commandTimeoutText) de límite y hasta \(OperatorToolbox.outputLimitText) de salida. La salida viaja a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
     }
 }
 

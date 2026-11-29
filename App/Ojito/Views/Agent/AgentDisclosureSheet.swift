@@ -66,7 +66,7 @@ struct AgentDisclosureSheet: View {
         case .analysis:
             return summary + " Solo se envía cuando tocás «Analizar», «Investigar» o «Preguntar al agente».\n\nAl investigar, el agente también puede pedir logs (si los permitís en Ajustes) y comandos en el servidor: cada pedido te muestra el comando exacto y no corre hasta que tocás «Permitir una vez». Su salida viaja a Anthropic con el mismo filtro de host, IP y usuario."
         case .chat:
-            return summary + " Lleva el estado del servidor, las preguntas y respuestas anteriores de este panel y tu pregunta. Solo se envía cuando mandás una pregunta.\n\nLos comandos que proponga no corren solos: los insertás sin Enter o los ejecutás después de aprobarlos."
+            return summary + " Lleva el estado del servidor, las preguntas y respuestas anteriores de este panel y tu pregunta. Solo se envía cuando mandás una pregunta.\n\nPara responder, el agente puede pedir logs (si los permitís en Ajustes) y comandos en el servidor. Cada pedido te muestra el comando exacto y no corre hasta que tocás «Permitir una vez», salvo que actives «Ejecutar comandos sin preguntar» para este servidor. Su salida viaja a Anthropic con el mismo filtro de host, IP y usuario."
         }
     }
 }

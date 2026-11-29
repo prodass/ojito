@@ -71,6 +71,14 @@ struct AgentStepRow: View {
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(2)
                     .truncationMode(.middle)
+                if step.autoApproved {
+                    Spacer(minLength: Theme.Spacing.tight)
+                    Label("Sin preguntar", systemImage: "hand.raised.slash")
+                        .font(Theme.Fonts.small)
+                        .foregroundStyle(Theme.Colors.warnText)
+                        .fixedSize()
+                        .help("Corrió sin tu aprobación porque está activo «Ejecutar comandos sin preguntar»")
+                }
             }
             if !step.output.isEmpty {
                 Text(step.output)

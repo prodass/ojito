@@ -78,7 +78,7 @@ struct AgentSettings: View {
             } header: {
                 Text("Usar el agente en")
             } footer: {
-                Text("Apagado por defecto. El agente corre solo cuando tocás «Analizar», «Investigar» o «Preguntar al agente» y recibe un resumen de métricas, alertas y contenedores, nunca host, IP, puerto, usuario ni llaves.")
+                Text("Apagado por defecto. El agente corre solo cuando tocás «Analizar», «Investigar» o «Preguntar al agente», o cuando le escribís en el panel de la terminal, y recibe un resumen de métricas, alertas y contenedores, nunca host, IP, puerto, usuario ni llaves.")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
@@ -88,9 +88,27 @@ struct AgentSettings: View {
                     get: { agent.allowsLogs },
                     set: { agent.setAllowsLogs($0) }))
             } header: {
-                Text("Al investigar")
+                Text("Logs y comandos")
             } footer: {
-                Text("«Investigar» deja que el agente pida logs y comandos en el servidor. Cada pedido te muestra el comando exacto y solo corre si tocás «Permitir una vez»; sin respuesta en 5 minutos se deniega. Los logs están apagados por defecto.")
+                Text("«Investigar» y el chat del panel de la terminal dejan que el agente pida logs y comandos en el servidor. Cada pedido te muestra el comando exacto y solo corre si tocás «Permitir una vez»; sin respuesta en 5 minutos se deniega. Cada comando tiene \(OperatorToolbox.commandTimeoutText) y hasta \(OperatorToolbox.outputLimitText) de salida. Los logs están apagados por defecto.")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Section {
+                let enabled = store.servers.filter { agent.isEnabled($0.id) }
+                if enabled.isEmpty {
+                    Text("Habilitá el agente en un servidor para elegir esto.")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                } else {
+                    ForEach(enabled) { server in
+                        AgentAutoApproveToggle(server: server, label: server.name)
+                    }
+                }
+            } header: {
+                Text("Ejecutar comandos sin preguntar")
+            } footer: {
+                Text("Apagado por defecto. Con el tilde activo, los comandos y pedidos de logs del agente en ese servidor corren sin la hoja de aprobación, uno por pedido y anotados en la conversación. La limpieza tapa host, IP y usuario, pero no otros secretos como el contenido de un .env. También está como interruptor en el panel del agente.")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
