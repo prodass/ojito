@@ -227,3 +227,54 @@ func eventualmente(_ condicion: () -> Bool) async -> Bool {
     }
     return condicion()
 }
+
+final class SesionDeShellLocal: SSHSession {
+    private let path: String
+    private let alCorrer: @Sendable () -> Void
+
+    init(path: String, alCorrer: @escaping @Sendable () -> Void) {
+        self.path = path
+        self.alCorrer = alCorrer
+    }
+
+    var isConnected: Bool { true }
+
+    func run(_ command: String, stdin: String?, remoteLimit: Duration?) async throws -> CommandResult {
+        let proceso = Process()
+        proceso.executableURL = URL(filePath: "/bin/sh")
+        proceso.arguments = ["-c", RemoteCommand.line(for: command, stdin: stdin, remoteLimit: remoteLimit)]
+        proceso.environment = ["PATH": path]
+        let salida = Pipe()
+        let errores = Pipe()
+        proceso.standardInput = FileHandle.nullDevice
+        proceso.standardOutput = salida
+        proceso.standardError = errores
+        try proceso.run()
+        let datos = salida.fileHandleForReading.readDataToEndOfFile()
+        let diagnostico = errores.fileHandleForReading.readDataToEndOfFile()
+        proceso.waitUntilExit()
+        alCorrer()
+        return CommandResult(stdout: String(decoding: datos, as: UTF8.self),
+                             stderr: String(decoding: diagnostico, as: UTF8.self),
+                             exitCode: Int(proceso.terminationStatus))
+    }
+
+    func openPTY(_ size: TerminalSize) async throws -> any PTYChannel { throw ActionError.notConnected }
+
+    func close() async {}
+}
+
+struct DirectorioDeHerramientas {
+    let url = FileManager.default.temporaryDirectory.appending(path: "ojito-tests-\(UUID().uuidString)")
+    var path: String { url.path(percentEncoded: false) }
+
+    init(_ herramientas: [String]) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        for herramienta in herramientas {
+            try FileManager.default.createSymbolicLink(at: url.appending(path: URL(filePath: herramienta).lastPathComponent),
+                                                       withDestinationURL: URL(filePath: herramienta))
+        }
+    }
+
+    func limpiar() { try? FileManager.default.removeItem(at: url) }
+}

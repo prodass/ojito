@@ -73,11 +73,13 @@ public actor SSHConnectionPool {
             await checkLiveness(of: session, server: server.id)
             throw ActionError.notConnected
         }
-        guard result.exitCode != Self.remoteTimeoutExitCode || now() - startedAt < remoteLimit else {
+        guard result.exitCode == Self.remoteTimeoutExitCode,
+              let stderr = RemoteCommand.stderrWithoutTimeoutMark(result.stderr) else { return result }
+        guard now() - startedAt < remoteLimit else {
             Self.logger.notice("El servidor cortó un comando por tope en \(server.name, privacy: .private)")
             throw ActionError.timeout
         }
-        return result
+        return CommandResult(stdout: result.stdout, stderr: stderr, exitCode: result.exitCode)
     }
 
     public func trustNewHostKey(of server: ServerConfig) async throws {

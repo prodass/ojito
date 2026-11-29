@@ -339,7 +339,7 @@ final class MonitorStore {
 
     func runRecorder(_ plan: RecorderInstaller.Plan, on server: ServerConfig) async throws {
         guard let livePool else { throw ActionError.unsupported("En modo demo no hay grabador que gestionar.") }
-        guard recorderRuns.insert(server.id).inserted else { return }
+        guard recorderRuns.insert(server.id).inserted else { throw RecorderRunInProgress() }
         defer {
             recorderRuns.remove(server.id)
             monitor.pollNow(server.id)
@@ -469,4 +469,8 @@ final class MonitorStore {
         }
         return (series, await store.gaps(server: id, range: range, now: now))
     }
+}
+
+struct RecorderRunInProgress: LocalizedError {
+    var errorDescription: String? { "Ya hay una acción del grabador en curso para este servidor." }
 }

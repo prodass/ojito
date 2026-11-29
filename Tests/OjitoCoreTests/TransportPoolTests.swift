@@ -218,7 +218,7 @@ struct TransportPoolTests {
 
     @Test func unTopeVencidoEnElServidorEsTimeoutYConservaLaConexion() async throws {
         let reloj = self.reloj
-        let sesion = FakeSession(.responde(CommandResult(stdout: "parcial", stderr: "", exitCode: 124)),
+        let sesion = FakeSession(.responde(CommandResult(stdout: "parcial", stderr: "\nojito:remote-timeout\n", exitCode: 124)),
                                  alCorrer: { reloj.avanzar(.seconds(9)) })
         conector.encolar(.sesion(sesion))
         let pool = pool()
@@ -244,7 +244,7 @@ struct TransportPoolTests {
 
     @Test func elTopeDelServidorEnSegundosEnterosEsElMismoQueUsaParaReconocerElCorte() async throws {
         let reloj = self.reloj
-        let sesion = FakeSession(.responde(CommandResult(stdout: "", stderr: "", exitCode: 124)),
+        let sesion = FakeSession(.responde(CommandResult(stdout: "", stderr: "\nojito:remote-timeout\n", exitCode: 124)),
                                  alCorrer: { reloj.avanzar(.milliseconds(1_100)) })
         conector.encolar(.sesion(sesion))
 
@@ -252,6 +252,49 @@ struct TransportPoolTests {
             try await pool().run("docker logs web", stdin: nil, on: servidor, timeout: .milliseconds(2_800))
         }
         #expect(sesion.topes == [.seconds(1)])
+    }
+
+    @Test func sinTimeoutEnElServidorUnCodigo124DespuesDelTopeEsDelComando() async throws {
+        let reloj = self.reloj
+        let bin = try DirectorioDeHerramientas(["/bin/cat"])
+        defer { bin.limpiar() }
+        let sesion = SesionDeShellLocal(path: bin.path, alCorrer: { reloj.avanzar(.milliseconds(2_500)) })
+
+        let resultado = try await pool(conectandoA: sesion).run(
+            "printf payload; printf diagnostico >&2; exit 124", stdin: nil, on: servidor, timeout: .seconds(3))
+
+        #expect(resultado == CommandResult(stdout: "payload", stderr: "diagnostico", exitCode: 124))
+    }
+
+    @Test func conTimeoutEnElServidorUnCorteRealEsTimeout() async throws {
+        let reloj = self.reloj
+        let sesion = SesionDeShellLocal(path: "/usr/bin:/bin", alCorrer: { reloj.avanzar(.milliseconds(1_500)) })
+
+        await #expect(throws: ActionError.timeout) {
+            try await pool(conectandoA: sesion).run("sleep 30", stdin: nil, on: servidor, timeout: .seconds(2))
+        }
+    }
+
+    @Test func laMarcaDelTopeNuncaLlegaAlLlamador() async throws {
+        let sesion = SesionDeShellLocal(path: "/usr/bin:/bin", alCorrer: {})
+
+        let resultado = try await pool(conectandoA: sesion).run(
+            "printf payload; printf diagnostico >&2; exit 124", stdin: nil, on: servidor, timeout: .seconds(3))
+
+        #expect(resultado == CommandResult(stdout: "payload", stderr: "diagnostico", exitCode: 124))
+    }
+
+    @Test func unCodigo124ConMarcaAntesDelTopeSeDevuelveSinLaMarca() async throws {
+        conector.encolar(.sesion(FakeSession(.responde(CommandResult(stdout: "x", stderr: "diag\nojito:remote-timeout\n", exitCode: 124)))))
+
+        let resultado = try await pool().run("docker logs web", stdin: nil, on: servidor, timeout: .seconds(10))
+
+        #expect(resultado == CommandResult(stdout: "x", stderr: "diag", exitCode: 124))
+    }
+
+    private func pool(conectandoA sesion: SesionDeShellLocal) -> SSHConnectionPool {
+        let reloj = self.reloj
+        return SSHConnectionPool(connect: { _ in sesion }, now: { reloj.now() }, livenessTimeout: .milliseconds(50))
     }
 
     @Test func timeoutConLaConexionColgadaDescartaLaSesionYReconecta() async throws {

@@ -105,7 +105,7 @@ struct ServersSettings: View {
 
     private func offersRecorderUninstall(_ server: ServerConfig) -> Bool {
         store.canManageRecorder && ServerSettingsRow.isConnected(store.status(of: server.id))
-            && store.recorderStatus(of: server.id)?.isInstalled == true
+            && store.recorderStatus(of: server.id)?.isInstalled == true && !store.recorderRuns.contains(server.id)
     }
 
     private func request(_ command: RecorderCommand, on server: ServerConfig, removingServer: Bool = false) {
@@ -211,6 +211,7 @@ private struct ServerSettingsRow: View {
                 .buttonStyle(RowActionButtonStyle())
             Button("Quitar", systemImage: "trash", action: onRemove)
                 .buttonStyle(RowActionButtonStyle())
+                .disabled(isRecorderRunning)
         }
     }
 }
