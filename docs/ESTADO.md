@@ -73,6 +73,8 @@ Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se impl
 
 La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la única copia registrada en LaunchServices. Pendiente: V2 (medición final) e identidad separada «Ojito Dev» (bundle id, Llavero, Application Support e ícono desde `AppIdentity`) para que los builds de `build.noindex/` corran al lado de la estable sin tocar sus datos. Hasta entonces, no abrir un build de `build.noindex/` con la estable abierta: comparten bundle id, Llavero y datos.
 
+**Próxima versión (1.1.0), sin publicar todavía:** junta el tablero del servidor (ya en `main`, 252be20, sin push) con el historial persistente que viene después. No publicar ni hacer push del tablero solo: cuando el historial esté mergeado y validado, se valida la UI con la estable cerrada, se sube `MARKETING_VERSION` a 1.1.0, se hace push y se publica todo junto con los pasos de abajo y la etiqueta `v1.1.0`.
+
 Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
 
 Para analizar aparte (Engram `ojito/historial-persistente`): historial persistente, local en SQLite por 30 días o grabado en cada servidor con un `crontab` del usuario SSH y descargado al conectar.
