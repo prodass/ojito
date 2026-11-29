@@ -1,98 +1,232 @@
+import AppKit
 import Foundation
 import Observation
 import OjitoCore
 
-/// Estado de la app. Versión mínima de la fundación: polling simple sobre cualquier
-/// `MetricsSource`. I1 la extiende (MetricsHistory, AlertEngine, persistencia, acciones).
 @MainActor
 @Observable
 final class MonitorStore {
-    struct CPUPoint: Hashable { let date: Date; let value: Double }
+    private(set) var monitor: ServerMonitor
+    private(set) var actions: any ServerActions
+    private(set) var isDemo: Bool
+    private(set) var persistenceError: String?
 
-    private(set) var servers: [ServerConfig]
-    private(set) var snapshots: [UUID: MetricsSnapshot] = [:]
-    private(set) var cpuHistory: [UUID: [CPUPoint]] = [:]
-    private(set) var lastUpdate: [UUID: Date] = [:]
-    private var failures: [UUID: (count: Int, first: Date)] = [:]
-    private var cpuHighSince: [UUID: Date] = [:]
+    @ObservationIgnored private let repository: ServerRepository?
+    @ObservationIgnored private let credentials: any CredentialStore
+    @ObservationIgnored private let forcedDemo: Bool
+    @ObservationIgnored private let notifiesInDemo: Bool
+    @ObservationIgnored private var configured: [ServerConfig]
+    @ObservationIgnored private var powerObservers: [NotificationCenter.ObservationToken] = []
 
-    /// Servidor abierto en Detalle: se pollea más seguido y en modo `.full`.
-    var focusedServerID: UUID?
-    var thresholds: Thresholds = .default
-    var fastInterval: Duration = .seconds(2)
-    var slowInterval: Duration = .seconds(10)
-
-    let source: any MetricsSource
-    let actions: any ServerActions
-    private var pollers: [UUID: Task<Void, Never>] = [:]
-
-    init(servers: [ServerConfig], source: any MetricsSource, actions: any ServerActions) {
-        self.servers = servers
-        self.source = source
-        self.actions = actions
+    private init(
+        repository: ServerRepository?,
+        credentials: any CredentialStore,
+        configured: [ServerConfig],
+        forcedDemo: Bool,
+        notifiesInDemo: Bool,
+        persistenceError: String?
+    ) {
+        self.repository = repository
+        self.credentials = credentials
+        self.configured = configured
+        self.forcedDemo = forcedDemo
+        self.notifiesInDemo = notifiesInDemo
+        self.persistenceError = persistenceError
+        let demo = Self.demo()
+        monitor = demo.monitor
+        actions = demo.actions
+        isDemo = true
+        if !forcedDemo, !configured.isEmpty { switchToLive() }
+        wireNotifications()
     }
 
-    /// Fundación: siempre mock. I1 carga servers.json y usa SSH si hay servidores
-    /// configurados, salvo que se pase `--mock`.
-    static func bootstrap() -> MonitorStore {
-        let mock = MockMetricsSource()
-        let store = MonitorStore(servers: MockMetricsSource.servers, source: mock, actions: mock)
-        store.start()
+    static func bootstrap(
+        arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> MonitorStore {
+        let store = environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" ? preview() : launch(forcedDemo: arguments.contains("--mock"))
+        store.monitor.start()
+        AlertMonitor.shared.start(store: store)
         return store
     }
 
-    func status(of id: UUID) -> ServerStatus {
-        let f = failures[id]
-        return StatusEvaluator.evaluate(
-            snapshot: snapshots[id],
-            consecutiveFailures: f?.count ?? 0,
-            firstFailureAt: f?.first,
-            cpuHighSince: cpuHighSince[id],
-            thresholds: thresholds)
+    private static func preview() -> MonitorStore {
+        MonitorStore(repository: nil, credentials: InMemoryCredentialStore(), configured: [],
+                     forcedDemo: true, notifiesInDemo: false, persistenceError: nil)
     }
 
-    var worstStatus: ServerStatus {
-        servers.map { status(of: $0.id) }.max { $0.severity < $1.severity } ?? .unknown
+    private static func launch(forcedDemo: Bool) -> MonitorStore {
+        var repository: ServerRepository?
+        var configured: [ServerConfig] = []
+        var error: String?
+        do {
+            let candidate = try ServerRepository.inApplicationSupport()
+            configured = try candidate.load()
+            repository = candidate
+        } catch let loadError {
+            error = "No se pudo leer \(ServerRepository.fileName): \(loadError.localizedDescription). No se va a sobrescribir."
+        }
+        let store = MonitorStore(repository: repository, credentials: KeychainCredentialStore(), configured: configured,
+                                 forcedDemo: forcedDemo, notifiesInDemo: forcedDemo, persistenceError: error)
+        store.observePowerChanges()
+        return store
+    }
+
+    var servers: [ServerConfig] { monitor.servers }
+    var snapshots: [UUID: MetricsSnapshot] { monitor.snapshots }
+    var lastUpdate: [UUID: Date] { monitor.lastUpdate }
+    var cpuHistory: [UUID: [HistoryPoint]] { monitor.cpuHistory }
+    var providerStates: [UUID: ProviderMachineState] { monitor.providerStates }
+    var activeAlerts: [ActiveAlert] { monitor.activeAlerts }
+    var newAlertCount: Int { monitor.newAlertCount }
+    var worstStatus: ServerStatus { monitor.worstStatus }
+
+    var focusedServerID: UUID? {
+        get { monitor.focusedServerID }
+        set { monitor.focusedServerID = newValue }
+    }
+
+    var thresholds: Thresholds {
+        get { monitor.thresholds }
+        set { monitor.thresholds = newValue }
+    }
+
+    var fastInterval: Duration {
+        get { monitor.intervals.fast }
+        set { monitor.intervals.fast = newValue }
+    }
+
+    var slowInterval: Duration {
+        get { monitor.intervals.slow }
+        set { monitor.intervals.slow = newValue }
+    }
+
+    func status(of id: UUID) -> ServerStatus {
+        monitor.status(of: id)
+    }
+
+    func canPowerOn(_ id: UUID) -> Bool {
+        monitor.canPowerOn(id)
+    }
+
+    func powerOn(_ id: UUID) async throws {
+        try await monitor.powerOn(id)
+    }
+
+    func retry(_ id: UUID) {
+        monitor.pollNow(id)
+    }
+
+    func series(_ metric: HistoryMetric, for id: UUID, range: OjitoCore.HistoryRange) async -> [HistoryPoint] {
+        await monitor.series(metric, server: id, range: range)
     }
 
     func start() {
-        for server in servers where pollers[server.id] == nil {
-            let id = server.id
-            pollers[id] = Task { [weak self] in
-                while !Task.isCancelled {
-                    guard let self else { return }
-                    await self.poll(id)
-                    let interval = self.focusedServerID == id ? self.fastInterval : self.slowInterval
-                    try? await Task.sleep(for: interval)
-                }
-            }
-        }
+        monitor.start()
     }
 
     func stop() {
-        pollers.values.forEach { $0.cancel() }
-        pollers.removeAll()
+        monitor.stop()
     }
 
-    private func poll(_ id: UUID) async {
-        guard let server = servers.first(where: { $0.id == id }) else { return }
-        let mode: PollMode = focusedServerID == id ? .full : .light
-        do {
-            let snap = try await source.fetch(server, mode: mode)
-            snapshots[id] = snap
-            lastUpdate[id] = snap.timestamp
-            failures[id] = nil
-            if let cpu = snap.cpuPercent {
-                var h = cpuHistory[id, default: []]
-                h.append(CPUPoint(date: snap.timestamp, value: cpu))
-                if h.count > 450 { h.removeFirst(h.count - 450) } // 15 min a 2 s
-                cpuHistory[id] = h
-                if cpu >= thresholds.cpuPercent { cpuHighSince[id] = cpuHighSince[id] ?? snap.timestamp }
-                else { cpuHighSince[id] = nil }
-            }
-        } catch {
-            let prev = failures[id]
-            failures[id] = (count: (prev?.count ?? 0) + 1, first: prev?.first ?? .now)
+    func save(_ server: ServerConfig, secrets: [CredentialKey.Kind: String] = [:]) throws {
+        let repository = try writableRepository()
+        let isNew = !configured.contains { $0.id == server.id }
+        for (kind, secret) in secrets {
+            let key = CredentialKey(serverID: server.id, kind: kind)
+            if secret.isEmpty { try credentials.delete(key) } else { try credentials.set(secret, for: key) }
         }
+        var updated = configured
+        if let index = updated.firstIndex(where: { $0.id == server.id }) {
+            updated[index] = server
+        } else {
+            updated.append(server)
+        }
+        do {
+            try repository.save(updated)
+        } catch {
+            if isNew { try? credentials.deleteSecrets(of: server.id) }
+            throw error
+        }
+        configured = updated
+        applyConfigured()
+    }
+
+    func remove(_ id: UUID) throws {
+        let repository = try writableRepository()
+        let updated = configured.filter { $0.id != id }
+        try repository.save(updated)
+        configured = updated
+        applyConfigured()
+        try credentials.deleteSecrets(of: id)
+    }
+
+    private func writableRepository() throws -> ServerRepository {
+        guard let repository, persistenceError == nil else {
+            throw ActionError.unsupported(persistenceError ?? "No hay dónde guardar los servidores.")
+        }
+        return repository
+    }
+
+    private func applyConfigured() {
+        if isDemo {
+            if !forcedDemo, !configured.isEmpty { switchToLive() }
+        } else {
+            monitor.setServers(configured)
+            if configured.isEmpty { switchToDemo() }
+        }
+    }
+
+    private func switchToLive() {
+        do {
+            let pool = SSHConnectionPool(credentials: credentials, knownHosts: try KnownHostsStore.inApplicationSupport())
+            replaceMonitor(
+                ServerMonitor(source: SSHMetricsSource(pool: pool), providers: ServerMonitor.credentialProviders(credentials)),
+                actions: SSHActions(pool: pool, credentials: credentials),
+                servers: configured,
+                isDemo: false)
+        } catch {
+            persistenceError = "No se pudo preparar la conexión SSH: \(error.localizedDescription)"
+        }
+    }
+
+    private func switchToDemo() {
+        let demo = Self.demo()
+        replaceMonitor(demo.monitor, actions: demo.actions, servers: MockMetricsSource.servers, isDemo: true)
+    }
+
+    private static func demo() -> (monitor: ServerMonitor, actions: any ServerActions) {
+        let mock = MockMetricsSource()
+        let monitor = ServerMonitor(source: mock)
+        monitor.setServers(MockMetricsSource.servers)
+        return (monitor, mock)
+    }
+
+    private func replaceMonitor(_ next: ServerMonitor, actions: any ServerActions, servers: [ServerConfig], isDemo: Bool) {
+        let previous = monitor
+        let wasRunning = previous.isRunning
+        previous.stop()
+        previous.onAlertEvents = { _ in }
+        next.thresholds = previous.thresholds
+        next.intervals = previous.intervals
+        next.setServers(servers)
+        monitor = next
+        self.actions = actions
+        self.isDemo = isDemo
+        wireNotifications()
+        if wasRunning { next.start() }
+    }
+
+    private func wireNotifications() {
+        let notifies = !isDemo || notifiesInDemo
+        monitor.onAlertEvents = notifies ? { NotificationService.shared.post($0) } : { _ in }
+    }
+
+    private func observePowerChanges() {
+        let center = NSWorkspace.shared.notificationCenter
+        powerObservers = [
+            center.addObserver(of: NSWorkspace.shared, for: .willSleep) { [weak self] _ in self?.monitor.pause() },
+            center.addObserver(of: NSWorkspace.shared, for: .didWake) { [weak self] _ in self?.monitor.resume() },
+        ]
     }
 }
