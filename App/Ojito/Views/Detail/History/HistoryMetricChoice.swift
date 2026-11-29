@@ -102,7 +102,7 @@ enum RateScale {
 }
 
 enum HistoryPeriod: CaseIterable, Identifiable, Hashable {
-    case minutes15, hour1, hours6, hours24
+    case minutes15, hour1, hours6, hours24, days7, days30, year1
 
     var id: Self { self }
 
@@ -112,17 +112,44 @@ enum HistoryPeriod: CaseIterable, Identifiable, Hashable {
         case .hour1: "1 h"
         case .hours6: "6 h"
         case .hours24: "24 h"
+        case .days7: "7 d"
+        case .days30: "30 d"
+        case .year1: "1 año"
         }
     }
 
-    var coreRange: OjitoCore.HistoryRange {
+    var storedRange: HistoryStore.Range? {
         switch self {
-        case .minutes15: .minutes15
-        case .hour1: .hour1
-        case .hours6: .hours6
-        case .hours24: .hours24
+        case .minutes15, .hour1, .hours6, .hours24: nil
+        case .days7: .days7
+        case .days30: .days30
+        case .year1: .year1
         }
     }
 
-    var duration: TimeInterval { coreRange.duration }
+    var duration: TimeInterval {
+        switch self {
+        case .minutes15: OjitoCore.HistoryRange.minutes15.duration
+        case .hour1: OjitoCore.HistoryRange.hour1.duration
+        case .hours6: OjitoCore.HistoryRange.hours6.duration
+        case .hours24: OjitoCore.HistoryRange.hours24.duration
+        case .days7: HistoryStore.Range.days7.duration
+        case .days30: HistoryStore.Range.days30.duration
+        case .year1: HistoryStore.Range.year1.duration
+        }
+    }
+}
+
+extension HistoryMetric {
+    var storedKind: HistoryStore.Kind {
+        switch self {
+        case .cpu: .cpu
+        case .memory: .memory
+        case .networkRx: .networkRx
+        case .networkTx: .networkTx
+        case .load: .load
+        case .dockerCPU: .dockerCPU
+        case .dockerMemory: .dockerMemory
+        }
+    }
 }
