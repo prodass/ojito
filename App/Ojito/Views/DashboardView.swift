@@ -53,6 +53,7 @@ struct DashboardView: View {
         }
         .frame(minWidth: 900, minHeight: 560)
         .environment(\.locale, Format.locale)
+        .agentApprovals()
         .onChange(of: filter) {
             guard selection != nil else { return }
             withAnimation(transitionAnimation) { selection = nil }

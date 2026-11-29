@@ -5,6 +5,7 @@ struct AgentDisclosureSheet: View {
     let disclosure: AgentStore.Disclosure
 
     @Environment(AgentStore.self) private var agent: AgentStore?
+    @Environment(MonitorStore.self) private var store
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.group) {
@@ -12,7 +13,7 @@ struct AgentDisclosureSheet: View {
                 Text("Esto sale hacia Anthropic")
                     .font(Theme.Fonts.headline)
                     .foregroundStyle(Theme.Colors.textPrimary)
-                Text("Ojito le manda a Claude Code este resumen de «\(disclosure.server.name)», tal cual. No incluye host, IP, puerto, usuario, llaves ni nada del Llavero, y no manda logs. Solo se envía cuando tocás «Analizar» o «Preguntar al agente».")
+                Text("Ojito le manda a Claude Code este resumen de «\(disclosure.server.name)», tal cual. No incluye host, IP, puerto, usuario, llaves ni nada del Llavero. Solo se envía cuando tocás «Analizar», «Investigar» o «Preguntar al agente».\n\nAl investigar, el agente también puede pedir logs (si los permitís en Ajustes) y comandos en el servidor: cada pedido te muestra el comando exacto y no corre hasta que tocás «Permitir una vez». Su salida viaja a Anthropic con el mismo filtro de host, IP y usuario.")
                     .font(Theme.Fonts.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -37,7 +38,7 @@ struct AgentDisclosureSheet: View {
                 Spacer()
                 Button("Cancelar", role: .cancel) { agent?.declineDisclosure() }
                     .keyboardShortcut(.cancelAction)
-                Button("Aceptar y enviar") { agent?.acceptDisclosure(disclosure) }
+                Button("Aceptar y enviar") { agent?.acceptDisclosure(disclosure, monitor: store) }
                     .keyboardShortcut(.defaultAction)
             }
         }

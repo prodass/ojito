@@ -1,0 +1,77 @@
+import SwiftUI
+import OjitoCore
+
+struct AgentApprovalSheet: View {
+    let approval: OperatorApproval
+
+    @Environment(AgentStore.self) private var agent: AgentStore?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+            HStack(alignment: .top, spacing: Theme.Spacing.inner) {
+                Image(systemName: approval.request.isLogs ? "doc.text.magnifyingglass" : "terminal")
+                    .font(.title2)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.hairline) {
+                    Text("El agente pide permiso")
+                        .font(Theme.Fonts.headline)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                    Text("\(approval.title) en «\(approval.serverName)».")
+                        .font(Theme.Fonts.body)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            ScrollView {
+                Text(approval.detail)
+                    .font(Theme.Fonts.mono)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Spacing.inner)
+            }
+            .frame(maxHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Theme.Colors.hairline, lineWidth: 1)
+            }
+            Text(approval.request.isLogs
+                 ? "Las líneas viajan a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega."
+                 : "Se ejecuta tal cual por la conexión SSH de Ojito, con 30 s de límite. La salida viaja a Anthropic con el filtro de host, IP y usuario. Sin respuesta en 5 minutos, se deniega.")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Denegar", role: .cancel) { agent?.resolve(approval, allowed: false) }
+                    .keyboardShortcut(.cancelAction)
+                Button("Permitir una vez") { agent?.resolve(approval, allowed: true) }
+            }
+        }
+        .padding(Theme.Spacing.column)
+        .frame(width: 560)
+        .interactiveDismissDisabled()
+    }
+}
+
+private struct AgentApprovalPresenter: ViewModifier {
+    @Environment(AgentStore.self) private var agent: AgentStore?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: pending) { approval in
+            AgentApprovalSheet(approval: approval)
+        }
+    }
+
+    private var pending: Binding<OperatorApproval?> {
+        Binding(get: { agent?.approvals.first }, set: { _ in })
+    }
+}
+
+extension View {
+    func agentApprovals() -> some View {
+        modifier(AgentApprovalPresenter())
+    }
+}

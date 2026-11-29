@@ -33,10 +33,14 @@ struct AgentCard: View {
                     Button("Cerrar", systemImage: "xmark") { agent.dismiss(server.id) }
                         .buttonStyle(RowActionButtonStyle())
                 }
-                Button(run == nil ? "Analizar" : "Analizar de nuevo", systemImage: "sparkles") { analyze(agent) }
+                Button(run == nil ? "Analizar" : "Analizar de nuevo", systemImage: "sparkles") { start(agent, mode: .analyst) }
                     .buttonStyle(RowActionButtonStyle())
+                    .help("Diagnóstico con los datos que ve Ojito, sin tocar el servidor")
+                Button("Investigar", systemImage: "terminal") { start(agent, mode: .operator) }
+                    .buttonStyle(RowActionButtonStyle())
+                    .help("El agente puede pedir logs y comandos; vos aprobás cada uno")
             } else {
-                Button("Habilitar en Ajustes", systemImage: "gearshape") { analyze(agent) }
+                Button("Habilitar en Ajustes", systemImage: "gearshape") { start(agent, mode: .analyst) }
                     .buttonStyle(RowActionButtonStyle())
             }
         }
@@ -44,24 +48,24 @@ struct AgentCard: View {
 
     @ViewBuilder
     private func content(agent: AgentStore, run: AgentStore.Run?) -> some View {
-        switch run {
+        switch run?.phase {
         case nil:
             AgentIdleLine(isEnabled: agent.isEnabled(server.id))
                 .transition(.opacity)
-        case let .preparing(focus)?, let .running(focus)?:
-            AgentWorkingLine(focus: focus)
+        case .preparing?, .running?:
+            AgentWorkingLine(mode: run?.mode ?? .analyst, focus: run?.focus)
                 .transition(.opacity)
-        case let .finished(answer, focus)?:
-            AgentAnswerView(answer: answer, focus: focus)
+        case .finished(let report)?:
+            AgentAnswerView(report: report, focus: run?.focus)
                 .transition(.opacity)
-        case let .failed(message, _)?:
+        case .failed(let message)?:
             AgentFailureLine(message: message)
                 .transition(.opacity)
         }
     }
 
-    private func analyze(_ agent: AgentStore) {
-        agent.request(server, focus: nil, monitor: store) { openSettings() }
+    private func start(_ agent: AgentStore, mode: AgentMode) {
+        agent.request(server, mode: mode, focus: nil, monitor: store) { openSettings() }
     }
 }
 
@@ -76,7 +80,7 @@ struct AskAgentButton: View {
     var body: some View {
         if let agent {
             Button("Preguntar al agente", systemImage: "sparkles") {
-                agent.request(server, focus: focus, monitor: store) { openSettings() }
+                agent.request(server, mode: .analyst, focus: focus, monitor: store) { openSettings() }
             }
             .buttonStyle(RowActionButtonStyle())
             .disabled(agent.run(for: server.id)?.isActive == true)
@@ -94,7 +98,7 @@ private struct AgentIdleLine: View {
                 .foregroundStyle(isEnabled ? Theme.Colors.accent : Theme.Colors.textTertiary)
                 .accessibilityHidden(true)
             Text(isEnabled
-                 ? "Pedile a Claude un diagnóstico de este servidor con los datos que ves acá."
+                 ? "Pedile a Claude un diagnóstico con los datos que ves acá, o que investigue con logs y comandos que vos aprobás."
                  : "El agente está apagado para este servidor. Activalo en Ajustes › Agente.")
                 .font(Theme.Fonts.body)
                 .foregroundStyle(Theme.Colors.textSecondary)
@@ -105,6 +109,7 @@ private struct AgentIdleLine: View {
 }
 
 private struct AgentWorkingLine: View {
+    let mode: AgentMode
     let focus: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,7 +121,7 @@ private struct AgentWorkingLine: View {
                 .symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Analizando…")
+                Text(mode == .operator ? "Investigando…" : "Analizando…")
                     .font(Theme.Fonts.bodyMedium)
                     .foregroundStyle(Theme.Colors.textPrimary)
                 if let focus {

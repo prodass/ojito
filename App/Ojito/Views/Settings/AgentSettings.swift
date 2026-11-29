@@ -78,7 +78,19 @@ struct AgentSettings: View {
             } header: {
                 Text("Usar el agente en")
             } footer: {
-                Text("Apagado por defecto. El agente corre solo cuando tocás «Analizar» o «Preguntar al agente» y recibe un resumen de métricas, alertas y contenedores, nunca host, IP, puerto, usuario, llaves ni logs.")
+                Text("Apagado por defecto. El agente corre solo cuando tocás «Analizar», «Investigar» o «Preguntar al agente» y recibe un resumen de métricas, alertas y contenedores, nunca host, IP, puerto, usuario ni llaves.")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Section {
+                Toggle("Permitir que pida logs de contenedores y servicios", isOn: Binding(
+                    get: { agent.allowsLogs },
+                    set: { agent.setAllowsLogs($0) }))
+            } header: {
+                Text("Al investigar")
+            } footer: {
+                Text("«Investigar» deja que el agente pida logs y comandos en el servidor. Cada pedido te muestra el comando exacto y solo corre si tocás «Permitir una vez»; sin respuesta en 5 minutos se deniega. Los logs están apagados por defecto.")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }

@@ -5,20 +5,20 @@ import OjitoCore
 @MainActor
 @Observable
 final class AgentStore {
-    enum Run: Equatable {
-        case preparing(focus: String?)
-        case running(focus: String?)
-        case finished(AgentAnswer, focus: String?)
-        case failed(String, focus: String?)
-
-        var focus: String? {
-            switch self {
-            case .preparing(let focus), .running(let focus), .finished(_, let focus), .failed(_, let focus): focus
-            }
+    struct Run: Equatable {
+        enum Phase: Equatable {
+            case preparing
+            case running
+            case finished(AgentReport)
+            case failed(String)
         }
 
+        var mode: AgentMode
+        var focus: String?
+        var phase: Phase
+
         var isActive: Bool {
-            switch self {
+            switch phase {
             case .preparing, .running: true
             case .finished, .failed: false
             }
@@ -28,6 +28,7 @@ final class AgentStore {
     struct Disclosure: Identifiable {
         let id = UUID()
         let server: ServerConfig
+        let mode: AgentMode
         let focus: String?
         let context: String
     }
@@ -35,6 +36,7 @@ final class AgentStore {
     private(set) var preferences: AgentPreferences
     private(set) var claudeLocation: URL?
     private(set) var runs: [UUID: Run] = [:]
+    private(set) var approvals: [OperatorApproval] = []
     var pendingDisclosure: Disclosure?
     var showsAgentSettings = false
 
@@ -42,6 +44,7 @@ final class AgentStore {
     @ObservationIgnored private let locator = ClaudeLocator()
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var answers: [UUID: CheckedContinuation<Bool, Never>] = [:]
 
     init(runner: AgentRunner?, defaults: UserDefaults?) {
         self.runner = runner
@@ -69,6 +72,14 @@ final class AgentStore {
         if !enabled { cancel(serverID) }
     }
 
+    var allowsLogs: Bool {
+        preferences.allowsLogs
+    }
+
+    func setAllowsLogs(_ allowed: Bool) {
+        update { $0.allowsLogs = allowed }
+    }
+
     var customClaudePath: String? {
         preferences.claudePath
     }
@@ -88,32 +99,32 @@ final class AgentStore {
         if located != claudeLocation { claudeLocation = located }
     }
 
-    func request(_ server: ServerConfig, focus: String?, monitor: MonitorStore, openSettings: () -> Void) {
+    func request(_ server: ServerConfig, mode: AgentMode, focus: String?, monitor: MonitorStore, openSettings: () -> Void) {
         guard isEnabled(server.id) else {
             showsAgentSettings = true
             openSettings()
             return
         }
         guard runs[server.id]?.isActive != true else { return }
-        runs[server.id] = .preparing(focus: focus)
+        runs[server.id] = Run(mode: mode, focus: focus, phase: .preparing)
         tasks[server.id] = Task { [weak self] in
             let context = await Self.context(for: server, focus: focus, monitor: monitor)
             guard let self, !Task.isCancelled else { return }
             if preferences.acceptedDisclosure {
-                start(server, focus: focus, context: context)
+                start(server, mode: mode, focus: focus, context: context, monitor: monitor)
             } else {
                 runs[server.id] = nil
                 tasks[server.id] = nil
-                pendingDisclosure = Disclosure(server: server, focus: focus, context: context)
+                pendingDisclosure = Disclosure(server: server, mode: mode, focus: focus, context: context)
             }
         }
     }
 
-    func acceptDisclosure(_ disclosure: Disclosure) {
+    func acceptDisclosure(_ disclosure: Disclosure, monitor: MonitorStore) {
         update { $0.acceptedDisclosure = true }
         pendingDisclosure = nil
         guard isEnabled(disclosure.server.id) else { return }
-        start(disclosure.server, focus: disclosure.focus, context: disclosure.context)
+        start(disclosure.server, mode: disclosure.mode, focus: disclosure.focus, context: disclosure.context, monitor: monitor)
     }
 
     func declineDisclosure() {
@@ -130,25 +141,66 @@ final class AgentStore {
         runs[serverID] = nil
     }
 
-    private func start(_ server: ServerConfig, focus: String?, context: String) {
+    func resolve(_ approval: OperatorApproval, allowed: Bool) {
+        approvals.removeAll { $0.id == approval.id }
+        answers.removeValue(forKey: approval.id)?.resume(returning: allowed)
+    }
+
+    private func ask(_ approval: OperatorApproval) async -> Bool {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                answers[approval.id] = continuation
+                approvals.append(approval)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolve(approval, allowed: false) }
+        }
+    }
+
+    private func start(_ server: ServerConfig, mode: AgentMode, focus: String?, context: String, monitor: MonitorStore) {
         guard let runner else {
-            runs[server.id] = .failed("No pude preparar la carpeta del agente en Application Support.", focus: focus)
+            runs[server.id] = Run(mode: mode, focus: focus, phase: .failed("No pude preparar la carpeta del agente en Application Support."))
             return
         }
         let preferences = preferences
-        runs[server.id] = .running(focus: focus)
+        let toolbox: OperatorToolbox?
+        switch mode {
+        case .analyst:
+            toolbox = nil
+        case .operator:
+            guard let executor = Self.executor(for: server, monitor: monitor) else {
+                runs[server.id] = Run(mode: mode, focus: focus, phase: .failed("No hay conexión SSH con este servidor para investigar."))
+                return
+            }
+            toolbox = OperatorToolbox(
+                server: server,
+                reader: Self.reader(for: server, monitor: monitor),
+                executor: executor,
+                allowsLogs: preferences.allowsLogs,
+                approver: { [weak self] approval in await self?.ask(approval) ?? false }
+            )
+        }
+        runs[server.id] = Run(mode: mode, focus: focus, phase: .running)
         tasks[server.id] = Task { [weak self] in
-            let outcome: Run
+            let phase: Run.Phase
             do {
-                let answer = try await runner.analyze(context, for: server.id, preferences: preferences)
-                outcome = .finished(answer, focus: focus)
+                if let toolbox {
+                    phase = .finished(try await runner.investigate(context, for: server.id, preferences: preferences, toolbox: toolbox))
+                } else {
+                    let answer = try await runner.analyze(context, for: server.id, preferences: preferences)
+                    phase = .finished(AgentReport(answer: answer, steps: []))
+                }
             } catch is CancellationError {
                 return
             } catch {
-                outcome = .failed(error.localizedDescription, focus: focus)
+                phase = .failed(error.localizedDescription)
             }
             guard let self, !Task.isCancelled else { return }
-            runs[server.id] = outcome
+            runs[server.id] = Run(mode: mode, focus: focus, phase: phase)
             tasks[server.id] = nil
             refreshLocation()
         }
@@ -160,6 +212,18 @@ final class AgentStore {
         guard next != preferences else { return }
         preferences = next
         if let defaults { next.save(to: defaults) }
+    }
+
+    private static func executor(for server: ServerConfig, monitor: MonitorStore) -> (any OperatorExecutor)? {
+        if monitor.isDemo { return DemoOperatorExecutor() }
+        return monitor.livePool.map { SSHOperatorExecutor(pool: $0, server: server) }
+    }
+
+    private static func reader(for server: ServerConfig, monitor: MonitorStore) -> OperatorReader {
+        OperatorReader(
+            snapshot: { await context(for: server, focus: nil, monitor: monitor) },
+            history: { await history(for: server, monitor: monitor) }
+        )
     }
 
     static func context(for server: ServerConfig, focus: String?, monitor: MonitorStore) async -> String {
@@ -177,5 +241,11 @@ final class AgentStore {
             focus: focus,
             now: .now
         ))
+    }
+
+    static func history(for server: ServerConfig, monitor: MonitorStore) async -> String {
+        let cpu = await monitor.series(.cpu, for: server.id, range: .hours24)
+        let memory = await monitor.series(.memory, for: server.id, range: .hours24)
+        return AgentContext.historySummary(server: server, cpu: cpu, memory: memory, events: monitor.live(server.id).events, now: .now)
     }
 }

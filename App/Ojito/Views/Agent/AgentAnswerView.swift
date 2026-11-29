@@ -2,7 +2,7 @@ import SwiftUI
 import OjitoCore
 
 struct AgentAnswerView: View {
-    let answer: AgentAnswer
+    let report: AgentReport
     let focus: String?
 
     var body: some View {
@@ -13,7 +13,7 @@ struct AgentAnswerView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(2)
             }
-            switch answer {
+            switch report.answer {
             case .findings(let findings):
                 ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
                     AgentFindingRow(finding: finding)
@@ -26,10 +26,64 @@ struct AgentAnswerView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !report.steps.isEmpty {
+                AgentStepsView(steps: report.steps)
+            }
             Text("Lo generó Claude con tu suscripción. Revisalo antes de actuar.")
                 .font(Theme.Fonts.small)
                 .foregroundStyle(Theme.Colors.textTertiary)
         }
+    }
+}
+
+private struct AgentStepsView: View {
+    let steps: [OperatorStep]
+
+    @State private var isExpanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                ForEach(steps) { step in
+                    AgentStepRow(step: step)
+                }
+            }
+            .padding(.top, Theme.Spacing.tight)
+        } label: {
+            Label(steps.count == 1 ? "1 pedido ejecutado" : "\(steps.count) pedidos ejecutados", systemImage: "terminal")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+    }
+}
+
+private struct AgentStepRow: View {
+    let step: OperatorStep
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.hairline) {
+            HStack(spacing: Theme.Spacing.tight) {
+                Image(systemName: step.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(step.failed ? Theme.Colors.warn : Theme.Colors.ok)
+                    .accessibilityHidden(true)
+                Text(step.request.detail)
+                    .font(Theme.Fonts.mono)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+            if !step.output.isEmpty {
+                Text(step.output)
+                    .font(Theme.Fonts.mono)
+                    .foregroundStyle(Theme.Colors.textMuted)
+                    .lineLimit(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Spacing.tight)
+                    .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .textSelection(.enabled)
+        .accessibilityElement(children: .combine)
     }
 }
 
