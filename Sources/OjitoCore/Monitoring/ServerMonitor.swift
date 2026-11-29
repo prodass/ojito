@@ -5,6 +5,7 @@ import Observation
 @Observable
 public final class ServerMonitor {
     public typealias ProviderLookup = @Sendable (ServerConfig) throws -> (any ProviderClient)?
+    public typealias Seeder = @Sendable (ServerConfig, Date) -> MonitorSeed?
 
     private enum Release {
         case nothing, connection, everything
@@ -21,6 +22,7 @@ public final class ServerMonitor {
     public private(set) var newAlertCount = 0
     public private(set) var interest = MonitorInterest.default
     public private(set) var refreshing: Set<UUID> = []
+    public private(set) var events: [UUID: [ServerEvent]] = [:]
 
     public var thresholds: Thresholds {
         didSet { servers.forEach(publishStatus) }
@@ -33,6 +35,7 @@ public final class ServerMonitor {
 
     @ObservationIgnored private let source: any MetricsSource
     @ObservationIgnored private let providers: ProviderLookup
+    @ObservationIgnored private let seed: Seeder
     @ObservationIgnored private let history: MetricsHistory
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let scheduleNow: () -> Date
@@ -40,6 +43,8 @@ public final class ServerMonitor {
     @ObservationIgnored private var planners: [UUID: PollPlanner] = [:]
     @ObservationIgnored private var sparklines: [UUID: CPUSparkline] = [:]
     @ObservationIgnored private var alerts = AlertEngine()
+    @ObservationIgnored private var eventLogs: [UUID: EventLog] = [:]
+    @ObservationIgnored private var seeded: Set<UUID> = []
     @ObservationIgnored private var isPaused = false
     @ObservationIgnored private var graceUntil = Date.distantPast
     @ObservationIgnored private var pollers: [UUID: Task<Void, Never>] = [:]
@@ -55,11 +60,13 @@ public final class ServerMonitor {
         history: MetricsHistory = MetricsHistory(),
         thresholds: Thresholds = .default,
         cadences: PollCadences = .default,
+        seed: @escaping Seeder = { _, _ in nil },
         now: @escaping () -> Date = { .now },
         scheduleNow: @escaping () -> Date = ServerMonitor.monotonicNow
     ) {
         self.source = source
         self.providers = providers
+        self.seed = seed
         self.history = history
         self.thresholds = thresholds
         self.cadences = cadences
@@ -88,6 +95,14 @@ public final class ServerMonitor {
 
     public func series(_ metric: HistoryMetric, server id: UUID, range: HistoryRange) async -> [HistoryPoint] {
         await history.series(metric, server: id, range: range, now: now())
+    }
+
+    public func containerHistory(of id: UUID) async -> [String: ContainerHistory] {
+        await history.containerHistory(server: id, now: now())
+    }
+
+    public func diskHistory(of id: UUID) async -> [String: [HistoryPoint]] {
+        await history.diskHistory(server: id, now: now())
     }
 
     public func cpuHistory(of id: UUID) -> [HistoryPoint] {
@@ -181,6 +196,7 @@ public final class ServerMonitor {
         let previous = retiring[id]
         pollers[id] = Task { [weak self] in
             await previous?.value
+            await self?.seedIfNeeded(id)
             while !Task.isCancelled {
                 guard let self, let delay = await self.tick(id) else { return }
                 await self.nap(id, for: delay, in: \.naps)
@@ -223,6 +239,9 @@ public final class ServerMonitor {
         statuses[id] = nil
         lastUpdate[id] = nil
         providerStates[id] = nil
+        eventLogs[id] = nil
+        events[id] = nil
+        seeded.remove(id)
         if interest.focusedServerID == id { interest.focusedServerID = nil }
     }
 
@@ -245,6 +264,21 @@ public final class ServerMonitor {
         return retry ?? delayUntilNextDue(id)
     }
 
+    private func seedIfNeeded(_ id: UUID) async {
+        guard let server = server(id), seeded.insert(id).inserted, let seed = seed(server, now()) else { return }
+        for snapshot in seed.snapshots.sorted(by: { $0.timestamp < $1.timestamp }) {
+            await history.record(snapshot)
+            if snapshot.sectionDates[.core] != nil, let cpu = snapshot.cpuPercent {
+                sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: snapshot.timestamp, value: cpu))
+            }
+        }
+        guard !Task.isCancelled else { return }
+        for event in seed.events.sorted(by: { $0.start < $1.start }) {
+            eventLogs[id, default: EventLog()].append(event)
+        }
+        publishEvents(of: id)
+    }
+
     private func poll(_ server: ServerConfig, sections: Set<MetricSection>, at date: Date, for interest: ServerInterest,
                       userInitiated: Bool) async -> Duration? {
         let id = server.id
@@ -256,13 +290,18 @@ public final class ServerMonitor {
             return recordFailure(error, of: server, at: now(), for: interest)
         }
         guard !Task.isCancelled else { return nil }
-        if update.sectionDates[.core] != nil {
-            await history.record(update)
-            guard !Task.isCancelled else { return nil }
-            if let cpu = update.cpuPercent { sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: update.timestamp, value: cpu)) }
-        }
         let previous = snapshots[id]
         let merged = previous?.merging(update) ?? update
+        let sections = Set(update.sectionDates.keys)
+        await history.record(merged, sections: sections)
+        guard !Task.isCancelled else { return nil }
+        if sections.contains(.core), let cpu = update.cpuPercent {
+            sparklines[id, default: CPUSparkline()].append(HistoryPoint(date: update.timestamp, value: cpu))
+        }
+        if sections.contains(.restarts) {
+            eventLogs[id, default: EventLog()].recordRestarts(merged.containers ?? [], at: update.timestamp)
+            publishEvents(of: id)
+        }
         planners[id, default: PollPlanner(cadences: cadences)].markPolled(sections, at: date, for: interest)
         if !sections.contains(.restarts), Self.containerStatesChanged(from: previous, to: update) {
             planners[id]?.pullRestartsForward(for: interest)
@@ -334,9 +373,19 @@ public final class ServerMonitor {
         if statuses[server.id] != status { statuses[server.id] = status }
         let events = alerts.ingest(serverID: server.id, name: server.name, status: status, at: date)
         guard !events.isEmpty else { return }
+        let start: Date = if case .down(let since) = status { since } else { date }
+        for event in events {
+            eventLogs[server.id, default: EventLog()].record(event, at: event.isNewAlert ? start : date)
+        }
+        publishEvents(of: server.id)
         refreshActiveAlerts()
         if events.contains(where: \.isNewAlert) { newAlertCount += 1 }
         onAlertEvents(events)
+    }
+
+    private func publishEvents(of id: UUID) {
+        let next = eventLogs[id]?.events ?? []
+        if events[id] != next { events[id] = next }
     }
 
     private func refreshActiveAlerts() {
