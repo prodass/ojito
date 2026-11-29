@@ -44,6 +44,15 @@ struct TransportIntegrationTests {
         await pool.disconnect(servidor.id)
     }
 
+    @Test func unComandoQueLeeStdinSinEntradaNoSeCuelga() async throws {
+        defer { try? FileManager.default.removeItem(at: knownHosts) }
+
+        let vacio = try await pool.run("cat", on: servidor, timeout: .seconds(2))
+
+        #expect(vacio == CommandResult(stdout: "", stderr: "", exitCode: 0))
+        await pool.disconnect(servidor.id)
+    }
+
     @Test func correElCollectorPorStdin() async throws {
         defer { try? FileManager.default.removeItem(at: knownHosts) }
 
