@@ -9,7 +9,9 @@ struct DetailView: View {
     @State private var model: DetailModel?
     @State private var tab: DetailTab
     @State private var range: HistoryRange = .fifteenMinutes
-    @State private var isTerminalOpen = false
+    @State private var isImmersive = false
+    @State private var isPanelOpen = true
+    @Namespace private var rings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(serverID: UUID, initialTab: DetailTab = .summary) {
@@ -21,27 +23,20 @@ struct DetailView: View {
     var body: some View {
         Group {
             if let facts = model?.facts {
-                TerminalSplit(server: facts.server, sessions: store.terminals, isOpen: $isTerminalOpen) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
-                            DetailHeader(facts: facts, lastUpdate: store.live(facts.server.id).lastUpdate, interval: store.fastInterval) {
-                                open(.summary)
-                            }
-                            DetailTabBar(selection: $tab, problems: facts.problemTabs)
-                        }
-                        .contentColumn()
-                        .padding(.top, Theme.Spacing.column)
-                        .padding(.bottom, Theme.Spacing.group)
-                        DetailTabContent(facts: facts, tab: tab, range: $range, open: open)
-                            .id(tab)
+                ZStack {
+                    if isImmersive {
+                        ImmersiveTerminal(facts: facts, sessions: store.terminals, rings: ringNamespace,
+                                          isPanelOpen: $isPanelOpen, exit: toggleImmersive)
                             .transition(.opacity)
-                            .frame(maxHeight: .infinity, alignment: .top)
+                    } else {
+                        tabs(facts)
+                            .transition(.opacity)
                     }
                 }
                 .navigationTitle(facts.server.name)
                 .toolbar {
                     DetailToolbar(server: facts.server, actions: store.actions, isRefreshing: store.isRefreshing(facts.server.id),
-                                  refresh: { store.refresh(facts.server.id) }, isTerminalOpen: $isTerminalOpen)
+                                  refresh: { store.refresh(facts.server.id) }, isImmersive: isImmersive, toggleImmersive: toggleImmersive)
                 }
             } else if model?.serverID == serverID {
                 EmptyState(title: "Servidor no encontrado", systemImage: "questionmark.circle", message: "Puede que lo hayan quitado de la lista.")
@@ -50,7 +45,7 @@ struct DetailView: View {
             }
         }
         .environment(\.locale, Format.locale)
-        .background { TerminalShortcut(isOpen: $isTerminalOpen) }
+        .background { TerminalShortcut(toggle: toggleImmersive) }
         .task(id: serverID) {
             model?.stop()
             let next = DetailModel(store: store, serverID: serverID)
@@ -59,18 +54,46 @@ struct DetailView: View {
             declareInterest()
         }
         .onChange(of: serverID) {
-            isTerminalOpen = false
+            isImmersive = false
             tab = initialTab
         }
         .onChange(of: tab) { declareInterest() }
+        .onChange(of: isImmersive) { declareInterest() }
         .onDisappear {
             model?.stop()
             if store.interest.focusedServerID == serverID { store.interest = store.interest.focusing(nil) }
         }
     }
 
+    private func tabs(_ facts: DetailFacts) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+                DetailHeader(facts: facts, lastUpdate: store.live(facts.server.id).lastUpdate, interval: store.fastInterval,
+                             rings: ringNamespace) {
+                    open(.summary)
+                }
+                DetailTabBar(selection: $tab, problems: facts.problemTabs)
+            }
+            .contentColumn()
+            .padding(.top, Theme.Spacing.column)
+            .padding(.bottom, Theme.Spacing.group)
+            DetailTabContent(facts: facts, tab: tab, range: $range, open: open)
+                .id(tab)
+                .transition(.opacity)
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    private var ringNamespace: Namespace.ID? {
+        reduceMotion ? nil : rings
+    }
+
     private func declareInterest() {
-        store.interest = store.interest.focusing(serverID, visibleSections: tab.visibleSections)
+        store.interest = store.interest.focusing(serverID, visibleSections: tab.visibleSections, immersive: isImmersive)
+    }
+
+    private func toggleImmersive() {
+        withAnimation(reduceMotion ? Theme.Motion.state : Theme.Motion.hero) { isImmersive.toggle() }
     }
 
     private func open(_ next: DetailTab) {

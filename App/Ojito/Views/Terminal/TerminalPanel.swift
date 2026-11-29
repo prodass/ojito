@@ -4,7 +4,9 @@ import SwiftUI
 struct TerminalPanel: View {
     let server: ServerConfig
     let sessions: TerminalSessions
-    let onHide: () -> Void
+    let isPanelOpen: Bool
+    let togglePanel: () -> Void
+    let exit: () -> Void
 
     @State private var launchFailure: String?
 
@@ -42,6 +44,11 @@ struct TerminalPanel: View {
                 .help("Abrir en la app de terminal por defecto")
             Button("Cerrar", systemImage: "xmark", action: close)
                 .help("Cerrar la sesión de terminal")
+            Button(isPanelOpen ? "Ocultar panel" : "Mostrar panel", systemImage: "sidebar.trailing", action: togglePanel)
+                .help(isPanelOpen ? "Ocultar el panel de estadísticas" : "Mostrar el panel de estadísticas")
+            Button("Estadísticas", systemImage: "arrow.down.right.and.arrow.up.left", action: exit)
+                .labelStyle(.titleAndIcon)
+                .help("Volver a las estadísticas (⌘T)")
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -82,7 +89,7 @@ struct TerminalPanel: View {
     }
 
     private func close() {
-        onHide()
+        exit()
         sessions.close(server.id)
     }
 
@@ -98,6 +105,12 @@ struct TerminalPanel: View {
                 launchFailure = error.localizedDescription
             }
         }
+    }
+}
+
+extension TerminalPanel: @MainActor Equatable {
+    static func == (lhs: TerminalPanel, rhs: TerminalPanel) -> Bool {
+        lhs.server == rhs.server && lhs.sessions === rhs.sessions && lhs.isPanelOpen == rhs.isPanelOpen
     }
 }
 

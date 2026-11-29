@@ -5,6 +5,7 @@ struct DetailHeader: View {
     let facts: DetailFacts
     let lastUpdate: Date?
     let interval: Duration
+    let rings: Namespace.ID?
     let openSummary: () -> Void
 
     var body: some View {
@@ -15,6 +16,7 @@ struct DetailHeader: View {
                 meta
                     .layoutPriority(-1)
                 Spacer(minLength: 16)
+                vitals
                 freshness
             }
             HStack(alignment: .center, spacing: Theme.Spacing.inner) {
@@ -23,6 +25,7 @@ struct DetailHeader: View {
                     meta
                 }
                 Spacer(minLength: 16)
+                vitals
                 freshness
             }
         }
@@ -55,6 +58,14 @@ struct DetailHeader: View {
             .monospacedDigit()
             .foregroundStyle(Theme.Colors.textSecondary)
             .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var vitals: some View {
+        if facts.snapshot != nil {
+            HeaderRings(serverID: facts.server.id, rings: VitalRing.all(facts), namespace: rings)
+                .fixedSize()
+        }
     }
 
     private var freshness: some View {
@@ -113,13 +124,14 @@ struct DetailToolbar: ToolbarContent {
     let actions: any ServerActions
     let isRefreshing: Bool
     let refresh: () -> Void
-    @Binding var isTerminalOpen: Bool
+    let isImmersive: Bool
+    let toggleImmersive: () -> Void
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             RefreshButton(isRefreshing: isRefreshing, help: "Actualizar \(server.name) ahora", action: refresh)
 
-            TerminalToggleButton(isOpen: $isTerminalOpen)
+            TerminalToggleButton(isImmersive: isImmersive, toggle: toggleImmersive)
                 .labelStyle(.titleAndIcon)
 
             Button {

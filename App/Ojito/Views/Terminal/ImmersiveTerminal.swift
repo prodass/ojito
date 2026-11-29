@@ -1,44 +1,51 @@
 import OjitoCore
 import SwiftUI
 
-struct TerminalSplit<Content: View>: View {
-    let server: ServerConfig
+struct ImmersiveTerminal: View {
+    let facts: DetailFacts
     let sessions: TerminalSessions
-    @Binding var isOpen: Bool
-    @ViewBuilder let content: Content
+    let rings: Namespace.ID?
+    @Binding var isPanelOpen: Bool
+    let exit: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VSplitView {
-            content
-                .frame(minHeight: 200)
-            if isOpen {
-                TerminalPanel(server: server, sessions: sessions) { isOpen = false }
-                    .padding([.horizontal, .bottom], Theme.Metrics.windowPadding)
-                    .padding(.top, 8)
-                    .frame(minHeight: 180, idealHeight: 340)
+        HStack(alignment: .top, spacing: Theme.Spacing.group) {
+            TerminalPanel(server: facts.server, sessions: sessions, isPanelOpen: isPanelOpen, togglePanel: togglePanel, exit: exit)
+                .equatable()
+            if isPanelOpen {
+                TerminalSidePanel(facts: facts, rings: rings)
+                    .frame(width: ImmersiveMetrics.panelWidth)
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .padding(.horizontal, Theme.Metrics.windowPadding)
+        .padding(.vertical, Theme.Spacing.group)
+    }
+
+    private func togglePanel() {
+        withAnimation(reduceMotion ? Theme.Motion.state : Theme.Motion.layout) { isPanelOpen.toggle() }
     }
 }
 
 struct TerminalToggleButton: View {
-    @Binding var isOpen: Bool
+    let isImmersive: Bool
+    let toggle: () -> Void
 
     var body: some View {
-        Button {
-            isOpen.toggle()
-        } label: {
-            Label(isOpen ? "Ocultar terminal" : "Terminal", systemImage: "terminal")
+        Button(action: toggle) {
+            Label(isImmersive ? "Estadísticas" : "Terminal", systemImage: isImmersive ? "square.grid.2x2" : "terminal")
         }
-        .help(isOpen ? "Ocultar la terminal (⌘T)" : "Abrir una terminal junto a las estadísticas (⌘T)")
+        .help(isImmersive ? "Volver a las estadísticas (⌘T)" : "Abrir la terminal a pantalla completa (⌘T)")
     }
 }
 
 struct TerminalShortcut: View {
-    @Binding var isOpen: Bool
+    let toggle: () -> Void
 
     var body: some View {
-        Button("Terminal") { isOpen.toggle() }
+        Button("Terminal", action: toggle)
             .keyboardShortcut("t", modifiers: .command)
             .opacity(0)
             .frame(width: 0, height: 0)
