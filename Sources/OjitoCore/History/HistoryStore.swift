@@ -336,7 +336,7 @@ public actor HistoryStore {
                 return
             }
             try database.exec("PRAGMA synchronous = NORMAL")
-            if version == 0 { try Self.createSchema(database) }
+            if version < 2 { try Self.migrateSchema(database, from: version) }
             let date = now()
             try Self.maintain(database, at: date)
             lastMaintenance = date
@@ -346,15 +346,21 @@ public actor HistoryStore {
         }
     }
 
-    private static func createSchema(_ database: SQLiteDatabase) throws {
-        try database.exec("PRAGMA auto_vacuum = INCREMENTAL")
+    private static func migrateSchema(_ database: SQLiteDatabase, from version: Int64) throws {
+        if version == 0 { try database.exec("PRAGMA auto_vacuum = INCREMENTAL") }
         try database.transaction {
+            if version == 0 {
+                try database.exec("""
+                    CREATE TABLE series (id INTEGER PRIMARY KEY, server TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', UNIQUE (server, kind, subject));
+                    CREATE TABLE step (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID;
+                    CREATE TABLE tenMinute (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID;
+                    CREATE TABLE gap (server TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, reason INTEGER NOT NULL, PRIMARY KEY (server, start)) WITHOUT ROWID;
+                    """)
+            }
             try database.exec("""
-                CREATE TABLE series (id INTEGER PRIMARY KEY, server TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', UNIQUE (server, kind, subject));
-                CREATE TABLE step (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID;
-                CREATE TABLE tenMinute (series INTEGER NOT NULL, bucket INTEGER NOT NULL, avg INTEGER NOT NULL, peak INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID;
-                CREATE TABLE gap (server TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, reason INTEGER NOT NULL, PRIMARY KEY (server, start)) WITHOUT ROWID;
-                PRAGMA user_version = 1;
+                CREATE TABLE cursor (server TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (server, name)) WITHOUT ROWID;
+                CREATE TABLE processSample (server TEXT NOT NULL, bucket INTEGER NOT NULL, rank INTEGER NOT NULL, cpu INTEGER NOT NULL, memory INTEGER NOT NULL, user TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (server, bucket, rank)) WITHOUT ROWID;
+                PRAGMA user_version = 2;
                 """)
         }
     }
