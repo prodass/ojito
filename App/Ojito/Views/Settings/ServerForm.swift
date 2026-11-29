@@ -11,6 +11,7 @@ struct ServerFormSheet: View {
     @State private var probe = ConnectionProbe.idle
     @State private var isChoosingKey = false
     @State private var saveFailure: String?
+    @State private var isOfferingUnverifiedSave = false
     @State private var storedSecrets: Set<CredentialKey.Kind> = []
 
     init(target: ServerFormTarget) {
@@ -26,6 +27,7 @@ struct ServerFormSheet: View {
             Form {
                 serverSection
                 authSection
+                servicesSection
                 providerSection
             }
             .formStyle(.grouped)
@@ -47,6 +49,12 @@ struct ServerFormSheet: View {
             Button("Aceptar", role: .cancel) {}
         } message: { message in
             Text(message)
+        }
+        .alert("La prueba de conexión falló", isPresented: $isOfferingUnverifiedSave) {
+            Button("Guardar igual", action: persist)
+            Button("Revisar", role: .cancel) {}
+        } message: {
+            Text(probeFailureMessage)
         }
     }
 
@@ -125,6 +133,20 @@ struct ServerFormSheet: View {
         SecureField("Passphrase", text: $draft.passphrase, prompt: storedPrompt(.passphrase) ?? Text("Opcional"))
     }
 
+    private var servicesSection: some View {
+        Section {
+            TextField("Servicios", text: $draft.services, prompt: Text(ServerDraft.defaultServices))
+                .font(Theme.Fonts.mono)
+                .autocorrectionDisabled()
+        } header: {
+            Text("Servicios systemd")
+        } footer: {
+            Text("Separados por espacios o comas. Ojito muestra su estado en el Detalle; los que fallan aparecen siempre.")
+                .font(Theme.Fonts.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+    }
+
     private var providerSection: some View {
         Section {
             Picker("Proveedor", selection: $draft.provider) {
@@ -197,23 +219,45 @@ struct ServerFormSheet: View {
         hasStored(kind) ? Text("Guardada en el Llavero") : nil
     }
 
+    private var probeFailureMessage: String {
+        guard case let .failed(message) = probe else { return "" }
+        return "\(message)\n\nPodés guardarlo igual y Ojito lo va a seguir intentando."
+    }
+
     private func testConnection() {
+        Task { await runProbe() }
+    }
+
+    private func runProbe() async {
         let server = draft.config(basedOn: existingServer)
         let secrets = draft.secrets(previous: existingServer)
         probe = .running
-        Task {
-            do {
-                let osName = try await store.testConnection(server, secrets: secrets)
-                let machine = try await store.testProvider(server, secrets: secrets)
-                if let plan = machine?.planLabel, draft.planLabel != plan { draft.planLabel = plan }
-                probe = .succeeded(ConnectionProbe.summary(osName: osName, machine: machine, provider: server.provider?.kind))
-            } catch {
-                probe = .failed(ActionFailure.message(for: error))
-            }
+        do {
+            let osName = try await store.testConnection(server, secrets: secrets)
+            let machine = try await store.testProvider(server, secrets: secrets)
+            if let plan = machine?.planLabel, draft.planLabel != plan { draft.planLabel = plan }
+            probe = .succeeded(ConnectionProbe.summary(osName: osName, machine: machine, provider: server.provider?.kind))
+        } catch {
+            probe = .failed(ActionFailure.message(for: error))
         }
     }
 
     private func save() {
+        if case .succeeded = probe {
+            persist()
+            return
+        }
+        Task {
+            await runProbe()
+            switch probe {
+            case .succeeded: persist()
+            case .failed: isOfferingUnverifiedSave = true
+            case .idle, .running: break
+            }
+        }
+    }
+
+    private func persist() {
         do {
             try store.save(draft.config(basedOn: existingServer), secrets: draft.secrets(previous: existingServer))
             dismiss()
@@ -320,6 +364,17 @@ struct ServerDraft: Equatable {
         didSet { if machineID != oldValue { planLabel = nil } }
     }
     var planLabel: String?
+    var services = ServerDraft.defaultServices
+
+    static let defaultServices = ServerConfig(id: UUID(), name: "", host: "", auth: .password).monitoredServices.joined(separator: " ")
+
+    var serviceNames: [String] {
+        var seen: Set<String> = []
+        return services
+            .split(whereSeparator: { $0.isWhitespace || $0 == "," })
+            .map(String.init)
+            .filter { seen.insert($0).inserted }
+    }
 
     var probeIdentity: ServerDraft {
         var copy = self
@@ -346,6 +401,7 @@ struct ServerDraft: Equatable {
         provider = server.provider?.kind
         machineID = server.provider?.machineID ?? ""
         planLabel = server.provider?.planLabel
+        services = server.monitoredServices.joined(separator: " ")
     }
 
     func validation(hasStored: (CredentialKey.Kind) -> Bool) -> String? {
@@ -353,6 +409,7 @@ struct ServerDraft: Equatable {
         if trimmed(host).isEmpty { return "Falta el host." }
         if !(1...65_535).contains(port) { return "El puerto va de 1 a 65535." }
         if trimmed(username).isEmpty { return "Falta el usuario." }
+        if let invalid = serviceNames.first(where: { !Self.isServiceName($0) }) { return "«\(invalid)» no es un nombre de servicio válido." }
         switch authKind {
         case .keyFile where trimmed(keyPath).isEmpty: return "Elegí el archivo de la llave privada."
         case .keyInKeychain where privateKey.isEmpty && !hasStored(.privateKey): return "Pegá la llave privada."
@@ -381,7 +438,14 @@ struct ServerDraft: Equatable {
         server.username = trimmed(username)
         server.auth = auth
         server.provider = provider.map { ProviderRef(kind: $0, machineID: trimmed(machineID), planLabel: planLabel) }
+        server.monitoredServices = serviceNames
         return server
+    }
+
+    private static let serviceCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:_.@-\\")
+
+    static func isServiceName(_ name: String) -> Bool {
+        !name.hasPrefix("-") && name.unicodeScalars.allSatisfy(serviceCharacters.contains)
     }
 
     func secrets(previous: ServerConfig?) -> [CredentialKey.Kind: String] {
