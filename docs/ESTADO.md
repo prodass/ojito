@@ -66,6 +66,7 @@ Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se impl
 | R2 | Revisión ciega de M1, T1 e IA2: `docs/review/R2-juez-*.md`. 0 bloqueantes |
 | I3 | Correcciones de R2: pasos de corridas fallidas, tope de salida del operador, aprobaciones por ventana, logs acotados en el servidor, `df` sin doble espera |
 | IA4 | El chat de la terminal ejecuta comandos (operador) con pasos en vivo y «Detener»; tilde «Ejecutar comandos sin preguntar» por servidor; límites 2 min, 128 KB, 40 turnos, 30 min |
+| Tablero | Resumen como reporte para un gerente de IT: signos vitales arriba (nivel Holgado/Exigido/Al límite, «normal» = mediana con ≥ 30 min, chips de robo de CPU y espera de disco), atención a todo el ancho solo si hay problemas (si no, «Todo en orden» en el encabezado), «Qué está consumiendo ahora» y botón «Ampliar» con historial (15 min a 24 h, eventos, P95). Discos con el «Disponible» de `df`; detener/iniciar contenedores; barra compacta con búsqueda solo en la lista; terminal rápida en cada servidor del menú. Detalle en `odd/tasks/tablero-servidor.md` |
 | IA5 | Reglas de seguridad en los prompts y clasificador de comandos sensibles que pregunta aunque esté el tilde. Verificador independiente: dos bloqueantes (expansiones en argumentos, `watch`) corregidos junto con red, `docker exec`, bases de datos y secretos del host |
 
 ## Próximo
@@ -73,6 +74,8 @@ Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se impl
 La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la única copia registrada en LaunchServices. Pendiente: V2 (medición final) e identidad separada «Ojito Dev» (bundle id, Llavero, Application Support e ícono desde `AppIdentity`) para que los builds de `build.noindex/` corran al lado de la estable sin tocar sus datos. Hasta entonces, no abrir un build de `build.noindex/` con la estable abierta: comparten bundle id, Llavero y datos.
 
 Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
+
+Para analizar aparte (Engram `ojito/historial-persistente`): historial persistente, local en SQLite por 30 días o grabado en cada servidor con un `crontab` del usuario SSH y descargado al conectar.
 
 Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
@@ -92,7 +95,7 @@ Idea anotada para un plan 03: iPhone y Apple Watch con la Mac como central (Clou
 `Servidor ──SSH──► collector.sh ──► Parser ──► Deltas ──► Historial ──► Estado ──► Alertas ──► UI`
 
 - Una conexión SSH persistente por servidor (backoff 1–30 s) y un solo exec por poll: `collector.sh` por stdin, sin nada instalado en el servidor.
-- Secciones con cadencia propia según el interés: enfocado, visible o app oculta (core 5/30/60 s, docker 10/60/120 s, services 30/60/120 s…). Procesos solo con su pestaña visible; nginx con Resumen o Tráfico.
+- Secciones con cadencia propia según el interés: enfocado, visible o app oculta (core 5/30/60 s, docker 10/60/120 s, services 30/60/120 s…). Procesos con su pestaña o el Resumen visibles; nginx con Resumen o Tráfico.
 - Historial en memoria: servidor (15 min fino y 24 h por minuto), por contenedor (15 min), disco (24 h) y registro de eventos (200 por servidor).
 - Alertas: CPU ≥ 90 % sostenido 2 min, RAM ≥ 85 %, disco ≥ 90 % (con histéresis de 5 puntos), caído tras 3 fallos, contenedor `unhealthy` o 3 reinicios en 5 min, 5xx de nginx ≥ 5 % en 5 min.
 - Seguridad: credenciales en el Keychain, host keys TOFU con «Volver a confiar…» confirmado, nombres remotos escapados con `ShellQuote`, terminal sobre la conexión ya verificada.

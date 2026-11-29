@@ -23,3 +23,5 @@ Rama: prodass/tablero-servidor · entrega: un PR (ask-on-risk) · tests: `swift 
 - L3 Notificación: bundle instalado con CFBundleIconName y AppIcon.icns válidos → caché de usernoted.
 - L4 T1/T2/T3 verdes: swift test 714, bundle Debug sin warnings nuevos. «Agregar servidor» queda solo icono y solo en la lista; Snapshot deshabilitado eliminado.
 - L5 T4 entregado por el writer (RED VitalBaseline sin símbolo → GREEN 7 tests). Parent agregó cpuBreakdown al mock y .processes al Resumen (un ps cada 10 s solo con el Resumen abierto). 721 tests, bundle Debug sin warnings.
+- L6 (2026-11-29) Pedidos: «En los discos, la barra no marca correctamente lo que se esta usando y lo libre»; signos vitales arriba y atención + consumo en dos columnas; Tendencias ampliable con historial; header bugeado; terminal rápida en cada servidor del menú. Hecho: df Disponible (ecea2bd), layout (289f1d4), barra compacta (37579d4), menú (675d1ac), historial ampliado (20e6a09, 361bfff).
+- L7 «Si no hay nada, pone en el header que esta todo bien, bien minimalista y nada mas.» Hecho (6fb0a7b). Historial en el servidor: se analiza aparte.
