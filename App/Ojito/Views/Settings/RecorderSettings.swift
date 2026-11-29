@@ -134,7 +134,7 @@ private struct RecorderStatusText: View {
         case .outdated: return "Hay una versión nueva"
         case .modified: return "Modificado por fuera de Ojito"
         case .cronMissing: return "Falta la línea de cron"
-        case .full: return "Lleno (50 MB)"
+        case .full: return "Lleno"
         case .stale: return "Sin datos nuevos hace más de 10 min"
         }
     }
