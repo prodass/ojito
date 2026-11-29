@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 · **Versión estable:** `v1.0.0`, instalada en `/Applications/Ojito.app` · **Tests:** 708 en verde
+**Última actualización:** 2026-11-29 (tarde) · **Versión estable:** `v1.0.0`, instalada en `/Applications/Ojito.app` · **Tests:** 786 en verde (rama `feat/historial-persistente`)
 
 ## Hecho
 
@@ -57,6 +57,21 @@ Mergeado a `main` local. Cada tarea tiene su `docs/tasks/<ID>.md`. La UI se impl
 | IA3 | Pestaña Agente en el panel de la terminal: conversación corta, salida de la terminal solo si se activa, cards con «Insertar en la terminal» (sin Enter, saneado) y «Ejecutar con aprobación» |
 | T3 | Terminal en ventana propia con la misma sesión; la ventana declara visibilidad y muestra sus aprobaciones |
 
+### Plan 03, historial persistente (`docs/planes/plan-03-historial-persistente.md`)
+
+En `feat/historial-persistente`, sin push ni merge a `main`. Detalle y log en `odd/tasks/historial-persistente.md`.
+
+| Tarea | Qué |
+|---|---|
+| B0 | Tope del lado del servidor para todo comando remoto (`timeout -k 2`, centralizado en `SSHConnectionPool.run`) |
+| H1 | `history.sqlite` (tramos de 2 min por 30 días y de 10 min por 1 año, huecos con motivo, falla cerrada) |
+| H3 | Grabador del servidor: `recorder.sh` (cron cada 2 min, sin root, 30 días comprimidos, tope 50 MB), formato v1, bajada en la sección `recorder` del collector, integridad por hash, instalador con los comandos a la vista, base v2 |
+| H5a | «Ampliar» con 7 días, 30 días y 1 año, huecos como franjas |
+| H5b | Grabador en Ajustes → Servidores: estado e Instalar/Actualizar/Desinstalar con confirmación del comando exacto |
+| VH | Verificador independiente: 6 bloqueantes, corregidos y rechequeados |
+
+Grabador instalado en smx_prod (hash `79413a0d…`). Diagnóstico: `docs/grabador.md`.
+
 ### Después de la Fase B
 
 | Tarea | Qué |
@@ -77,7 +92,7 @@ La 1.0.0 (Release firmado) es la app de uso diario en `/Applications`; es la ún
 
 Para actualizar la estable: `./scripts/bundle.sh`, cerrar Ojito, `ditto build.noindex/Ojito.app /Applications/Ojito.app`, `lsregister -u` del build de `build.noindex/` y una etiqueta nueva.
 
-Historial persistente, incidentes y seguridad: plan en `docs/planes/plan-03-historial-persistente.md` (grabador propio opt-in cada 2 min en el servidor, SQLite local de 30 días a 2 min y 1 año a 10 min, eventos, seguridad e incidentes). Aprobado (v4); en curso en `feat/historial-persistente`.
+Historial persistente: la parte de la 1.1.0 (B0, H1, H3, H5a, H5b) está hecha y verificada en `feat/historial-persistente`. Falta, en orden: revisión de Fable de la app y el script (solo lectura; prompt en el log del documento ODD), validación visual con la estable cerrada y la publicación (C1). H2, H4 y el resto de H5 van en la 1.2.0. Decisión abierta: leer el journal cada 2 min (~33 ms por corrida, hoy) o cada 4 min (~28 ms).
 
 Idea anotada para un plan posterior: iPhone y Apple Watch con la Mac como central (CloudKit + push), Live Activity y complicación con el personaje.
 
@@ -89,7 +104,7 @@ Idea anotada para un plan posterior: iPhone y Apple Watch con la Mac como centra
 - Agente: errores reales del CLI (sin red, sesión vencida) sin probar; el CLI no emite el `init` antes de leer stdin, así que el contexto se escribe antes de validar el aislamiento (los flags lo aíslan igual). `MonitorInterest` enfoca un solo servidor: con el Dashboard en otro servidor, la ventana de terminal baja a cadencia visible. Dos servidores con el mismo nombre pueden mostrar una aprobación en la ventana del otro (se ejecuta igual en el correcto).
 - Agente operador: «Detener» corta el proceso local, pero un comando remoto en curso puede seguir hasta su límite de 2 min. El clasificador es una red contra accidentes, no un candado (límites aceptados: `awk` con `print >`, `*` solo, comandos dentro de `ssh`); el resguardo real es un usuario SSH con permisos limitados. En `--mock` el chat corre como operador con salidas de demo.
 - Test inestable por tiempos: `elJournalSoloRecibeLosPollsQueFallanSiSonRapidos` falló una vez y pasó en las siguientes.
-- Deuda conocida: Citadel no cierra el canal si el pedido de PTY falla (T1 cierra la conexión entera, así que no queda abierto); los eventos y el historial viven solo en memoria y se pierden al cerrar la app.
+- Deuda conocida: Citadel no cierra el canal si el pedido de PTY falla (T1 cierra la conexión entera, así que no queda abierto); los eventos viven solo en memoria y se pierden al cerrar la app (el historial ya persiste; los eventos llegan con H2).
 - La rama local `prodass/u0-detalle` (prototipo, con PNG en su historia) no se mergea; su contenido ya está en `main` vía U1.
 
 ## Cómo funciona (resumen)
