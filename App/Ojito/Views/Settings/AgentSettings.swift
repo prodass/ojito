@@ -1,0 +1,112 @@
+import SwiftUI
+import OjitoCore
+
+struct AgentSettings: View {
+    @Environment(MonitorStore.self) private var store
+    @Environment(AgentStore.self) private var agent: AgentStore?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var customPath = ""
+    @State private var isChoosing = false
+
+    var body: some View {
+        if let agent {
+            form(agent)
+        }
+    }
+
+    private func form(_ agent: AgentStore) -> some View {
+        Form {
+            Section {
+                LabeledContent("Ruta") {
+                    if let location = agent.claudeLocation {
+                        Label {
+                            Text(Self.abbreviated(location.path))
+                                .font(Theme.Fonts.mono)
+                                .textSelection(.enabled)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.Colors.ok)
+                        }
+                    } else {
+                        Label("No encontrado", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.Colors.warnText)
+                    }
+                }
+                if agent.claudeLocation == nil {
+                    Text("Instalá Claude Code desde code.claude.com e iniciá sesión con tu suscripción. Ojito lo busca en ~/.local/bin, /opt/homebrew/bin, /usr/local/bin y ~/.claude/local.")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .transition(.opacity)
+                }
+                HStack(spacing: Theme.Spacing.tight) {
+                    TextField("Otra ruta", text: $customPath, prompt: Text("Detectar automáticamente"))
+                        .font(Theme.Fonts.mono)
+                        .onSubmit { agent.setClaudePath(customPath) }
+                    Button("Elegir…") { isChoosing = true }
+                    Button("Detectar") {
+                        customPath = ""
+                        agent.setClaudePath(nil)
+                    }
+                    .disabled(agent.customClaudePath == nil)
+                }
+            } header: {
+                Text("Claude Code")
+            } footer: {
+                Text("Ojito usa el Claude Code instalado en esta Mac con tu suscripción. Nunca toca tus credenciales ni usa API keys.")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Section {
+                if store.servers.isEmpty {
+                    Text("Todavía no hay servidores.")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                } else {
+                    ForEach(store.servers) { server in
+                        Toggle(server.name, isOn: Binding(
+                            get: { agent.isEnabled(server.id) },
+                            set: { agent.setEnabled($0, for: server.id) }))
+                    }
+                }
+            } header: {
+                Text("Usar el agente en")
+            } footer: {
+                Text("Apagado por defecto. El agente corre solo cuando tocás «Analizar» o «Preguntar al agente» y recibe un resumen de métricas, alertas y contenedores, nunca host, IP, puerto, usuario, llaves ni logs.")
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Section {
+                LabeledContent("Aviso de datos") {
+                    Text(agent.preferences.acceptedDisclosure ? "Aceptado" : "Se muestra antes del primer envío")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+            } header: {
+                Text("Privacidad")
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .animation(reduceMotion ? nil : Theme.Motion.state, value: agent.claudeLocation)
+        .onAppear {
+            customPath = agent.customClaudePath ?? ""
+            agent.refreshLocation()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            agent.refreshLocation()
+        }
+        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.unixExecutable, .item]) { result in
+            guard case let .success(url) = result else { return }
+            customPath = url.path(percentEncoded: false)
+            agent.setClaudePath(customPath)
+        }
+        .fileDialogDefaultDirectory(FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/bin"))
+        .fileDialogBrowserOptions(.includeHiddenFiles)
+    }
+
+    private static func abbreviated(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+}
