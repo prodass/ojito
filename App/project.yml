@@ -14,6 +14,9 @@ settings:
 packages:
   Ojito:
     path: ..
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    minorVersion: 1.99.4
 targets:
   Ojito:
     type: application
@@ -25,6 +28,7 @@ targets:
     dependencies:
       - package: Ojito
         product: OjitoCore
+      - package: SwiftTerm
     settings:
       base:
         PRODUCT_NAME: Ojito
