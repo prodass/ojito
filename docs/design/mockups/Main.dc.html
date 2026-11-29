@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Dashboard de servidores</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#111113}
+a{color:#64A8FF}a:hover{color:#9CC7FF}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</helmet>
+<div style="min-height: 920px; box-sizing: border-box; padding: 24px; background: #111113; font-family: Inter, -apple-system, system-ui, sans-serif; color: #F5F5F7">
+<div style="max-width: 1232px; margin: 0 auto; background: #1C1C1E; border: 1px solid #38383A; border-radius: 12px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.5)">
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 16px; border-bottom: 1px solid #38383A; background: #232325">
+<div aria-hidden="true" style="display: flex; gap: 8px">
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #FF5F57"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #FEBC2E"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #28C840"></span>
+</div>
+<span style="font-size: 14px; font-weight: 600">Servidores</span>
+<div style="flex: 1 1 40px"></div>
+<label for="q" class="sr">Buscar servidor</label>
+<input id="q" placeholder="Buscar servidor…" style="width: 220px; max-width: 100%; height: 32px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid #3A3A3C; background: #2C2C2E; color: #F5F5F7; font: 13px Inter, sans-serif">
+<button style="height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: {{accent}}; color: #FFFFFF; font: 600 13px Inter, sans-serif; display: flex; align-items: center; gap: 6px; cursor: pointer">
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+Agregar servidor
+</button>
+</div>
+
+<div style="display: flex; flex-wrap: wrap">
+<nav aria-label="Filtros" style="flex: 1 0 200px; max-width: 100%; box-sizing: border-box; padding: 16px 12px; background: #202022; border-right: 1px solid #2E2E30; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #98989D; padding: 4px 10px">Proveedores</span>
+<button style="display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: #3A3A3C; color: #F5F5F7; font: 500 13px Inter, sans-serif; text-align: left">Todos <span style="color: #C7C7CC">4</span></button>
+<button style="display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #E5E5EA; font: 500 13px Inter, sans-serif">Hetzner <span style="color: #98989D">2</span></button>
+<button style="display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #E5E5EA; font: 500 13px Inter, sans-serif">DigitalOcean <span style="color: #98989D">1</span></button>
+<button style="display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #E5E5EA; font: 500 13px Inter, sans-serif">Vultr <span style="color: #98989D">1</span></button>
+<span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #98989D; padding: 16px 10px 4px">Monitoreo</span>
+<button style="display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #E5E5EA; font: 500 13px Inter, sans-serif">Alertas <span style="min-width: 20px; height: 20px; border-radius: 10px; background: #FF9F0A; color: #1C1C1E; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">2</span></button>
+<button style="display: flex; align-items: center; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #E5E5EA; font: 500 13px Inter, sans-serif">Contenedores</button>
+<button style="display: flex; align-items: center; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #E5E5EA; font: 500 13px Inter, sans-serif">Llaves SSH</button>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<div style="flex: 1 1 160px; padding: 14px 16px; border-radius: 10px; background: #2C2C2E"><div style="font-size: 12px; color: #A1A1A6">En línea</div><div style="font-size: 24px; font-weight: 700; margin-top: 4px">3<span style="color: #98989D; font-weight: 500"> / 4</span></div></div>
+<div style="flex: 1 1 160px; padding: 14px 16px; border-radius: 10px; background: #2C2C2E"><div style="font-size: 12px; color: #A1A1A6">CPU promedio</div><div style="font-size: 24px; font-weight: 700; margin-top: 4px">38%</div></div>
+<div style="flex: 1 1 160px; padding: 14px 16px; border-radius: 10px; background: #2C2C2E"><div style="font-size: 12px; color: #A1A1A6">Alertas activas</div><div style="font-size: 24px; font-weight: 700; margin-top: 4px; color: #FF9F0A">2</div></div>
+<div style="flex: 1 1 160px; padding: 14px 16px; border-radius: 10px; background: #2C2C2E"><div style="font-size: 12px; color: #A1A1A6">Tráfico total</div><div style="font-size: 24px; font-weight: 700; margin-top: 4px">↓ 6,1 <span style="font-size: 14px; color: #98989D; font-weight: 500">MB/s</span></div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px">
+<h1 style="margin: 0; font-size: 18px; font-weight: 600">Todos los servidores</h1>
+<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #A1A1A6"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #30D158"></span>En vivo · actualizado hace 2 s</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px">
+<sc-for list="{{servers}}" as="s" hint-placeholder-count="4">
+<article style="padding: 18px; border-radius: 12px; background: #2C2C2E; border: 1px solid {{s.border}}; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: flex-start; gap: 10px">
+<span aria-hidden="true" style="width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: {{s.dot}}; box-shadow: 0 0 0 4px {{s.halo}}"></span>
+<div style="flex: 1; min-width: 0">
+<div style="font-size: 15px; font-weight: 600">{{s.name}}</div>
+<div style="font-size: 12px; color: #A1A1A6; margin-top: 2px">{{s.provider}} · <span style="font-family: 'JetBrains Mono', monospace">{{s.ip}}</span></div>
+</div>
+<span style="font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: {{s.halo}}; color: {{s.dot}}">{{s.status}}</span>
+</div>
+
+<sc-if value="{{s.online}}" hint-placeholder-val="{{ true }}">
+<div>
+<div style="display: flex; justify-content: space-between; font-size: 11px; color: #98989D; margin-bottom: 4px"><span>CPU · últimos 15 min</span><span>{{s.cpu}}%</span></div>
+<svg role="img" aria-label="Gráfico de CPU" viewBox="0 0 300 44" preserveAspectRatio="none" style="width: 100%; height: 44px; display: block"><polyline points="{{s.spark}}" fill="none" stroke="{{accent}}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline></svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{s.metrics}}" as="m" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12px">
+<span style="width: 36px; color: #A1A1A6">{{m.label}}</span>
+<div style="flex: 1; height: 6px; border-radius: 3px; background: #3A3A3C; overflow: hidden"><div style="width: {{m.v}}%; height: 100%; border-radius: 3px; background: {{m.color}}"></div></div>
+<span style="width: 36px; text-align: right; font-weight: 600; color: {{m.text}}">{{m.v}}%</span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; font-size: 12px; color: #A1A1A6; padding-top: 10px; border-top: 1px solid #3A3A3C">
+<span>Uptime {{s.uptime}}</span><span>↓ {{s.down}} · ↑ {{s.up}}</span>
+</div>
+</sc-if>
+
+<sc-if value="{{s.offline}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 16px; border-radius: 8px; background: #3A2224">
+<div style="font-size: 13px; color: #FFB4AE">Sin respuesta desde hace 6 min. El proveedor reporta la máquina apagada.</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: #FF453A; color: #FFFFFF; font: 600 12px Inter, sans-serif">Encender</button>
+<button style="height: 30px; padding: 0 12px; border: 1px solid #5A3A3C; border-radius: 7px; background: transparent; color: #F5F5F7; font: 500 12px Inter, sans-serif">Reintentar conexión</button>
+</div>
+</div>
+</sc-if>
+</article>
+</sc-for>
+</div>
+</main>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#0A84FF","options":["#0A84FF","#30D158","#BF5AF2","#FF9F0A"]},"$preview":{"width":1280,"height":920}}'>
+class Component extends DCLogic {
+  spark(arr) {
+    const n = arr.length - 1;
+    return arr.map((v, i) => Math.round(i * 300 / n) + ',' + Math.round(42 - v * 0.4)).join(' ');
+  }
+  metric(label, v) {
+    const color = v >= 90 ? '#FF453A' : v >= 75 ? '#FF9F0A' : '#30D158';
+    const text = v >= 90 ? '#FF6961' : v >= 75 ? '#FFB340' : '#F5F5F7';
+    return { label, v, color, text };
+  }
+  renderVals() {
+    const ok = { dot: '#30D158', halo: 'rgba(48,209,88,0.16)', border: '#3A3A3C', status: 'En línea', online: true, offline: false };
+    const warn = { dot: '#FF9F0A', halo: 'rgba(255,159,10,0.16)', border: 'rgba(255,159,10,0.45)', status: 'Atención', online: true, offline: false };
+    const down = { dot: '#FF453A', halo: 'rgba(255,69,58,0.16)', border: 'rgba(255,69,58,0.45)', status: 'Caído', online: false, offline: true };
+    const mk = (base, d) => ({ ...base, ...d, spark: d.hist ? this.spark(d.hist) : '', metrics: d.cpu != null ? [this.metric('CPU', d.cpu), this.metric('RAM', d.ram), this.metric('Disco', d.disk)] : [] });
+    return {
+      accent: this.props.accent ?? '#0A84FF',
+      servers: [
+        mk(ok, { name: 'web-prod-01', provider: 'Hetzner CX32', ip: '203.0.113.14', cpu: 34, ram: 61, disk: 48, uptime: '42 d', down: '2,4 MB/s', up: '0,8 MB/s', hist: [28,31,30,36,42,38,33,35,40,37,32,34,30,33,34] }),
+        mk(ok, { name: 'api-prod-01', provider: 'Hetzner CX22', ip: '203.0.113.27', cpu: 58, ram: 72, disk: 39, uptime: '42 d', down: '3,1 MB/s', up: '1,9 MB/s', hist: [44,48,52,61,70,66,58,55,60,64,59,56,57,60,58] }),
+        mk(warn, { name: 'db-01', provider: 'DigitalOcean 4 GB', ip: '198.51.100.8', cpu: 22, ram: 81, disk: 91, uptime: '118 d', down: '0,6 MB/s', up: '0,4 MB/s', hist: [18,20,19,24,26,22,21,20,23,25,22,21,20,22,22] }),
+        mk(down, { name: 'staging-01', provider: 'Vultr 2 GB', ip: '198.51.100.52' })
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
