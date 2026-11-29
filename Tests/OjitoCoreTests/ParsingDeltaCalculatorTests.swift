@@ -39,7 +39,16 @@ struct ParsingDeltaCalculatorTests {
         #expect(snap.uptime == 1000)
         #expect(snap.osName == "Debian")
         #expect(snap.containers == nil)
+        #expect(snap.processes == nil)
         #expect(snap.services == [ServiceInfo(name: "ssh", state: .active)])
+    }
+
+    @Test func procesosPasanAlSnapshot() async {
+        let calc = DeltaCalculator()
+        var sample = raw(cpu: cpu(busy: 100, idle: 900))
+        sample.processes = [ProcessUsage(pid: 812, name: "node", cpuPercent: 12.5, memoryPercent: 3.1)]
+        let snap = await calc.snapshot(from: sample, serverID: server, at: t0)
+        #expect(snap.processes == sample.processes)
     }
 
     @Test func segundoPollCalculaCPUSinContarIdleNiIowait() async {
