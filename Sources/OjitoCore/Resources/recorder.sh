@@ -431,6 +431,7 @@ if [ "$events_full" = 0 ] && has journalctl; then
                 else if ($4 == "Failed" || $4 == "Invalid" || /authentication failure|maximum authentication|Did not receive identification/) keep("sshd", 50, text)
                 next
             }
+            ident == "sudo" && text ~ /^[^ ]+ +[^ ]+ : \(command continued\)/ { next }
             ident ~ /^(sudo|su|useradd|userdel|usermod|groupadd|groupdel|gpasswd|passwd|chpasswd)$/ {
                 if (ident == "sudo" && (start = index(text, "COMMAND=")) > 0 && (space = index(substr(text, start + 8), " ")) > 0) text = substr(text, 1, start + 6 + space)
                 keep("auth", 200, text)

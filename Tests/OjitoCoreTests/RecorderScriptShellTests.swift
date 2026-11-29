@@ -62,6 +62,24 @@ struct RecorderScriptShellTests {
         #expect(!events.contains { $0.contains("\to\tjournal auth ") })
     }
 
+    @Test func lasLineasDeContinuacionDeSudoSeDescartan() async throws {
+        let run = try RecorderRun()
+        defer { run.remove() }
+        try run.journal([
+            Self.sudo,
+            "1795981302.000002 host sudo[2001]:   deploy : (command continued) -e DB_PASSWORD=S3cr3tPassw0rd -e MODE=prod",
+            "1795981302.000003 host sudo[2002]:   deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/echo (command continued) x",
+        ])
+
+        #expect(try await run.execute().status == 0)
+
+        let events = try run.events()
+        #expect(events.count == 2)
+        #expect(events.contains { $0.contains("sudo[2002]") && $0.hasSuffix("COMMAND=/usr/bin/echo") })
+        #expect(!events.joined().contains("command continued"))
+        #expect(!events.joined().contains("S3cr3t"))
+    }
+
     @Test func losErroresDelKernelNoTapanElIngreso() async throws {
         let run = try RecorderRun()
         defer { run.remove() }
