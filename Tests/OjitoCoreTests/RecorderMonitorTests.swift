@@ -98,8 +98,10 @@ struct RecorderMonitorTests {
         monitor.start()
         try await waitUntil("primer lote") { await history.recorderCursor(server: server.id) == time - 240 }
         try await waitUntil("estado") { monitor.recorderStatuses[server.id] != nil }
-        monitor.pollNow(server.id)
-        try await waitUntil("segundo poll") { await session.requests.count == 2 }
+        try await waitUntil("segundo poll") {
+            monitor.pollNow(server.id)
+            return await session.requests.count == 2
+        }
         let requests = await session.requests
         #expect(requests[1].command.contains("'OJITO_RECORDER_SINCE=\(time - 120)'"))
         #expect(await history.recorderCursor(server: server.id) == time - 240)
@@ -199,6 +201,93 @@ struct RecorderMonitorTests {
         #expect(state("current", first: now) == .installed(usedKiB: 25, lastSample: nil))
     }
 
+    @Test func unReintentoPorFalloNoVuelveAPedirLaBajada() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let now = date(time)
+        let history = HistoryStore(fileURL: file.url, now: { now })
+        let hash = try RecorderScript.load().hash
+        let session = RecorderSSHFixture([
+            output(hash: hash, times: [time - 120], matched: 1, hasCore: true),
+            .init(stdout: "", stderr: "caída", exitCode: 1),
+            coreOutput,
+        ])
+        let monitor = makeMonitor(session, history: history, retry: .milliseconds(10))
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("primer poll con la bajada") { monitor.recorderStatuses[server.id] != nil }
+        try await waitUntil("poll manual") {
+            if await session.requests.count == 1 { monitor.pollNow(server.id) }
+            return await session.requests.count >= 2
+        }
+        try await waitUntil("reintento") { await session.requests.count == 3 }
+        let requests = await session.requests
+        #expect(requests[1].command.contains("recorder"))
+        #expect(!requests[2].command.contains("recorder"))
+    }
+
+    @Test func pideElCronUnaVezPorConexionYConservaElUltimoValorHastaGestionarElGrabador() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let now = date(time)
+        let history = HistoryStore(fileURL: file.url, now: { now })
+        let hash = try RecorderScript.load().hash
+        let session = RecorderSSHFixture([
+            output(hash: hash, times: [time - 120], matched: 1, hasCore: true, cron: "0"),
+            output(hash: hash, times: [], matched: 0, hasCore: true, cron: "-"),
+            output(hash: hash, times: [], matched: 0, hasCore: true, cron: "1"),
+        ])
+        let monitor = makeMonitor(session, history: history)
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("primer poll") { monitor.recorderStatuses[server.id] == .cronMissing }
+        try await waitUntil("poll manual") {
+            if await session.requests.count == 1 { monitor.pollNow(server.id) }
+            return await session.requests.count == 2
+        }
+        try await waitUntil("sin consultar el cron") { monitor.refreshing.isEmpty }
+        #expect(monitor.recorderStatuses[server.id] == .cronMissing)
+        monitor.refreshRecorder(server.id)
+        try await waitUntil("tras gestionar el grabador") {
+            monitor.recorderStatuses[server.id] == .installed(usedKiB: 25, lastSample: date(time - 120))
+        }
+        let requests = await session.requests
+        #expect(requests.map { $0.command.contains("'OJITO_RECORDER_CRON=1'") } == [true, false, true])
+        #expect(requests.allSatisfy { $0.command.contains("OJITO_SECTIONS=") && $0.command.contains("recorder") })
+    }
+
+    @Test func trasUnFalloLaProximaBajadaVuelveAConsultarElCron() async throws {
+        let file = ArchivoDeHistorial()
+        defer { file.limpiar() }
+        let now = date(time)
+        let history = HistoryStore(fileURL: file.url, now: { now })
+        let hash = try RecorderScript.load().hash
+        let session = RecorderSSHFixture([
+            output(hash: hash, times: [time - 120], matched: 1, hasCore: true),
+            .init(stdout: "", stderr: "caída", exitCode: 1),
+            coreOutput,
+            output(hash: hash, times: [], matched: 0, hasCore: true),
+        ])
+        let monitor = makeMonitor(session, history: history, retry: .milliseconds(10))
+        defer { monitor.stop() }
+        monitor.setServers([server])
+        monitor.start()
+        try await waitUntil("primer poll") { monitor.recorderStatuses[server.id] != nil }
+        try await waitUntil("poll que falla") {
+            if await session.requests.count == 1 { monitor.pollNow(server.id) }
+            return await session.requests.count >= 2
+        }
+        try await waitUntil("reintento") { await session.requests.count == 3 }
+        try await waitUntil("bajada en la conexión nueva") {
+            if await session.requests.count == 3 { monitor.pollNow(server.id) }
+            return await session.requests.count == 4
+        }
+        let requests = await session.requests
+        #expect(requests[3].command.contains("'OJITO_RECORDER_CRON=1'"))
+    }
+
     private var coreOutput: CommandResult { .init(stdout: core + "===END===\n", stderr: "", exitCode: 0) }
 
     private var core: String {
@@ -211,19 +300,21 @@ struct RecorderMonitorTests {
         "1 \(time) 42 2 c 100 0 100 700 50 0 20 30 m 2048 1536 0 0 n 100 200 l 1 2 3 p 0 0 0 0 0 0"
     }
 
-    private func output(hash: String, times: [Int64], matched: Int, hasCore: Bool = false) -> CommandResult {
-        output(hash: hash, raw: times.map(line(at:)), matched: matched, hasCore: hasCore)
+    private func output(hash: String, times: [Int64], matched: Int, hasCore: Bool = false, cron: String = "1") -> CommandResult {
+        output(hash: hash, raw: times.map(line(at:)), matched: matched, hasCore: hasCore, cron: cron)
     }
 
-    private func output(hash: String, raw: [String], matched: Int, hasCore: Bool = false) -> CommandResult {
-        let section = ["===RECORDER===", "H \(hash) 1 0 25"] + raw + ["R \(matched)", "===END===", ""]
+    private func output(hash: String, raw: [String], matched: Int, hasCore: Bool = false, cron: String = "1") -> CommandResult {
+        let section = ["===RECORDER===", "H \(hash) \(cron) 0 25"] + raw + ["R \(matched)", "===END===", ""]
         return RecorderSSHFixture.output((hasCore ? core : "") + section.joined(separator: "\n"))
     }
 
-    private func makeMonitor(_ session: RecorderSSHFixture, history: HistoryStore?) -> ServerMonitor {
+    private func makeMonitor(_ session: RecorderSSHFixture, history: HistoryStore?,
+                             retry: Duration = PollCadences.default.retry) -> ServerMonitor {
         let now = date(time)
         let source = SSHMetricsSource(pool: session.pool(), now: { now })
         var cadences = PollCadences.default
+        cadences.retry = retry
         cadences.sections = cadences.sections.filter { [.core, .recorder].contains($0.key) }
         return ServerMonitor(source: source, persistence: history, recorderSource: source, cadences: cadences,
                              now: { now }, scheduleNow: { now })

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import SQLite3
 
 public actor HistoryStore {
@@ -54,10 +55,16 @@ public actor HistoryStore {
     private static let stepSeconds: Int64 = 120
     private static let tenMinuteSeconds: Int64 = 600
     private static let recorderLast = "recorderLast"
+    private static let logger = Logger(subsystem: AppIdentity.bundleIdentifier, category: "history")
     private let fileURL: URL?
     private let now: @Sendable () -> Date
     private var database: SQLiteDatabase?
-    private var disabled: DisableReason?
+    private var disabled: DisableReason? {
+        didSet {
+            guard let disabled, oldValue == nil else { return }
+            Self.logger.error("El historial se deshabilitó: \(String(describing: disabled), privacy: .public)")
+        }
+    }
     private var servers: [UUID: ServerBuffer] = [:]
     private var forgotten: Set<UUID> = []
     private var pendingDeletes: Set<UUID> = []
@@ -75,7 +82,10 @@ public actor HistoryStore {
     }
 
     public static func inApplicationSupport() -> HistoryStore {
-        guard let directory = try? AppIdentity.applicationSupportDirectory() else { return HistoryStore() }
+        guard let directory = try? AppIdentity.applicationSupportDirectory() else {
+            logger.error("El historial se deshabilitó: no hay carpeta de Application Support")
+            return HistoryStore()
+        }
         return HistoryStore(fileURL: directory.appending(path: "history.sqlite"))
     }
 
@@ -128,10 +138,12 @@ public actor HistoryStore {
                 var ids: [SeriesKey: Int64] = [:]
                 var firstChanged: Int64?
                 var lastChanged: Int64?
+                var coveredFrom: Int64?
                 for line in lines.sorted(by: { $0.timestamp < $1.timestamp }) {
                     guard previous.map({ line.timestamp > $0.timestamp }) ?? true else { continue }
                     let bucket = line.timestamp / Self.stepSeconds
                     if let old = previous {
+                        coveredFrom = coveredFrom ?? old.timestamp
                         try Self.recordRecorderGap(from: old, to: line, server: server, in: database)
                         for (key, value) in RecorderSeries.samples(from: old, to: line, server: server) {
                             guard let encoded = key.kind.encode(value) else { continue }
@@ -151,6 +163,9 @@ public actor HistoryStore {
                     INSERT INTO cursor (server, name, value) VALUES (?1, ?2, ?3)
                     ON CONFLICT (server, name) DO UPDATE SET value = excluded.value
                     """, [.text(server.uuidString), .text(Self.recorderLast), .text(latest.text)])
+                if let coveredFrom {
+                    try Self.clearMacGaps(server, from: coveredFrom, through: latest.timestamp, in: database)
+                }
                 if let firstChanged, let lastChanged {
                     try Self.refreshCompactedWindows(server, from: firstChanged, through: lastChanged, at: now(), in: database)
                 }
@@ -202,11 +217,12 @@ public actor HistoryStore {
 
     public func recent(server: UUID, since: Date) -> [SeriesKey: [HistoryPoint]] {
         guard !forgotten.contains(server), let first = Self.firstBucket(since, width: Self.stepSeconds) else { return [:] }
+        let kinds = Kind.preloaded.indices.map { "?\($0 + 3)" }.joined(separator: ", ")
         return access { database in
             let rows = try database.rows("""
                 SELECT kind, subject, bucket, avg FROM series JOIN step ON step.series = series.id
-                WHERE server = ?1 AND bucket >= ?2 ORDER BY series.id, bucket
-                """, [.text(server.uuidString), .integer(first)]) { row -> (SeriesKey, HistoryPoint)? in
+                WHERE server = ?1 AND bucket >= ?2 AND kind IN (\(kinds)) ORDER BY series.id, bucket
+                """, [.text(server.uuidString), .integer(first)] + Kind.preloaded.map { .text($0.rawValue) }) { row -> (SeriesKey, HistoryPoint)? in
                     guard let kind = Kind(rawValue: Self.text(row, at: 0)) else { return nil }
                     return (SeriesKey(kind: kind, subject: Self.text(row, at: 1)),
                             HistoryPoint(date: Self.date(sqlite3_column_int64(row, 2) * Self.stepSeconds),
@@ -334,6 +350,24 @@ public actor HistoryStore {
         }
     }
 
+    private static func clearMacGaps(_ server: UUID, from start: Int64, through end: Int64,
+                                     in database: SQLiteDatabase) throws {
+        let key = SQLiteDatabase.Value.text(server.uuidString)
+        let covered = try database.rows("""
+            SELECT start, end, reason FROM gap WHERE server = ?1 AND reason IN (?2, ?3) AND start < ?5 AND end > ?4
+            """, [key, .integer(Gap.Reason.notMonitored.rawValue), .integer(Gap.Reason.unreachable.rawValue),
+                  .integer(start), .integer(end)]) { row in
+                (start: sqlite3_column_int64(row, 0), end: sqlite3_column_int64(row, 1),
+                 reason: Gap.Reason(rawValue: sqlite3_column_int64(row, 2)))
+            }
+        for gap in covered {
+            try database.write("DELETE FROM gap WHERE server = ?1 AND start = ?2", [key, .integer(gap.start)])
+            guard let reason = gap.reason else { continue }
+            if gap.start < start { try writeGap(server: server, start: gap.start, end: start, reason: reason, in: database) }
+            if gap.end > end { try writeGap(server: server, start: end, end: gap.end, reason: reason, in: database) }
+        }
+    }
+
     private static func insertGap(server: UUID, previous: Int64, bucket: Int64, since: Int64?,
                                   until: Int64, failures: [Int64], in database: SQLiteDatabase) throws {
         let previousSample = since ?? previous * stepSeconds
@@ -355,6 +389,7 @@ public actor HistoryStore {
         do {
             return try operation(database)
         } catch let error as SQLiteDatabase.Failure where error.invalidDatabase {
+            Self.logger.error("Falló una operación del historial: \(Self.describe(error), privacy: .public)")
             disabled = .invalidDatabase
             self.database = nil
             servers.removeAll()
@@ -362,7 +397,16 @@ public actor HistoryStore {
             pendingDeletes.removeAll()
             return nil
         } catch {
+            Self.logger.error("Falló una operación del historial: \(Self.describe(error), privacy: .public)")
             return nil
+        }
+    }
+
+    private static func describe(_ error: any Error) -> String {
+        switch error {
+        case let failure as SQLiteDatabase.Failure: "SQLite \(failure.code)"
+        case let posix as POSIXError: "POSIX \(posix.code.rawValue)"
+        default: String(describing: type(of: error))
         }
     }
 
@@ -386,18 +430,24 @@ public actor HistoryStore {
         let date = now()
         guard let lastMaintenance, date.timeIntervalSince(lastMaintenance) >= 3600 else { return }
         retryPendingDeletes()
-        let complete: Void? = access { try Self.maintain($0, at: date) }
-        if complete != nil { self.lastMaintenance = date }
+        guard let orphans = access({ try Self.maintain($0, at: date) }) else { return }
+        self.lastMaintenance = date
+        guard !orphans.isEmpty else { return }
+        for (server, buffer) in servers {
+            servers[server]?.closed = buffer.closed.filter { !orphans.contains($0.value.id) }
+        }
     }
 
-    private static func maintain(_ database: SQLiteDatabase, at date: Date) throws {
+    @discardableResult
+    private static func maintain(_ database: SQLiteDatabase, at date: Date) throws -> Set<Int64> {
         guard let lastOpen = seconds(date).map({ $0 / tenMinuteSeconds }),
               let oldestStep = firstBucket(date - Range.days30.duration, width: stepSeconds),
               let oldestFullWindow = firstBucket(date - Range.days30.duration, width: tenMinuteSeconds),
               let oldestRollup = firstBucket(date - Range.year1.duration, width: tenMinuteSeconds),
               let oldestGap = firstBucket(date - Range.year1.duration, width: 1),
-              let oldestCursor = firstBucket(date - Range.days30.duration, width: 1) else { return }
+              let oldestCursor = firstBucket(date - Range.days30.duration, width: 1) else { return [] }
         let stepsPerWindow = tenMinuteSeconds / stepSeconds
+        var orphans: Set<Int64> = []
         try database.transaction {
             try database.write("""
                 \(rollupSelection)
@@ -415,6 +465,12 @@ public actor HistoryStore {
                 try database.write("DELETE FROM step WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestStep)])
                 try database.write("DELETE FROM tenMinute WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestRollup)])
             }
+            orphans = try Set(database.rows("""
+                DELETE FROM series
+                WHERE NOT EXISTS (SELECT 1 FROM step WHERE step.series = series.id)
+                  AND NOT EXISTS (SELECT 1 FROM tenMinute WHERE tenMinute.series = series.id)
+                RETURNING id
+                """) { sqlite3_column_int64($0, 0) })
             try database.write("DELETE FROM gap WHERE end < ?1", [.integer(oldestGap)])
             try database.write("""
                 DELETE FROM processSample WHERE server IN (SELECT DISTINCT server FROM processSample) AND bucket < ?1
@@ -427,6 +483,7 @@ public actor HistoryStore {
             }
         }
         try database.exec("PRAGMA incremental_vacuum")
+        return orphans
     }
 
     private static let rollupSelection = """
@@ -482,6 +539,7 @@ public actor HistoryStore {
             lastMaintenance = date
             self.database = database
         } catch {
+            Self.logger.error("No se pudo abrir el historial: \(Self.describe(error), privacy: .public)")
             disabled = (error as? SQLiteDatabase.Failure)?.invalidDatabase == true ? .invalidDatabase : .unavailable
         }
     }

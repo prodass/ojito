@@ -1,13 +1,15 @@
 public enum RecorderHeader: Equatable, Sendable {
     case absent
-    case installed(hash: String, cronEntries: Int, full: Bool, usedKiB: Int)
+    case installed(hash: String, cronEntries: Int?, full: Bool, usedKiB: Int)
 
     public static func parse(_ line: String) -> Self? {
         if line == "absent" { return .absent }
         let parts = line.split(separator: " ", omittingEmptySubsequences: false)
-        guard parts.count == 5, parts[0] == "H", let cron = Int(parts[2]), cron >= 0,
+        guard parts.count == 5, parts[0] == "H",
               let full = Int(parts[3]), (0...1).contains(full),
               let used = Int(parts[4]), used >= 0 else { return nil }
+        let cron = Int(parts[2])
+        guard parts[2] == "-" || cron.map({ $0 >= 0 }) == true else { return nil }
         return .installed(hash: String(parts[1]), cronEntries: cron, full: full == 1, usedKiB: used)
     }
 

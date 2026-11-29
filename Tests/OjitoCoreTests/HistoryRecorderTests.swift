@@ -167,6 +167,43 @@ struct HistoryRecorderTests {
         #expect(after == [["3000000", "5000", "5000", "1"], ["3000001", "900", "900", "0"], ["3000002", "900", "900", "0"]])
     }
 
+    @Test func borraLosHuecosDeLaMacQueQuedanCubiertosAlPonerseAlDia() async throws {
+        let archivo = ArchivoDeHistorial()
+        defer { archivo.limpiar() }
+        let later = base + 86_400
+        let store = HistoryStore(fileURL: archivo.url, now: { [later] in Date(timeIntervalSince1970: Double(later)) })
+        await store.recordRecorder([try muestra(base), try muestra(base + 120, avanzada: true)], server: server)
+        await store.record(muestraHistorial(server, date(later)), sections: [.core])
+        await store.record(muestraHistorial(server, date(later + 120)), sections: [.core])
+        try #require(await store.gaps(server: server, range: .days7, now: date(later + 240)).map(\.reason) == [.notMonitored])
+
+        let pending = try stride(from: base + 240, through: later + 240, by: 120).map { try muestra($0) }
+        await store.recordRecorder(pending, server: server)
+        #expect(await store.gaps(server: server, range: .days7, now: date(later + 240)).isEmpty)
+    }
+
+    @Test func recortaLosHuecosDeLaMacQueElGrabadorCubreSoloEnParte() async throws {
+        let archivo = ArchivoDeHistorial()
+        defer { archivo.limpiar() }
+        try archivo.prepararDirectorio()
+        let store = HistoryStore(fileURL: archivo.url, now: { [base] in Date(timeIntervalSince1970: Double(base)) })
+        try #require(await store.status == .ready)
+        try archivo.abrir { try $0.ejecutar("""
+            INSERT INTO gap (server, start, end, reason) VALUES
+                ('\(server.uuidString)', \(base - 600), \(base + 360), 0),
+                ('\(server.uuidString)', \(base + 480), \(base + 1200), 1),
+                ('\(server.uuidString)', \(base + 1440), \(base + 1680), 2);
+            """) }
+        await store.recordRecorder([try muestra(base), try muestra(base + 120, avanzada: true),
+                                    try muestra(base + 240), try muestra(base + 600, avanzada: true)], server: server)
+        #expect(await store.gaps(server: server, range: .days7, now: date(base + 1680)) == [
+            .init(start: date(base - 600), end: date(base), reason: .notMonitored),
+            .init(start: date(base + 360), end: date(base + 600), reason: .recorderStopped),
+            .init(start: date(base + 600), end: date(base + 1200), reason: .unreachable),
+            .init(start: date(base + 1440), end: date(base + 1680), reason: .recorderStopped),
+        ])
+    }
+
     private func date(_ seconds: Int64) -> Date { Date(timeIntervalSince1970: Double(seconds)) }
 
     private func muestra(_ timestamp: Int64, boot: Int64 = 42, avanzada: Bool = false) throws -> RecorderLine {

@@ -39,6 +39,7 @@ struct HistoryExplorerData: Equatable {
     var metric: HistoryMetricChoice?
     var period: HistoryPeriod?
     var gaps: [HistoryStore.Gap] = []
+    var isStoring = true
 
     var peak: Double { series.flatMap { $0.points.map(\.value) }.max() ?? 0 }
     var isEmpty: Bool { series.allSatisfy { $0.points.isEmpty } }
@@ -86,7 +87,8 @@ struct HistoryExplorerData: Equatable {
             return HistorySeries(id: entry.name, name: entry.name, color: entry.color, points: points.map(ChartPoint.init),
                                  stats: HistoryStats(points.map(\.value)), normal: nil, breaks: breaks)
         }
-        return HistoryExplorerData(series: series, window: window, metric: metric, period: period, gaps: gaps)
+        return HistoryExplorerData(series: series, window: window, metric: metric, period: period, gaps: gaps,
+                                   isStoring: stored.isStoring)
     }
 
     private static func build(id: String, name: String, color: Color, raw: [HistoryPoint], baseline: [HistoryPoint],

@@ -281,7 +281,10 @@ if wants recorder; then
     recorder_home=$HOME/.local/share/ojito
     if [ -f "$recorder_home/recorder.sh" ]; then
         recorder_hash=$(sha256sum < "$recorder_home/recorder.sh" 2>/dev/null)
-        recorder_cron=$(crontab -l 2>/dev/null | grep -cxF '*/2 * * * * nice -n 19 sh "$HOME/.local/share/ojito/recorder.sh" >/dev/null 2>&1')
+        recorder_cron=-
+        if [ "${OJITO_RECORDER_CRON:-0}" = 1 ]; then
+            recorder_cron=$(crontab -l 2>/dev/null | grep -cxF '*/2 * * * * nice -n 19 sh "$HOME/.local/share/ojito/recorder.sh" >/dev/null 2>&1')
+        fi
         recorder_kb=$(du -sk "$recorder_home/data" 2>/dev/null)
         recorder_kb=${recorder_kb%%[!0-9]*}
         recorder_full=0
@@ -298,7 +301,10 @@ if wants recorder; then
                 *.gz) gzip -dc "$recorder_file" ;;
                 *) cat "$recorder_file" ;;
             esac
-        done 2>/dev/null | awk -v since="${OJITO_RECORDER_SINCE:-0}" -v max="${OJITO_RECORDER_MAX:-30}" '$1 ~ /^[0-9]+$/ && $2 + 0 > since + 0 { if (++n <= max) print } END { print "R", n + 0 }'
+            [ $? -gt 128 ] && break
+        done 2>/dev/null | awk -v since="${OJITO_RECORDER_SINCE:-0}" -v max="${OJITO_RECORDER_MAX:-30}" '
+            $1 ~ /^[0-9]+$/ && $2 + 0 > since + 0 { if (++n > max + 0) exit; print }
+            END { print "R", n + 0 }'
     else
         echo absent
     fi

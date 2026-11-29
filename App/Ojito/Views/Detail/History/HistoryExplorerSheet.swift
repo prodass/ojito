@@ -41,7 +41,8 @@ struct HistoryExplorerSheet: View {
         .task(id: LoadKey(metric: metric, period: period, mount: activeMount, tick: period.storedRange == nil ? tick : 0)) {
             let next = await HistoryExplorerData.load(store, serverID: facts.server.id, metric: metric, period: period, mount: activeMount)
             guard !Task.isCancelled else { return }
-            if next.series != data.series || next.gaps != data.gaps || next.metric != data.metric || next.period != data.period { data = next }
+            if next.series != data.series || next.gaps != data.gaps || next.metric != data.metric || next.period != data.period
+                || next.isStoring != data.isStoring { data = next }
         }
     }
 
@@ -51,6 +52,7 @@ struct HistoryExplorerSheet: View {
 
     private var emptyMessage: String {
         if current == nil { return "Cargando historial…" }
+        if period.storedRange != nil, current?.isStoring == false { return "El historial no se está guardando en esta Mac." }
         if period.storedRange != nil { return "Todavía no hay historial guardado para este período." }
         return "Todavía no hay datos de \(metric.title) en este período."
     }

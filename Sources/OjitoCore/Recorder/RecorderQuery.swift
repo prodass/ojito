@@ -3,14 +3,16 @@ import Foundation
 public struct RecorderQuery: Equatable, Sendable {
     public let since: Int64
     public let limit: Int
+    public let checksCron: Bool
 
     static let pollLimit = 30
     static let catchUpLimit = 720
     static let catchUpTimeout: Duration = .seconds(20)
 
-    public init(since: Int64 = 0, limit: Int = 30) {
+    public init(since: Int64 = 0, limit: Int = 30, checksCron: Bool = false) {
         self.since = max(0, min(253_402_300_799, since))
         self.limit = max(0, limit)
+        self.checksCron = checksCron
     }
 
     var utcDay: String {
