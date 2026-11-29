@@ -27,7 +27,7 @@ struct TransportCollectorScriptTests {
     }
 
     private func correr(_ secciones: String?, docker: String = "exit 0", systemctl: String? = nil,
-                        servicios: [String] = ["ssh"], cgroups: String? = nil) throws -> Corrida {
+                        servicios: [String] = ["ssh"], cgroups: String? = nil, proc: String? = nil) throws -> Corrida {
         let carpeta = FileManager.default.temporaryDirectory.appending(path: "ojito-collector-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: carpeta) }
         let bin = carpeta.appending(path: "bin")
@@ -42,6 +42,7 @@ struct TransportCollectorScriptTests {
                        "OJITO_SYSTEMCTL_LOG": registroSystemctl.path(percentEncoded: false)]
         entorno["OJITO_SECTIONS"] = secciones
         entorno["OJITO_CGROUP_ROOT"] = cgroups ?? carpeta.appending(path: "sin-cgroups").path(percentEncoded: false)
+        entorno["OJITO_PROC_ROOT"] = proc ?? carpeta.appending(path: "sin-proc").path(percentEncoded: false)
         let proceso = Process()
         proceso.executableURL = URL(filePath: "/bin/sh")
         proceso.arguments = ["-s", "--"] + servicios
@@ -323,5 +324,30 @@ struct TransportCollectorScriptTests {
 
         #expect(corrida.llamadasASystemctl == ["is-active ssh badunit docker", "is-active badunit", "is-active docker", "--failed --plain --no-legend"])
         #expect(try CollectorParser.split(corrida.salida)["SYSTEMD"] == ["ssh active", "badunit unknown", "docker active"])
+    }
+
+    static func proc() throws -> String {
+        try #require(Bundle.module.resourceURL).appending(path: "Fixtures/proc").path(percentEncoded: false)
+    }
+
+    @Test func procesosLeenElStatDeCadaPidConUnSoloAwk() throws {
+        let corrida = try correr("processes", proc: Self.proc())
+
+        let lineas = try #require(try CollectorParser.split(corrida.salida)["PROCESSES"]).map(String.init)
+        let totales = try #require(lineas.first)
+        #expect(totales.hasPrefix("T 10000 2048000 "))
+        #expect(Int(totales.split(separator: " ")[3]) != nil)
+        #expect(Set(lineas.filter { $0.hasPrefix("P ") })
+                == ["P 1 2 200 3000 systemd", "P 812 5000 5500 51200 node", "P 4242 77000 42 256 my (app) x"])
+        #expect(corrida.codigo == 0)
+    }
+
+    @Test func procesosSinProcLegibleQuedanComoAntes() throws {
+        let corrida = try correr("processes")
+
+        let lineas = try #require(try CollectorParser.split(corrida.salida)["PROCESSES"])
+        #expect(!lineas.contains { $0.hasPrefix("T ") || $0.hasPrefix("P ") })
+        #expect(corrida.salida.hasSuffix("===END===\n"))
+        #expect(corrida.codigo == 0)
     }
 }

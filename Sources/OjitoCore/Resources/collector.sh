@@ -1,6 +1,7 @@
 #!/bin/sh
 sections=",${OJITO_SECTIONS:-core,disk,os,docker,restarts,services},"
 cgroup_root=${OJITO_CGROUP_ROOT:-/sys/fs/cgroup}
+proc_root=${OJITO_PROC_ROOT:-/proc}
 docker_format='{"ID":{{json .ID}},"Names":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Status":{{json .Status}},"Ports":{{json .Ports}}}'
 
 wants() {
@@ -83,6 +84,48 @@ read_cgroups() {
                 print "U", parts[1]
             }
         }'
+}
+
+read_processes() {
+    page_size=$(getconf PAGESIZE 2>/dev/null)
+    case $page_size in
+        '' | *[!0-9]*) page_size=4096 ;;
+    esac
+    awk -v root="$proc_root" -v page="$page_size" '
+        function emit(line,   left, right, rest, step, pid, f) {
+            left = index(line, "(")
+            right = 0
+            rest = line
+            while ((step = index(rest, ")")) > 0) {
+                right += step
+                rest = substr(rest, step + 1)
+            }
+            if (left < 3 || right <= left) return
+            pid = substr(line, 1, left - 2)
+            if (pid !~ /^[0-9]+$/) return
+            if (split(substr(line, right + 2), f, " ") < 22) return
+            if (f[12] !~ /^[0-9]+$/ || f[13] !~ /^[0-9]+$/ || f[20] !~ /^[0-9]+$/ || f[22] !~ /^[0-9]+$/) return
+            printf "P %s %s %.0f %s %s\n", pid, f[20], f[12] + f[13], f[22], substr(line, left + 1, right - left - 1)
+        }
+        BEGIN {
+            if ((getline line < (root "/stat")) <= 0) exit
+            close(root "/stat")
+            if (split(line, cpu, " ") < 5 || cpu[1] != "cpu") exit
+            total = 0
+            for (i = 2; i <= 9; i++) total += cpu[i]
+            memory = 0
+            while ((getline line < (root "/meminfo")) > 0) {
+                split(line, field, " ")
+                if (field[1] == "MemTotal:") { memory = field[2]; break }
+            }
+            close(root "/meminfo")
+            printf "T %.0f %.0f %s\n", total, memory, page
+            for (i = 1; i < ARGC; i++) {
+                if ((getline line < ARGV[i]) > 0) emit(line)
+                close(ARGV[i])
+            }
+            exit
+        }' "$proc_root"/[0-9]*/stat 2>/dev/null
 }
 
 if wants core; then
@@ -185,6 +228,7 @@ fi
 
 if wants processes; then
     section PROCESSES
+    read_processes
     ps -eo pid=,pcpu=,pmem=,comm= --sort=-pcpu,-pmem 2>/dev/null | head -n 10
 fi
 

@@ -43,3 +43,11 @@ Los tests de cada sección sola recortan los fixtures completos dejando solo los
 | `ubuntu-cgroups-docker.txt` | Salida de `OJITO_SECTIONS=docker,stats` con `OJITO_CGROUP_ROOT` apuntando a `cgroups/systemd/` y el `docker ps` de `ubuntu-secciones-core-docker.txt`. La línea `U` (uptime del servidor) se agregó a mano porque macOS no tiene `/proc/uptime`. |
 
 `OJITO_CGROUP_ROOT` solo existe para los tests; en el servidor vale `/sys/fs/cgroup`.
+
+### Procesos (M4)
+
+| Fixture | Cómo |
+|---|---|
+| `proc/` | Raíz de `/proc` armada con el formato del kernel: `stat` (línea `cpu` con total 10000), `meminfo` (`MemTotal` 2048000 kB) y `<pid>/stat` de `systemd`, `node` y un proceso cuyo `comm` tiene espacios y paréntesis (`my (app) x`). `99/stat` está cortado y `self/stat` no es un PID: el collector descarta los dos. |
+
+`OJITO_PROC_ROOT` solo existe para los tests; en el servidor vale `/proc`. Con esa raíz, el collector da la misma salida con el `awk` de macOS, `mawk` 1.3.4 (`debian:bookworm-slim`) y el de busybox (`nginx:1.27-alpine`).
