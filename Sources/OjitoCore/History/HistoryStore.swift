@@ -51,6 +51,7 @@ public actor HistoryStore {
     }
 
     private static let stepSeconds: Int64 = 120
+    private static let tenMinuteSeconds: Int64 = 600
     private let fileURL: URL?
     private let now: @Sendable () -> Date
     private var database: SQLiteDatabase?
@@ -58,6 +59,7 @@ public actor HistoryStore {
     private var servers: [UUID: ServerBuffer] = [:]
     private var forgotten: Set<UUID> = []
     private var pendingDeletes: Set<UUID> = []
+    private var lastMaintenance: Date?
 
     public init(fileURL: URL, now: @escaping @Sendable () -> Date = { .now }) {
         self.fileURL = fileURL
@@ -84,6 +86,7 @@ public actor HistoryStore {
         let server = snapshot.serverID
         guard !forgotten.contains(server), status == .ready,
               let time = Self.seconds(snapshot.timestamp) else { return }
+        defer { maintainIfDue() }
         let bucket = time / Self.stepSeconds
         if let previous = servers[server]?.bucket, bucket != previous {
             guard bucket > previous, close(server, bucket: previous) else { return }
@@ -108,7 +111,7 @@ public actor HistoryStore {
     public func series(kind: Kind, server: UUID, subject: String = "", range: Range, now: Date = .now) -> [HistoryPoint] {
         guard !forgotten.contains(server) else { return [] }
         let annual = range == .year1
-        let width = annual ? 600 : Self.stepSeconds
+        let width = annual ? Self.tenMinuteSeconds : Self.stepSeconds
         guard let first = Self.firstBucket(now - range.duration, width: width),
               let last = Self.seconds(now).map({ $0 / width }) else { return [] }
         let factor = max(1, (last - first + 298) / 299)
@@ -270,6 +273,45 @@ public actor HistoryStore {
         return String(decoding: buffer, as: UTF8.self)
     }
 
+    private func maintainIfDue() {
+        let date = now()
+        guard let lastMaintenance, date.timeIntervalSince(lastMaintenance) >= 3600 else { return }
+        for id in pendingDeletes { forget(id) }
+        let complete: Void? = access { try Self.maintain($0, at: date) }
+        if complete != nil { self.lastMaintenance = date }
+    }
+
+    private static func maintain(_ database: SQLiteDatabase, at date: Date) throws {
+        guard let lastOpen = seconds(date).map({ $0 / tenMinuteSeconds }),
+              let oldestStep = firstBucket(date - Range.days30.duration, width: stepSeconds),
+              let oldestFullWindow = firstBucket(date - Range.days30.duration, width: tenMinuteSeconds),
+              let oldestRollup = firstBucket(date - Range.year1.duration, width: tenMinuteSeconds),
+              let oldestGap = firstBucket(date - Range.year1.duration, width: 1) else { return }
+        let stepsPerWindow = tenMinuteSeconds / stepSeconds
+        try database.transaction {
+            try database.write("""
+                INSERT OR REPLACE INTO tenMinute (series, bucket, avg, peak, source)
+                SELECT data.series, data.bucket / ?1, CAST(ROUND(AVG(data.avg)) AS INTEGER), MAX(data.peak), ?5
+                FROM series AS catalog CROSS JOIN step AS data
+                WHERE data.series = catalog.id
+                  AND data.bucket >= COALESCE((SELECT MAX(bucket) FROM tenMinute WHERE series = catalog.id) * ?1, ?2)
+                  AND data.bucket < ?3
+                  AND (data.bucket >= ?4 OR NOT EXISTS (
+                      SELECT 1 FROM tenMinute WHERE series = data.series AND bucket = data.bucket / ?1
+                  ))
+                GROUP BY data.series, data.bucket / ?1
+                """, [.integer(stepsPerWindow), .integer(.min), .integer(lastOpen * stepsPerWindow),
+                      .integer(oldestFullWindow * stepsPerWindow), .integer(0)])
+            let series = try database.rows("SELECT id FROM series") { sqlite3_column_int64($0, 0) }
+            for id in series {
+                try database.write("DELETE FROM step WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestStep)])
+                try database.write("DELETE FROM tenMinute WHERE series = ?1 AND bucket < ?2", [.integer(id), .integer(oldestRollup)])
+            }
+            try database.write("DELETE FROM gap WHERE end < ?1", [.integer(oldestGap)])
+        }
+        try database.exec("PRAGMA incremental_vacuum")
+    }
+
     private func openIfNeeded() {
         guard disabled == nil, database == nil, let fileURL else { return }
         do {
@@ -294,6 +336,9 @@ public actor HistoryStore {
             }
             try database.exec("PRAGMA synchronous = NORMAL")
             if version == 0 { try Self.createSchema(database) }
+            let date = now()
+            try Self.maintain(database, at: date)
+            lastMaintenance = date
             self.database = database
         } catch {
             disabled = (error as? SQLiteDatabase.Failure)?.invalidDatabase == true ? .invalidDatabase : .unavailable
