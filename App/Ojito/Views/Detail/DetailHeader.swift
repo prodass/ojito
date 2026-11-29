@@ -66,7 +66,7 @@ struct DetailHeader: View {
         guard let snapshot = facts.snapshot else { return facts.server.host }
         let parts = [
             snapshot.osName,
-            "\(facts.cores) núcleos",
+            facts.cores.map { $0 == 1 ? "1 núcleo" : "\($0) núcleos" },
             "\(Format.bytes(snapshot.memory.totalBytes)) RAM",
             "uptime \(Format.uptime(snapshot.uptime))",
         ]

@@ -1,12 +1,13 @@
 import SwiftUI
+import OjitoCore
 
 struct EventList: View {
-    let events: [PrototypeEvent]
+    let events: [ServerEvent]
     var limit: Int?
     var showsDetail = false
 
     var body: some View {
-        let ordered = Array(events.sorted { $0.start > $1.start }.prefix(limit ?? .max))
+        let ordered = Array(events.sorted { ($0.start, $0.id) > ($1.start, $1.id) }.prefix(limit ?? .max))
         if ordered.isEmpty {
             Text("Sin eventos desde que abriste Ojito.")
                 .font(Theme.Fonts.body)
@@ -27,7 +28,7 @@ struct EventList: View {
 }
 
 private struct EventRow: View {
-    let event: PrototypeEvent
+    let event: ServerEvent
     let showsDetail: Bool
 
     var body: some View {
@@ -69,10 +70,7 @@ private struct EventRow: View {
     private var status: some View {
         if event.isOpen {
             HStack(spacing: Theme.Spacing.tight) {
-                Text("hace \(DetailTime.duration(from: event.start, to: .now))")
-                    .font(Theme.Fonts.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                LiveDuration(since: event.start, showsIcon: false)
                 Text("Abierta")
                     .font(Theme.Fonts.badge)
                     .foregroundStyle(Theme.Colors.dangerText)
@@ -94,11 +92,44 @@ private struct EventRow: View {
 }
 
 enum EventKindLabel {
-    static func text(_ kind: PrototypeEvent.Kind) -> String {
+    static func text(_ kind: ServerEvent.Kind) -> String {
         switch kind {
         case .alert: "alerta"
         case .restart: "reinicio"
         case .outage: "corte"
+        }
+    }
+}
+
+extension ServerEvent {
+    var title: String {
+        switch kind {
+        case .alert(let reason): reason.summary
+        case .outage: "Sin respuesta"
+        case .restart(let container, let count): count == 1 ? "\(container) se reinició" : "\(container) se reinició \(count) veces"
+        }
+    }
+
+    var detail: String {
+        switch kind {
+        case .alert(let reason): reason.eventDetail
+        case .outage: "El servidor no respondió a los polls seguidos"
+        case .restart: "Docker sumó reinicios al contenedor"
+        }
+    }
+}
+
+private extension AttentionReason {
+    var eventDetail: String {
+        switch self {
+        case .cpuHigh: "CPU sostenida sobre el umbral"
+        case .memoryHigh: "RAM sobre el umbral"
+        case .diskHigh: "Disco sobre el umbral"
+        case .serviceFailed: "systemd lo marcó como failed"
+        case .containerUnhealthy, .containerRestartLoop: "El contenedor no se mantiene corriendo"
+        case .containerHealthCheckFailed: "Falla su chequeo de salud"
+        case .serverErrorsHigh: "Respuestas 5xx de nginx en los últimos 5 min"
+        case .connectionRejected: "El servidor rechazó la conexión"
         }
     }
 }

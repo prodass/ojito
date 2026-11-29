@@ -218,6 +218,14 @@ final class MonitorStore {
         await monitor.series(metric, server: id, range: range)
     }
 
+    func containerHistory(of id: UUID) async -> [String: ContainerHistory] {
+        await monitor.containerHistory(of: id)
+    }
+
+    func diskHistory(of id: UUID) async -> [String: [HistoryPoint]] {
+        await monitor.diskHistory(of: id)
+    }
+
     func start() {
         monitor.start()
     }
@@ -332,7 +340,7 @@ final class MonitorStore {
 
     private static func sample(showingDemo: Bool) -> (monitor: ServerMonitor, actions: any ServerActions, logs: any LogStreaming) {
         let mock = MockMetricsSource()
-        let monitor = ServerMonitor(source: mock)
+        let monitor = ServerMonitor(source: mock, seed: MockMetricsSource.seed)
         monitor.setServers(showingDemo ? MockMetricsSource.servers : [])
         return (monitor, mock, MockLogStream())
     }
@@ -375,6 +383,7 @@ final class MonitorStore {
             _ = source.statuses
             _ = source.lastUpdate
             _ = source.providerStates
+            _ = source.events
         } onChange: { [weak self] in
             Task { @MainActor in self?.syncLive(from: source) }
         }

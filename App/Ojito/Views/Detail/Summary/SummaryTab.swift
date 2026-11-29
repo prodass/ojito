@@ -25,11 +25,11 @@ struct SummaryTab: View {
                 } content: {
                     EventList(events: facts.events, limit: SummaryMetrics.recentEvents)
                 }
-                WorkloadsCard(snapshot: facts.snapshot, open: open)
+                WorkloadsCard(snapshot: facts.snapshot, dockerCPU: series.dockerCPU, dockerMemory: series.dockerMemory, open: open)
             }
         }
         .task(id: SeriesKey(update: lastUpdate, range: range)) {
-            let next = await DetailSeries.load(store, serverID: facts.server.id, range: range)
+            let next = await DetailSeries.load(store, serverID: facts.server.id, range: range, cores: facts.cores)
             if next != series { series = next }
         }
     }

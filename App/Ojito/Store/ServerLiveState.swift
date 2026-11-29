@@ -10,6 +10,7 @@ final class ServerLiveState {
     private(set) var snapshot: MetricsSnapshot?
     private(set) var lastUpdate: Date?
     private(set) var providerState: ProviderMachineState?
+    private(set) var events: [ServerEvent] = []
     @ObservationIgnored private weak var monitor: ServerMonitor?
     @ObservationIgnored private var seriesCache: [SeriesKey: [ChartPoint]] = [:]
 
@@ -45,6 +46,8 @@ final class ServerLiveState {
         if status != nextStatus { status = nextStatus }
         let nextProvider = monitor.providerStates[id]
         if providerState != nextProvider { providerState = nextProvider }
+        let nextEvents = monitor.events[id] ?? []
+        if events != nextEvents { events = nextEvents }
         let nextUpdate = monitor.lastUpdate[id]
         guard lastUpdate != nextUpdate else { return false }
         lastUpdate = nextUpdate

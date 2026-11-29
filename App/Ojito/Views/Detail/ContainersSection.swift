@@ -14,21 +14,30 @@ enum ContainerSort: CaseIterable, Hashable {
 }
 
 struct ContainersTab: View {
-    let server: ServerConfig
-    let containers: [ContainerInfo]?
-    let dockerTimedOut: Bool
-    let memoryTotal: UInt64
-    let scenario: PrototypeScenario
+    let facts: DetailFacts
     let actions: any ServerActions
     let logs: any LogStreaming
 
+    @Environment(MonitorStore.self) private var store
+    @State private var trends: [String: ContainerTrend] = [:]
+
     var body: some View {
+        let snapshot = facts.snapshot
+        let containers = snapshot?.containers
+        let recent = Dictionary((containers ?? []).map { ($0.name, facts.recentRestarts(of: $0.name)) }, uniquingKeysWith: { first, _ in first })
+        let memoryTotal = snapshot?.memory.totalBytes ?? 0
         DetailPage {
             if let containers, !containers.isEmpty {
-                ContainerKPIs(containers: containers, memoryTotal: memoryTotal, scenario: scenario)
+                ContainerKPIs(containers: containers, memoryTotal: memoryTotal, cores: facts.cores,
+                              recentRestarts: recent.values.reduce(0, +))
             }
-            ContainersSection(server: server, containers: containers, dockerTimedOut: dockerTimedOut, memoryTotal: memoryTotal,
-                              scenario: scenario, actions: actions, logs: logs)
+            ContainersSection(server: facts.server, containers: containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false,
+                              memoryTotal: memoryTotal, cores: facts.cores, trends: trends, recentRestarts: recent,
+                              actions: actions, logs: logs)
+        }
+        .task(id: store.live(facts.server.id).lastUpdate) {
+            let next = await ContainerTrend.load(store, serverID: facts.server.id)
+            if next != trends { trends = next }
         }
     }
 }
@@ -36,7 +45,8 @@ struct ContainersTab: View {
 private struct ContainerKPIs: View {
     let containers: [ContainerInfo]
     let memoryTotal: UInt64
-    let scenario: PrototypeScenario
+    let cores: Int?
+    let recentRestarts: Int
 
     private static let columns = [GridItem(.adaptive(minimum: 140), spacing: Theme.Spacing.group, alignment: .top)]
 
@@ -44,17 +54,24 @@ private struct ContainerKPIs: View {
         let running = containers.count { $0.state == .running }
         let unhealthy = containers.count { $0.health == .unhealthy }
         let restarting = containers.count { $0.state == .restarting }
-        let recent = containers.reduce(0) { $0 + PrototypeData.containerExtras($1.name, scenario: scenario).restartsLastHour }
-        let cpu = containers.compactMap(\.cpuPercent).reduce(0, +)
         let memory = containers.compactMap(\.memoryBytes).reduce(0, +)
         LazyVGrid(columns: Self.columns, spacing: Theme.Spacing.group) {
             StatTile(label: "Corriendo", value: "\(running)", caption: "de \(containers.count)", state: running == containers.count ? nil : Theme.Colors.warn)
             StatTile(label: "Unhealthy", value: "\(unhealthy)", caption: "health check", state: unhealthy == 0 ? nil : Theme.Colors.danger)
             StatTile(label: "Reiniciándose", value: "\(restarting)", caption: "ahora", state: restarting == 0 ? nil : Theme.Colors.danger)
-            StatTile(label: "Reinicios", value: "\(recent)", caption: "última hora", state: recent == 0 ? nil : Theme.Colors.warn)
-            StatTile(label: "CPU Docker", value: Format.percent(cpu), caption: "suma de contenedores", state: nil)
+            StatTile(label: "Reinicios", value: "\(recentRestarts)", caption: "última hora", state: recentRestarts == 0 ? nil : Theme.Colors.warn)
+            StatTile(label: "CPU Docker", value: cpuValue, caption: cpuCaption, state: nil)
             StatTile(label: "RAM Docker", value: Format.bytes(memory), caption: "\(Format.percent(Double(memory) / Double(max(memoryTotal, 1)) * 100)) del total", state: nil)
         }
+    }
+
+    private var cpuValue: String {
+        let total = containers.compactMap(\.cpuPercent).reduce(0, +)
+        return Format.percent(cores.map { total / Double(max($0, 1)) } ?? total)
+    }
+
+    private var cpuCaption: String {
+        cores.map { $0 == 1 ? "del servidor · 1 núcleo" : "del servidor · \($0) núcleos" } ?? "suma · 100 % = 1 núcleo"
     }
 }
 
@@ -95,7 +112,9 @@ struct ContainersSection: View {
     let containers: [ContainerInfo]?
     var dockerTimedOut = false
     let memoryTotal: UInt64
-    let scenario: PrototypeScenario
+    let cores: Int?
+    let trends: [String: ContainerTrend]
+    let recentRestarts: [String: Int]
     let actions: any ServerActions
     let logs: any LogStreaming
 
@@ -156,8 +175,8 @@ struct ContainersSection: View {
                     .padding(.horizontal, 12)
             }
             ForEach(rows) { container in
-                ContainerRow(container: container, server: server, extras: PrototypeData.containerExtras(container.name, scenario: scenario),
-                             memoryTotal: memoryTotal, actions: actions) {
+                ContainerRow(container: container, server: server, trend: trends[container.id],
+                             recentRestarts: recentRestarts[container.name] ?? 0, memoryTotal: memoryTotal, cores: cores, actions: actions) {
                     inspected = container
                 }
                 .transition(.opacity)
@@ -180,8 +199,8 @@ struct ContainersSection: View {
         }
     }
 
-    private func restarts(_ container: ContainerInfo) -> Int {
-        container.restartCount ?? PrototypeData.containerExtras(container.name, scenario: scenario).totalRestarts
+    private func restarts(_ container: ContainerInfo) -> (Int, Int) {
+        (recentRestarts[container.name] ?? 0, container.restartCount ?? 0)
     }
 
     private func emptyMessage(_ text: String, systemImage: String) -> some View {
@@ -227,8 +246,10 @@ private struct ContainerColumnsHeader: View {
 private struct ContainerRow: View {
     let container: ContainerInfo
     let server: ServerConfig
-    let extras: PrototypeContainerExtras
+    let trend: ContainerTrend?
+    let recentRestarts: Int
     let memoryTotal: UInt64
+    let cores: Int?
     let actions: any ServerActions
     let showDetail: () -> Void
 
@@ -263,31 +284,32 @@ private struct ContainerRow: View {
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .frame(width: ContainerColumns.uptime, alignment: .leading)
             HStack(spacing: 4) {
-                Text("\(container.restartCount ?? extras.totalRestarts)")
+                Text(container.restartCount.map(String.init) ?? "—")
                     .font(Theme.Fonts.caption)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Colors.textSecondary)
-                if extras.restartsLastHour > 0 {
-                    Text("+\(extras.restartsLastHour)")
+                if recentRestarts > 0 {
+                    Text("+\(recentRestarts)")
                         .font(Theme.Fonts.badge)
                         .foregroundStyle(Theme.Colors.dangerText)
                         .padding(.horizontal, 5)
                         .background(Theme.Colors.danger.opacity(Theme.badgeFillOpacity), in: Capsule())
-                        .help("\(extras.restartsLastHour) reinicios en la última hora")
+                        .help(recentRestarts == 1 ? "1 reinicio en la última hora" : "\(recentRestarts) reinicios en la última hora")
                 }
             }
             .frame(width: ContainerColumns.restarts, alignment: .leading)
             HStack(spacing: 8) {
-                if let cpu = container.cpuPercent {
-                    MiniSparkline(values: PrototypeData.containerTrend(container.name, current: cpu) + [cpu], color: Theme.Colors.textTertiary, filled: false)
+                if let values = trend?.cpu, values.count > 1, container.cpuPercent != nil {
+                    MiniSparkline(values: values, color: Theme.Colors.textTertiary, filled: false)
                         .frame(width: 40, height: 16)
                 }
                 Text(Format.percent(container.cpuPercent))
                     .font(Theme.Fonts.metricSmall)
-                    .foregroundStyle(Theme.usageTextColor(container.cpuPercent))
+                    .foregroundStyle(Theme.usageTextColor(container.cpuPercent.map { $0 / Double(max(cores ?? 1, 1)) }))
                     .numericTransition(container.cpuPercent ?? 0)
             }
             .frame(width: ContainerColumns.cpu, alignment: .leading)
+            .help("CPU de los últimos 15 min · 100 % = 1 núcleo")
             memory
                 .frame(width: ContainerColumns.memory, alignment: .leading)
             ports
@@ -322,8 +344,8 @@ private struct ContainerRow: View {
 
     @ViewBuilder
     private var memory: some View {
-        if let used = container.memoryBytes ?? extras.lastMemory {
-            let limit = extras.memoryLimit ?? memoryTotal
+        if let used = container.memoryBytes ?? trend?.lastMemory {
+            let limit = memoryLimit
             let fraction = Double(used) / Double(max(limit, 1))
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(Format.bytes(used)) / \(Format.bytes(limit))")
@@ -355,6 +377,11 @@ private struct ContainerRow: View {
             }
         }
         .help(container.ports.joined(separator: "\n"))
+    }
+
+    private var memoryLimit: UInt64 {
+        guard let limit = container.memoryLimitBytes, limit > 0, memoryTotal == 0 || limit < memoryTotal else { return memoryTotal }
+        return limit
     }
 
     private func rowFill(_ needsAttention: Bool) -> Color {

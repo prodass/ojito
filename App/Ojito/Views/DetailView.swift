@@ -80,22 +80,37 @@ private struct DetailTabContent: View {
         case .summary:
             SummaryTab(facts: facts, range: $range, open: open)
         case .containers:
-            ContainersTab(
-                server: server, containers: snapshot?.containers, dockerTimedOut: snapshot?.dockerTimedOut ?? false,
-                memoryTotal: snapshot?.memory.totalBytes ?? 1, scenario: facts.scenario, actions: store.actions, logs: store.logs)
+            ContainersTab(facts: facts, actions: store.actions, logs: store.logs)
         case .servicesAndDisks:
-            DetailPage {
-                DetailColumns {
-                    ServicesSection(server: server, services: snapshot?.services ?? [], actions: store.actions, logs: store.logs)
-                    DisksSection(disks: snapshot?.disks ?? [], threshold: facts.thresholds.diskPercent)
-                }
-            }
+            ServicesAndDisksTab(facts: facts)
         case .processes:
             DetailPage { ProcessesSection(processes: snapshot?.processes) }
         case .traffic:
             DetailPage { TrafficSection(server: server, traffic: snapshot?.traffic, now: snapshot?.timestamp ?? .now) }
         case .log:
             LogTab(facts: facts)
+        }
+    }
+}
+
+private struct ServicesAndDisksTab: View {
+    let facts: DetailFacts
+
+    @Environment(MonitorStore.self) private var store
+    @State private var disks: [String: [ChartPoint]] = [:]
+
+    var body: some View {
+        let server = facts.server
+        let snapshot = facts.snapshot
+        DetailPage {
+            DetailColumns {
+                ServicesSection(server: server, services: snapshot?.services ?? [], actions: store.actions, logs: store.logs)
+                DisksSection(disks: snapshot?.disks ?? [], history: disks, threshold: facts.thresholds.diskPercent)
+            }
+        }
+        .task(id: snapshot?.sectionDates[.disk]) {
+            let next = await DiskSeries.load(store, serverID: server.id)
+            if next != disks { disks = next }
         }
     }
 }

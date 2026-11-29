@@ -100,6 +100,7 @@ private struct FailedServiceRow: View {
 
 struct DisksSection: View {
     let disks: [DiskUsage]
+    let history: [String: [ChartPoint]]
     let threshold: Double
 
     var body: some View {
@@ -115,7 +116,7 @@ struct DisksSection: View {
             } else {
                 VStack(spacing: Theme.Spacing.column) {
                     ForEach(disks.sorted { $0.percent > $1.percent }, id: \.mountPoint) { disk in
-                        DiskRow(disk: disk, threshold: threshold)
+                        DiskRow(disk: disk, history: history[disk.mountPoint] ?? [], threshold: threshold)
                     }
                 }
             }
@@ -208,11 +209,12 @@ private struct ServiceChip: View {
 
 private struct DiskRow: View {
     let disk: DiskUsage
+    let history: [ChartPoint]
     let threshold: Double
 
     var body: some View {
-        let trend = PrototypeData.diskTrend(percent: disk.percent)
-        let days = PrototypeData.daysUntilFull(percent: disk.percent)
+        let trend = history.map(\.value)
+        let days = DiskForecast.daysUntilFull(history.map(HistoryPoint.init))
         VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
             HStack(alignment: .firstTextBaseline) {
                 Text(disk.mountPoint)
@@ -230,14 +232,16 @@ private struct DiskRow: View {
             }
             UsageTrack(percent: disk.percent)
             HStack(spacing: 10) {
-                MiniSparkline(values: trend, color: Theme.Colors.disk)
-                    .frame(width: 120, height: 22)
-                Text("30 días · \(Trend(trend).label)")
+                if trend.count > 1 {
+                    MiniSparkline(values: trend, color: Theme.Colors.disk)
+                        .frame(width: 120, height: 22)
+                }
+                Text(spanLabel(trend))
                     .font(Theme.Fonts.small)
                     .foregroundStyle(Theme.Colors.textTertiary)
                 Spacer()
                 if let days {
-                    Text("se llena en ~\(days) días")
+                    Text(DiskSeries.fillText(days))
                         .font(Theme.Fonts.caption)
                         .foregroundStyle(days < 14 ? Theme.Colors.warnText : Theme.Colors.textSecondary)
                 }
@@ -245,14 +249,19 @@ private struct DiskRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Disco \(disk.mountPoint)")
-        .accessibilityValue("\(Format.diskUsage(disk)), \(Format.percent(disk.percent))\(days.map { ", se llena en unos \($0) días" } ?? "")")
+        .accessibilityValue("\(Format.diskUsage(disk)), \(Format.percent(disk.percent))\(days.map { ", \(DiskSeries.fillText($0))" } ?? "")")
+    }
+
+    private func spanLabel(_ trend: [Double]) -> String {
+        guard let first = history.first, let last = history.last, trend.count > 1 else { return "sin historial todavía" }
+        return "últimas \(DiskSeries.spanText(last.date.timeIntervalSince(first.date))) · \(Trend(trend).label)"
     }
 }
 
 #Preview {
     DetailColumns {
         ServicesSection(server: PreviewData.server, services: PreviewData.snapshot.services, actions: MockMetricsSource(), logs: MockLogStream())
-        DisksSection(disks: PreviewData.snapshot.disks, threshold: 90)
+        DisksSection(disks: PreviewData.snapshot.disks, history: [:], threshold: 90)
     }
     .padding(24)
     .frame(width: 900)

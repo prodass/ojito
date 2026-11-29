@@ -31,10 +31,12 @@ struct DetailFacts: Equatable {
     let status: ServerStatus
     let snapshot: MetricsSnapshot?
     let issues: [DetailIssue]
-    let events: [PrototypeEvent]
-    let scenario: PrototypeScenario
+    let events: [ServerEvent]
     let thresholds: Thresholds
-    let cores: Int
+
+    static let recentRestartWindow: TimeInterval = 60 * 60
+
+    var cores: Int? { snapshot?.cpuCores }
 
     var problemTabs: [DetailTab: IssueSeverity] {
         issues.reduce(into: [:]) { result, issue in
@@ -55,32 +57,32 @@ struct DetailFacts: Equatable {
         events.map { $0.end ?? $0.start }.max()
     }
 
+    func recentRestarts(of container: String) -> Int {
+        events.restarts(of: container, since: (snapshot?.timestamp ?? .now) - Self.recentRestartWindow)
+    }
+
     @MainActor
     static func make(server: ServerConfig, store: MonitorStore) -> DetailFacts {
         let state = store.live(server.id)
-        let scenario = store.isDemo ? PrototypeScenario.demo(for: server) : .troubled
-        let isHealthyDemo = store.isDemo && scenario == .healthy
-        let snapshot = isHealthyDemo ? state.snapshot.map(PrototypeData.healthy) : state.snapshot
+        let snapshot = state.snapshot
         let status = state.status
+        let events = state.events
         let alerts = store.activeAlerts.filter { $0.server.id == server.id }
         let reasons: [AttentionReason] = if case let .attention(list) = status { list } else { [] }
-        let issues = reasons.compactMap { reason in
-            issue(for: reason, alerts: alerts, snapshot: snapshot, demo: store.isDemo ? scenario : nil)
-        }
-        .sorted { ($0.severity == .critical ? 0 : 1, $0.since) < ($1.severity == .critical ? 0 : 1, $1.since) }
-        return DetailFacts(
-            server: server, status: status, snapshot: snapshot, issues: issues,
-            events: store.isDemo ? PrototypeData.events(for: server) : [],
-            scenario: scenario, thresholds: store.thresholds, cores: PrototypeData.cores(for: server))
+        let partial = DetailFacts(server: server, status: status, snapshot: snapshot, issues: [], events: events, thresholds: store.thresholds)
+        let issues = reasons.compactMap { partial.issue(for: $0, alerts: alerts) }
+            .sorted { ($0.severity == .critical ? 0 : 1, $0.since) < ($1.severity == .critical ? 0 : 1, $1.since) }
+        return DetailFacts(server: server, status: status, snapshot: snapshot, issues: issues, events: events, thresholds: store.thresholds)
     }
 
-    private static func issue(for reason: AttentionReason, alerts: [ActiveAlert], snapshot: MetricsSnapshot?, demo: PrototypeScenario?) -> DetailIssue? {
-        let key = key(for: reason)
+    private func issue(for reason: AttentionReason, alerts: [ActiveAlert]) -> DetailIssue? {
+        let key = Self.key(for: reason)
         let alertSince = alerts.first { alert in
             if case let .attention(other) = alert.kind { return Self.key(for: other) == key }
             return false
         }?.since
-        let since = demo.flatMap { PrototypeData.since(forIssue: key, scenario: $0) } ?? alertSince ?? .now
+        let openSince = events.last { $0.isOpen && Self.key(for: $0) == key }?.start
+        let since = openSince ?? alertSince ?? snapshot?.timestamp ?? .now
         switch reason {
         case .connectionRejected:
             return nil
@@ -93,13 +95,24 @@ struct DetailFacts: Equatable {
         case let .serviceFailed(name):
             return DetailIssue(id: key, severity: .critical, title: reason.summary, detail: "systemd lo marcó como failed", since: since, tab: .servicesAndDisks, subject: .service(name))
         case let .containerUnhealthy(name, _), let .containerRestartLoop(name, _), let .containerHealthCheckFailed(name):
-            let detail = demo.map { scenario in
-                let extras = PrototypeData.containerExtras(name, scenario: scenario)
-                return "\(extras.restartsLastHour) reinicios en la última hora · \(extras.totalRestarts) en total"
-            }
-            let title = demo == nil ? reason.summary : "\(name) está en un bucle de reinicios"
             let severity: IssueSeverity = if case .containerHealthCheckFailed = reason { .warning } else { .critical }
-            return DetailIssue(id: key, severity: severity, title: title, detail: detail, since: since, tab: .containers, subject: .container(name))
+            return DetailIssue(id: key, severity: severity, title: reason.summary, detail: restartDetail(of: name), since: since,
+                               tab: .containers, subject: .container(name))
+        }
+    }
+
+    private func restartDetail(of name: String) -> String? {
+        guard let total = snapshot?.containers?.first(where: { $0.name == name })?.restartCount else { return nil }
+        let recent = recentRestarts(of: name)
+        let recentText = recent == 1 ? "1 reinicio en la última hora" : "\(recent) reinicios en la última hora"
+        return "\(recentText) · \(total) en total"
+    }
+
+    static func key(for event: ServerEvent) -> String? {
+        switch event.kind {
+        case .alert(let reason): key(for: reason)
+        case .outage: "down"
+        case .restart: nil
         }
     }
 

@@ -3,6 +3,8 @@ import OjitoCore
 
 struct WorkloadsCard: View {
     let snapshot: MetricsSnapshot?
+    let dockerCPU: [ChartPoint]
+    let dockerMemory: [ChartPoint]
     let open: (DetailTab) -> Void
 
     var body: some View {
@@ -10,6 +12,12 @@ struct WorkloadsCard: View {
             VStack(spacing: 0) {
                 WorkloadRow(title: "Contenedores", tab: .containers, open: open) { containers }
                 RowSeparator()
+                if snapshot?.containers?.isEmpty == false {
+                    WorkloadRow(title: "Docker CPU", tab: .containers, open: open) { dockerCPURow }
+                    RowSeparator()
+                    WorkloadRow(title: "Docker RAM", tab: .containers, open: open) { dockerMemoryRow }
+                    RowSeparator()
+                }
                 WorkloadRow(title: "Servicios", tab: .servicesAndDisks, open: open) { services }
                 RowSeparator()
                 WorkloadRow(title: "Tráfico", tab: .traffic, open: open) { traffic }
@@ -31,6 +39,39 @@ struct WorkloadsCard: View {
             }
         } else {
             Text(snapshot?.containers == nil ? (snapshot?.dockerTimedOut == true ? "Docker no respondió" : "Docker no disponible") : "Sin contenedores")
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var dockerCPURow: some View {
+        if let cpu = snapshot?.dockerCPUPercentOfServer ?? dockerCPU.last?.value {
+            HStack(spacing: Theme.Spacing.inner) {
+                Text("\(Format.percent(cpu)) del servidor")
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                WorkloadSpark(points: dockerCPU)
+            }
+        } else {
+            Text("Sin datos todavía")
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var dockerMemoryRow: some View {
+        if let memory = snapshot?.dockerMemoryBytes ?? dockerMemory.last?.value {
+            let total = Double(snapshot?.memory.totalBytes ?? 0)
+            HStack(spacing: Theme.Spacing.inner) {
+                Text(Format.bytes(UInt64(memory)))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                if total > 0 {
+                    Text("\(Format.percent(memory / total * 100)) del total")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+                WorkloadSpark(points: dockerMemory)
+            }
+        } else {
+            Text("Sin datos todavía")
                 .foregroundStyle(Theme.Colors.textSecondary)
         }
     }
@@ -65,6 +106,7 @@ struct WorkloadsCard: View {
                     .foregroundStyle(errors >= ServerHealth.serverErrorPercent ? Theme.Colors.dangerText : Theme.Colors.textSecondary)
                 MiniSparkline(values: traffic.minutes.suffix(30).map { Double($0.requests) }, color: Theme.Colors.textTertiary, filled: false)
                     .frame(width: WorkloadMetrics.sparkWidth, height: WorkloadMetrics.sparkHeight)
+                    .help("Pedidos por minuto, últimos 30 min")
             }
         } else {
             Text(traffic: snapshot?.traffic)
@@ -115,6 +157,18 @@ private struct WorkloadRow<Value: View>: View {
         .onHover { isHovered = $0 }
         .animation(Theme.Motion.tap, value: isHovered)
         .help("Abrir \(tab.title) (⌘\(tab.shortcutNumber))")
+    }
+}
+
+private struct WorkloadSpark: View {
+    let points: [ChartPoint]
+
+    var body: some View {
+        if points.count > 1 {
+            MiniSparkline(values: points.map(\.value), color: Theme.Colors.textTertiary, filled: false)
+                .frame(width: WorkloadMetrics.sparkWidth, height: WorkloadMetrics.sparkHeight)
+                .help("Últimos 15 min")
+        }
     }
 }
 

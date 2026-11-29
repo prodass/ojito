@@ -42,17 +42,20 @@ struct VitalsCard: View {
     private func cpu(_ snapshot: MetricsSnapshot?, window: ClosedRange<Date>) -> some View {
         let threshold = facts.thresholds.cpuPercent
         let value = snapshot?.cpuPercent
-        let perCore = snapshot.map { $0.load.one / Double(facts.cores) }
+        let cores = facts.cores
+        let perCore = snapshot.flatMap { snapshot in cores.map { snapshot.load.one / Double(max($0, 1)) } }
         return VitalCell(
             label: "CPU",
             value: percentText(value), unit: "%", numeric: value ?? 0,
             valueColor: facts.levelText(value, threshold: threshold),
-            detail: snapshot.map { "load \(Self.decimal($0.load.one)) · \(Self.decimal($0.load.five)) · \(Self.decimal($0.load.fifteen)) de \(facts.cores) núcleos" } ?? "—",
+            detail: snapshot.map { Self.loadText($0.load, cores: cores) } ?? "—",
             detailColor: (perCore ?? 0) >= 0.85 ? Theme.Colors.warnText : Theme.Colors.textSecondary,
             footnote: Self.summary(series.cpu),
             values: series.cpu.map(\.value)
         ) {
-            VitalChart(points: series.cpu, color: chartColor(value, threshold: threshold), domain: 0...100, window: window, label: "CPU")
+            VitalChart(points: series.cpu, secondary: series.loadPerCore, color: chartColor(value, threshold: threshold), domain: 0...100,
+                       window: window, label: "CPU")
+                .help(series.loadPerCore.isEmpty ? "CPU" : "CPU y, en gris, el load por núcleo")
         }
     }
 
@@ -74,23 +77,19 @@ struct VitalsCard: View {
     private func disk(_ snapshot: MetricsSnapshot?) -> some View {
         let threshold = facts.thresholds.diskPercent
         let worst = snapshot?.disks.max { $0.percent < $1.percent }
-        let trend = worst.map { PrototypeData.diskTrend(percent: $0.percent) } ?? []
-        let days = worst.flatMap { PrototypeData.daysUntilFull(percent: $0.percent) }
+        let points = worst.flatMap { series.disks[$0.mountPoint] } ?? []
         let now = snapshot?.timestamp ?? .now
-        let points = trend.enumerated().map { index, value in
-            ChartPoint(date: now.addingTimeInterval(-Double(trend.count - 1 - index) * 86_400), value: value)
-        }
         let free = worst.map { Format.bytes($0.totalBytes - min($0.usedBytes, $0.totalBytes)) }
         return VitalCell(
             label: "Disco",
             value: percentText(worst?.percent), unit: "%", numeric: worst?.percent ?? 0,
             valueColor: facts.levelText(worst?.percent, threshold: threshold),
             detail: worst.map { "\($0.mountPoint) · \(free ?? "—") libres" } ?? "—",
-            footnote: days.map { "30 días · se llena en ~\($0) días" } ?? "30 días",
-            values: trend
+            footnote: DiskSeries.footnote(points),
+            values: points.map(\.value)
         ) {
             VitalChart(points: points, color: chartColor(worst?.percent, threshold: threshold), domain: 0...100,
-                       window: (points.first?.date ?? now)...now, label: "Disco")
+                       window: min(points.first?.date ?? now, now - VitalsMetrics.diskMinimumWindow)...max(points.last?.date ?? now, now), label: "Disco")
         }
     }
 
@@ -127,6 +126,12 @@ struct VitalsCard: View {
         let values = points.map(\.value)
         let average = values.reduce(0, +) / Double(values.count)
         return "promedio \(Format.percent(average)) · máximo \(Format.percent(values.max()))"
+    }
+
+    private static func loadText(_ load: LoadAverage, cores: Int?) -> String {
+        let values = "load \(decimal(load.one)) · \(decimal(load.five)) · \(decimal(load.fifteen))"
+        guard let cores else { return values }
+        return cores == 1 ? "\(values) de 1 núcleo" : "\(values) de \(cores) núcleos"
     }
 
     private static func decimal(_ value: Double) -> String {
@@ -250,6 +255,7 @@ private struct VitalChart: View {
 }
 
 enum VitalsMetrics {
+    static let diskMinimumWindow: TimeInterval = 60 * 60
     static let chartHeight: CGFloat = 96
     static let cellMinimum: CGFloat = 200
 }

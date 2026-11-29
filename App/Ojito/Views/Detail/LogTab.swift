@@ -18,7 +18,7 @@ struct LogTab: View {
 }
 
 private struct EventsCard: View {
-    let events: [PrototypeEvent]
+    let events: [ServerEvent]
 
     var body: some View {
         let open = events.count { $0.isOpen }
