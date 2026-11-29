@@ -148,6 +148,12 @@ final class MonitorStore {
         try await monitor.powerOn(id)
     }
 
+    func trustNewHostKey(of server: ServerConfig) async throws {
+        guard let terminalPool else { throw ActionError.unsupported("En modo demo no hay llaves de host que confiar.") }
+        try await terminalPool.trustNewHostKey(of: server)
+        monitor.pollNow(server.id)
+    }
+
     func retry(_ id: UUID) {
         monitor.pollNow(id)
     }

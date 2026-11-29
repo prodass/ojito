@@ -218,7 +218,7 @@ private struct ServerRow: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 8)
-                MetricColumns(snapshot: status.isReachable ? snapshot : nil)
+                MetricColumns(snapshot: status.isReachable && status.connectionRejection == nil ? snapshot : nil)
             }
             .padding(.horizontal, 10)
             .frame(height: MenuBarMetrics.rowHeight)
@@ -233,12 +233,23 @@ private struct ServerRow: View {
     }
 
     private func subtitle(status: ServerStatus, snapshot: MetricsSnapshot?) -> String {
+        if let rejection = status.connectionRejection {
+            return [server.provider?.kind.displayName, Self.rejectionSummary(rejection)].compactMap(\.self).joined(separator: " · ")
+        }
         let detail: String? = switch status {
         case .down(let since): "caído hace \(Format.elapsed(since: since, now: .now))"
         case .unknown: "Conectando…"
         case .online, .attention: snapshot.map { Format.uptime($0.uptime) }
         }
         return [server.provider?.kind.displayName, detail].compactMap(\.self).joined(separator: " · ")
+    }
+
+    private static func rejectionSummary(_ rejection: ConnectionRejection) -> String {
+        switch rejection {
+        case .hostKeyChanged: "la llave del servidor cambió"
+        case .permissionDenied: "credenciales rechazadas"
+        case .unsupported: "conexión no soportada"
+        }
     }
 }
 

@@ -111,7 +111,8 @@ enum Theme {
     }
 
     static func statusColor(_ status: ServerStatus) -> Color {
-        switch status {
+        if case .hostKeyChanged = status.connectionRejection { return Colors.danger }
+        return switch status {
         case .online: Colors.ok
         case .attention: Colors.warn
         case .down: Colors.danger
@@ -120,7 +121,13 @@ enum Theme {
     }
 
     static func statusLabel(_ status: ServerStatus) -> String {
-        switch status {
+        switch status.connectionRejection {
+        case .hostKeyChanged: return "Llave cambiada"
+        case .permissionDenied: return "Acceso denegado"
+        case .unsupported: return "No soportado"
+        case nil: break
+        }
+        return switch status {
         case .online: "En línea"
         case .attention: "Atención"
         case .down: "Caído"
@@ -129,7 +136,8 @@ enum Theme {
     }
 
     static func statusSymbol(_ status: ServerStatus) -> String {
-        switch status {
+        if status.connectionRejection != nil { return "lock.trianglebadge.exclamationmark.fill" }
+        return switch status {
         case .online: "checkmark.circle.fill"
         case .attention: "exclamationmark.triangle.fill"
         case .down: "bolt.horizontal.circle.fill"

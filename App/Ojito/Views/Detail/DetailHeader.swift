@@ -23,7 +23,11 @@ struct DetailHeader: View {
                     DetailActions(server: server, actions: store.actions, isTerminalOpen: $isTerminalOpen)
                 }
             }
-            HeaderGauges(snapshot: status.isReachable ? snapshot : nil)
+            if let rejection = status.connectionRejection {
+                RejectionBlock(server: server, rejection: rejection)
+                    .stateTransition()
+            }
+            HeaderGauges(snapshot: status.isReachable && status.connectionRejection == nil ? snapshot : nil)
                 .staggeredAppearance(index: 2)
         }
         .padding(26)
