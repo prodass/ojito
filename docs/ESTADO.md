@@ -89,6 +89,7 @@ Grabador instalado en smx_prod (hash `79413a0d…`); actualizado a `84f17c6b…`
 | — | Grabador: un primer poll fallido ya no lo deja en «Consultando…» para siempre (la falla reagendaba con la hora del sistema en un planificador que cuenta desde el lanzamiento) |
 | — | Monitor: gracia de 30 s al arrancar; ya no avisa «No responde» de todos los servidores al iniciar la Mac |
 | — | Historial: los cortes guardados se marcan como franjas también en 1 h, 6 h y 24 h, estiradas hasta los puntos vecinos (la primera línea del grabador es solo base) y más visibles; la línea se corta en vez de unir los extremos |
+| — | Menú: el punto «En vivo» queda fijo y toma el color del peor estado, igual que el anillo; su animación seguía corriendo con el menú cerrado y subía la CPU con las horas (10–47 %) |
 | — | Notificaciones sin ícono: era la caché de íconos del sistema, sin cambio de código. Si vuelve a pasar: `sudo rm -rf /Library/Caches/com.apple.iconservices.store && sudo killall iconservicesd iconservicesagent NotificationCenter Dock Finder` |
 
 ## Próximo

@@ -61,17 +61,18 @@ private struct MenuBarMoodGlow: View {
 
 private struct MenuBarHeader: View {
     @Environment(MonitorStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let total = store.servers.count
         let reachable = store.servers.count { store.status(of: $0.id).isReachable }
         let worst = store.worstStatus
         let isLive = store.latestUpdate != nil
+        let statusColor = worst.isAlert ? Theme.statusColor(worst) : Theme.Colors.ok
+        let liveColor = isLive ? statusColor : Theme.Colors.textTertiary
         HStack(spacing: 14) {
             ZStack {
                 RingGauge(percent: total == 0 ? 0 : Double(reachable) / Double(total) * 100,
-                          color: worst.isAlert ? Theme.statusColor(worst) : Theme.Colors.ok,
+                          color: statusColor,
                           diameter: MenuBarMetrics.ringDiameter, lineWidth: 4)
                 Text("\(reachable)")
                     .font(Theme.Fonts.metricSmall)
@@ -94,9 +95,8 @@ private struct MenuBarHeader: View {
                 Image(systemName: "circle.fill")
                     .resizable()
                     .frame(width: 6, height: 6)
-                    .foregroundStyle(isLive ? Theme.Colors.ok : Theme.Colors.textTertiary)
-                    .shadow(color: isLive ? Theme.Colors.ok.opacity(0.8) : .clear, radius: 3)
-                    .symbolEffect(.breathe, isActive: isLive && !reduceMotion)
+                    .foregroundStyle(liveColor)
+                    .shadow(color: isLive ? liveColor.opacity(0.8) : .clear, radius: 3)
                     .accessibilityHidden(true)
                 Text(isLive ? "En vivo" : "Conectando…")
             }
