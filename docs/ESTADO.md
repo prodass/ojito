@@ -1,6 +1,6 @@
 # Estado de Ojito
 
-**Última actualización:** 2026-11-29 (noche) · **Versión estable:** `1.1.1` (build 3), instalada en `/Applications/Ojito.app`, etiqueta `v1.1.1` · **Tests:** 831 en verde (`main`)
+**Última actualización:** 2026-11-30 · **Versión estable:** `1.1.2` (build 4), instalada en `/Applications/Ojito.app`, etiqueta `v1.1.2` · **Tests:** 831 en verde (`main`)
 
 ## Hecho
 
